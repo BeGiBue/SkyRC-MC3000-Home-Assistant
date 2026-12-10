@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.3.2
 
 - Breite Darstellung im Panel-Tab „Lader“ (ab etwa 760 px Kartenbreite): links Schächte und Bedienung, rechts dauerhaft die Details eines Schachts mit Verlauf. Die Schachtkacheln zeigen zusätzlich Aktion, Strom, Temperatur, Innenwiderstand und Laufzeit. Schmale Displays und die Dashboard-Karte bleiben wie bisher.
 - Laufen mehrere Schächte, liegen ihre Verläufe in einem Diagramm übereinander, eine Farbe je Schacht, Entladen gestrichelt. Der gewählte Schacht ist dicker gezeichnet.
