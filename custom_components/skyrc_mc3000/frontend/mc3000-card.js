@@ -11,87 +11,167 @@ const clock = (ts) => {
   return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "")} ${t}`;
 };
 const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
-const PHASE_COLOR = { 1: "#6ccfdc", 2: "#f5a623", 3: "#a9bfcc", 4: "#6ccfdc" };
-// One small chart. rows: [t_s, mV, mA, mAh, status]; col picks the value.
-// Lines break at phase changes so charge and discharge don't get joined.
-function chart(rows, col, label, fmt, color, ref) {
-  const W = 300, H = 64, pad = 4;
-  const t0 = rows[0][0], t1 = Math.max(t0 + 1, rows[rows.length - 1][0]);
-  const vals = rows.map((r) => r[col]).filter((v) => v != null);
-  if (!vals.length) return "";
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  if (col !== 1) lo = 0;
-  if (ref) hi = Math.max(hi, ref);
-  if (hi - lo < 1) hi = lo + 1;
-  const x = (t) => ((t - t0) / (t1 - t0)) * W;
-  const y = (v) => H - pad - ((v - lo) / (hi - lo)) * (H - 2 * pad);
-  let segs = [], cur = null;
-  for (const r of rows) {
-    if (r[col] == null) continue;
-    if (!cur || cur.st !== r[4]) {
-      cur = { st: r[4], pts: [] };
-      segs.push(cur);
-    }
-    cur.pts.push(`${x(r[0]).toFixed(1)},${y(r[col]).toFixed(1)}`);
-  }
-  let svg = "";
-  if (ref) svg += `<line x1="0" x2="${W}" y1="${y(ref)}" y2="${y(ref)}" stroke="var(--muted)" stroke-dasharray="4 4" stroke-width="1"/>`;
-  for (const sg of segs)
-    svg += `<polyline points="${sg.pts.join(" ")}" fill="none" stroke="${color || PHASE_COLOR[sg.st] || "#6ccfdc"}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
-  const last = vals[vals.length - 1];
-  return `<div class="chh"><span class="m">${label} <span style="font-size:11px">(${fmt(lo)} bis ${fmt(hi)})</span></span><b>${fmt(last)}</b></div>
-    <svg class="ch" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label}">${svg}</svg>`;
+const PHASES = {
+  1: ["Laden", "var(--petrol)"],
+  2: ["Entladen", "var(--amber)"],
+  3: ["Pause", "var(--muted)"],
+  4: ["Fertig", "var(--muted)"],
+};
+const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+const de = (v, d) => v.toFixed(d).replace(".", ",");
+// round axis ends to steps of 1, 2, 2.5 or 5 x 10^n
+function niceAxis(lo, hi, n) {
+  if (hi - lo < 1e-9) hi = lo + 1;
+  const raw = (hi - lo) / n;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((x) => x >= raw);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step;
+  const ticks = [];
+  for (let v = a; v <= b + step / 2; v += step) ticks.push(v);
+  return { lo: a, hi: b, ticks, step };
 }
-const SLOT_COLOR = ["#29a8e8", "#f5a623", "#7fd18b", "#d98ce0"];
-// All active slots in one chart, on a shared clock. Discharge is dashed,
-// the selected slot is drawn thicker and gives the value in the header.
-function multiChart(series, col, label, fmt, focus, withCap) {
-  const W = 300, H = 64, pad = 4;
-  let t0 = Infinity, t1 = -Infinity, lo = Infinity, hi = -Infinity;
-  for (const x of series)
-    for (const r of x.rows) {
-      t0 = Math.min(t0, r[0]); t1 = Math.max(t1, r[0]);
-      if (r[col] != null) { lo = Math.min(lo, r[col]); hi = Math.max(hi, r[col]); }
+// One run as a line chart in the style of the Home Assistant history graph:
+// voltage on the left axis, amount (or current) on the right, clock below,
+// phases as a band on top, forecast shaded up to the expected end.
+// rows: [unix s, mV, mA, mAh, status]
+function slotChart(o) {
+  const W = Math.max(260, Math.round(o.width)), H = o.height || 170;
+  const L = 44, R = 50, TOP = 24, BOT = 22, PW = W - L - R, PH = H - TOP - BOT;
+  const rows = o.rows;
+  const t0 = rows[0][0];
+  let t1 = Math.max(rows[rows.length - 1][0], t0 + 60);
+  if (o.live) t1 = Math.max(t1, o.now);
+  if (o.finish && o.finish > t1) t1 = o.finish;
+  const X = (t) => L + ((t - t0) / (t1 - t0)) * PW;
+  const vs = rows.map((r) => r[1]).filter((v) => v > 0);
+  const vax = niceAxis(Math.min(...vs) / 1000, Math.max(...vs) / 1000, 4);
+  const col = o.right === "a" ? 2 : 3;
+  let rmax = Math.max(1, ...rows.map((r) => r[col] || 0));
+  if (col === 3 && o.cap) rmax = Math.max(rmax, o.cap);
+  const rax = col === 2 ? niceAxis(0, rmax / 1000, 4) : niceAxis(0, rmax, 4);
+  const rdiv = col === 2 ? 1000 : 1;
+  const Yv = (mv) => TOP + PH - ((mv / 1000 - vax.lo) / (vax.hi - vax.lo)) * PH;
+  const Yr = (x) => TOP + PH - ((x / rdiv - rax.lo) / (rax.hi - rax.lo)) * PH;
+  const rcolor = col === 2 ? "var(--amber)" : "var(--petrol)";
+  let g = "";
+  // phase band
+  let i = 0;
+  while (i < rows.length) {
+    let j = i;
+    while (j + 1 < rows.length && rows[j + 1][4] === rows[i][4]) j++;
+    const ph = PHASES[rows[i][4]];
+    const xa = X(rows[i][0]), xb = X(j + 1 < rows.length ? rows[j + 1][0] : rows[j][0]);
+    if (ph && xb - xa > 1) {
+      g += `<rect x="${xa.toFixed(1)}" y="4" width="${(xb - xa).toFixed(1)}" height="14" rx="3" style="fill:${ph[1]};fill-opacity:.22"/>`;
+      if (xb - xa > 52) g += `<text x="${(xa + 6).toFixed(1)}" y="14.5" class="tx">${ph[0]}</text>`;
     }
-  if (lo === Infinity) return "";
-  if (col !== 1) lo = 0;
-  const fs = series.find((x) => x.slot === focus);
-  if (withCap) for (const x of series) if (x.cap) hi = Math.max(hi, x.cap);
-  if (hi - lo < 1) hi = lo + 1;
-  if (t1 - t0 < 1) t1 = t0 + 1;
-  const X = (t) => ((t - t0) / (t1 - t0)) * W;
-  const Y = (v) => H - pad - ((v - lo) / (hi - lo)) * (H - 2 * pad);
-  let svg = "";
-  const ordered = [...series].sort((a, b) => (a.slot === focus) - (b.slot === focus));
-  for (const x of ordered) {
-    const color = SLOT_COLOR[x.slot];
-    const w = x.slot === focus ? 2.5 : 1.5;
-    if (withCap && x.cap)
-      svg += `<line x1="0" x2="${W}" y1="${Y(x.cap)}" y2="${Y(x.cap)}" stroke="${color}" stroke-opacity=".5" stroke-dasharray="2 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-    let seg = null;
-    const segs = [];
-    for (const r of x.rows) {
-      if (r[col] == null) continue;
-      if (!seg || seg.st !== r[4]) segs.push((seg = { st: r[4], pts: [] }));
-      seg.pts.push(`${X(r[0]).toFixed(1)},${Y(r[col]).toFixed(1)}`);
-    }
-    for (const sg of segs)
-      svg += `<polyline points="${sg.pts.join(" ")}" fill="none" stroke="${color}" stroke-width="${w}" ${sg.st === 2 ? 'stroke-dasharray="6 3"' : ""} vector-effect="non-scaling-stroke"/>`;
+    i = j + 1;
   }
-  const last = fs ? fs.rows.filter((r) => r[col] != null).pop()?.[col] : null;
-  return `<div class="chh"><span class="m">${label} <span style="font-size:11px">(${fmt(lo)} bis ${fmt(hi)})</span></span><b>${last != null ? `Schacht ${focus + 1}: ${fmt(last)}` : ""}</b></div>
-    <svg class="ch" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label}, alle aktiven Schächte">${svg}</svg>`;
+  if (o.finish && o.live && o.finish > o.now) {
+    g += `<rect x="${X(o.now).toFixed(1)}" y="${TOP}" width="${(X(o.finish) - X(o.now)).toFixed(1)}" height="${PH}" style="fill:var(--ink);fill-opacity:.05"/>`;
+    g += `<line x1="${X(o.finish).toFixed(1)}" x2="${X(o.finish).toFixed(1)}" y1="${TOP}" y2="${TOP + PH}" class="gl" stroke-dasharray="3 3"/>`;
+  }
+  // grid and axes
+  for (const v of vax.ticks) {
+    const y = Yv(v * 1000);
+    g += `<line x1="${L}" x2="${L + PW}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/>`;
+    g += `<text x="${L - 6}" y="${(y + 3.5).toFixed(1)}" class="ax" text-anchor="end" style="fill:var(--water-text)">${de(v, vax.step < 0.1 ? 2 : 1)}</text>`;
+  }
+  for (const v of rax.ticks) {
+    const y = TOP + PH - ((v - rax.lo) / (rax.hi - rax.lo)) * PH;
+    g += `<text x="${L + PW + 6}" y="${(y + 3.5).toFixed(1)}" class="ax" style="fill:${rcolor}">${col === 2 ? de(v, rax.step < 1 ? 1 : 0) : Math.round(v)}</text>`;
+  }
+  g += `<text x="${L - 6}" y="${TOP - 8}" class="ax" text-anchor="end" style="fill:var(--water-text)">V</text>`;
+  g += `<text x="${L + PW + 6}" y="${TOP - 8}" class="ax" style="fill:${rcolor}">${col === 2 ? "A" : "mAh"}</text>`;
+  // clock ticks aligned to local time
+  const off = -new Date().getTimezoneOffset() * 60;
+  const step = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200].find((st) => (t1 - t0) / st <= Math.max(2, Math.floor(PW / 70))) || 86400;
+  for (let t = Math.ceil((t0 + off) / step) * step - off; t <= t1; t += step) {
+    const x = X(t);
+    g += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${TOP + PH}" y2="${TOP + PH + 4}" class="gl"/>`;
+    if (!o.live || Math.abs(x - X(o.now)) > 26) g += `<text x="${x.toFixed(1)}" y="${H - 4}" class="ax" text-anchor="middle">${hhmm(t)}</text>`;
+  }
+  g += `<line x1="${L}" x2="${L + PW}" y1="${TOP + PH}" y2="${TOP + PH}" class="gl"/>`;
+  if (o.live && o.now <= t1) {
+    g += `<line x1="${X(o.now).toFixed(1)}" x2="${X(o.now).toFixed(1)}" y1="${TOP - 4}" y2="${TOP + PH}" style="stroke:var(--ink);stroke-opacity:.5"/>`;
+    g += `<text x="${X(o.now).toFixed(1)}" y="${H - 4}" class="ax" text-anchor="middle" style="fill:var(--ink);font-weight:500">jetzt</text>`;
+  }
+  if (col === 3 && o.cap)
+    g += `<line x1="${L}" x2="${L + PW}" y1="${Yr(o.cap).toFixed(1)}" y2="${Yr(o.cap).toFixed(1)}" stroke-dasharray="5 4" style="stroke:${rcolor};stroke-opacity:.6"/>`;
+  // lines; break at phase changes and at gaps (HA offline)
+  const line = (c, Y, color, w) => {
+    let out = "", pts = [];
+    const flush = () => {
+      if (pts.length > 1) out += `<polyline points="${pts.join(" ")}" fill="none" style="stroke:${color};stroke-width:${w};stroke-linejoin:round"/>`;
+      pts = [];
+    };
+    rows.forEach((r, k) => {
+      if (k && (r[4] !== rows[k - 1][4] || r[0] - rows[k - 1][0] > 300)) flush();
+      if (r[c] != null) pts.push(`${X(r[0]).toFixed(1)},${Y(r[c]).toFixed(1)}`);
+    });
+    flush();
+    return out;
+  };
+  // amount as a light area, so it differs from the voltage line by shape too
+  if (col === 3) {
+    let pts = [];
+    const area = () => {
+      if (pts.length > 1) {
+        const first = pts[0].split(",")[0], last = pts[pts.length - 1].split(",")[0], base = (TOP + PH).toFixed(1);
+        g += `<polygon points="${first},${base} ${pts.join(" ")} ${last},${base}" style="fill:${rcolor};fill-opacity:.14"/>`;
+      }
+      pts = [];
+    };
+    rows.forEach((r, k) => {
+      if (k && (r[4] !== rows[k - 1][4] || r[0] - rows[k - 1][0] > 300)) area();
+      if (r[3] != null) pts.push(`${X(r[0]).toFixed(1)},${Yr(r[3]).toFixed(1)}`);
+    });
+    area();
+  }
+  g += line(col, Yr, rcolor, col === 3 ? 1.2 : 1.6);
+  g += line(1, Yv, "var(--water-text)", 2);
+  const meta = { rows, t0, t1, L, PW, TOP, PH, W, H, Yv, Yr, col, rcolor };
+  const html = `<svg data-chart="${o.id}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.label)}">${g}<g class="hov"></g></svg>`;
+  return { html, meta };
+}
+// crosshair and values at one point in time
+function hoverMarkup(m, t) {
+  let best = m.rows[0];
+  for (const r of m.rows) if (Math.abs(r[0] - t) < Math.abs(best[0] - t)) best = r;
+  const x = m.L + ((best[0] - m.t0) / (m.t1 - m.t0)) * m.PW;
+  const lines = [
+    ["var(--water-text)", `Spannung ${volt(best[1])}`],
+    ["var(--petrol)", `Menge ${best[3]} mAh`],
+    ["var(--amber)", `Strom ${amp(best[2])}`],
+  ];
+  const bw = 150, bh = 22 + lines.length * 15;
+  const bx = x + 10 + bw > m.L + m.PW ? x - 10 - bw : x + 10;
+  let h = `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${m.TOP}" y2="${m.TOP + m.PH}" style="stroke:var(--ink);stroke-opacity:.6"/>`;
+  h += `<circle cx="${x.toFixed(1)}" cy="${m.Yv(best[1]).toFixed(1)}" r="3.5" style="fill:var(--water-text);stroke:var(--surface);stroke-width:1.5"/>`;
+  h += `<circle cx="${x.toFixed(1)}" cy="${m.Yr(best[m.col]).toFixed(1)}" r="3.5" style="fill:${m.rcolor};stroke:var(--surface);stroke-width:1.5"/>`;
+  h += `<rect x="${bx.toFixed(1)}" y="${m.TOP + 4}" width="${bw}" height="${bh}" rx="6" style="fill:var(--raised);stroke:var(--line)"/>`;
+  h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 20}" class="tx" style="fill:var(--muted)">${hhmm(best[0])} · ${(PHASES[best[4]] || ["–"])[0]}</text>`;
+  lines.forEach(([c, txt], k) => {
+    h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 36 + k * 15}" class="tx"><tspan style="fill:${c}">●</tspan> ${txt}</text>`;
+  });
+  return h;
 }
 const amp = (ma) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", ",") + " A");
-// family colours from the BeGiBue brand (dark theme); always shown with a label
-const FAMILY_COLOR = { ni: "#6cc4f5", li: "#f5a623" };
+// family colours from the BeGiBue brand; always shown with a label
+const FAMILY_COLOR = { ni: "var(--water-text)", li: "var(--amber)" };
 const CHEM_FAMILY = { 0: "li", 2: "li", 3: "ni", 4: "ni", 6: "ni" };
 const codeOf = (pre, dig) => (pre && dig ? `${pre}${/\d$/.test(pre) ? "-" : ""}${dig.padStart(2, "0")}` : "");
 const STATUS_DE = { standby: "Bereit", charging: "Lädt", discharging: "Entlädt", resting: "Pause", done: "Fertig" };
 
 const CSS = `
-:host{display:block;--surface:#0e1c27;--raised:#162b3a;--ink:#eaf3ee;--muted:#a9bfcc;--line:#5b7a8c;--petrol:#2a9fb0;--on-petrol:#0e1c27;--petrol-text:#6ccfdc;--water:#29a8e8;--amber:#f5a623;--alarm:#ff9e94}
-.dev{background:var(--surface);color:var(--ink);border-radius:12px;padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+/* Follows the Home Assistant theme (light/dark, card colours); the brand
+   colours (BeGiBue tokens) switch with it. */
+:host{display:block}
+.dev{--surface:var(--ha-card-background,var(--card-background-color,#ffffff));--ink:var(--primary-text-color,#14324a);--muted:var(--secondary-text-color,#4a6476);
+  --raised:color-mix(in srgb,var(--ink) 6%,var(--surface));--line:color-mix(in srgb,var(--ink) 38%,var(--surface));
+  --petrol:#0a6070;--on-petrol:#ffffff;--petrol-text:#095a68;--water-text:#0369a8;--amber:#f59e0b;--on-amber:#14324a;--alarm:#b3261e}
+.dev.dark{--petrol:#2a9fb0;--on-petrol:#0e1c27;--petrol-text:#6ccfdc;--water-text:#6cc4f5;--amber:#f5a623;--on-amber:#0e1c27;--alarm:#ff9e94}
+.dev{background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none);padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .ttl{font-weight:500;font-size:15px}.m{color:var(--muted);font-size:12px}
 .slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
@@ -114,26 +194,36 @@ const CSS = `
 .btn[disabled]{opacity:.4;cursor:default}
 .disp{border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center;background:var(--raised)}
 .disp .code{font-size:28px;font-weight:500;letter-spacing:1px;min-height:36px}
-.warn{color:var(--amber);font-size:13px}.bad{color:var(--alarm);font-size:13px}.ok{color:var(--petrol-text)}
+.warn{display:inline-block;background:var(--amber);color:var(--on-amber);border-radius:6px;padding:1px 6px;font-size:13px;margin-top:2px}.bad{color:var(--alarm);font-size:13px}.ok{color:var(--petrol-text)}
 .ban{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:13px;background:var(--raised);border:1px solid var(--line)}
 .ban.error{border-color:var(--alarm);color:var(--alarm)}
 .ban button{margin-left:auto;background:none;border:none;color:inherit;font-size:18px;cursor:pointer;line-height:1}
 .ov{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--raised);font-size:14px}
 .pl{border-top:1px solid var(--line);padding:8px 0}
-svg{display:block;width:100%;height:120px}
-svg.ch{height:64px}
-.chh{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;margin-top:8px}
-.chh b{font-weight:500;font-size:13px}
-.leg{display:flex;gap:12px;font-size:12px;margin-top:6px}
-.leg i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
-.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
-.cols .ov{margin-top:0;border-top:none;padding-top:0;border-left:1px solid var(--line);padding-left:20px}
+.chw{width:100%;overflow:hidden}
+.chw svg{display:block;touch-action:pan-y}
+svg .ax{font-size:10px;fill:var(--muted)}
+svg .tx{font-size:11px;fill:var(--ink)}
+svg .grid{stroke:var(--line);stroke-opacity:.35}
+svg .gl{stroke:var(--line)}
+.cb{background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:10px 12px 6px}
+.cb.focus{border-color:var(--petrol-text)}
+.cbh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.cbh b{font-weight:500}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.chip{font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px dashed var(--line);background:transparent;color:var(--muted);cursor:pointer;min-height:28px}
+.chip[aria-pressed="true"]{border-style:solid;background:var(--raised);color:var(--ink)}
+.chip i{width:12px;height:3px;border-radius:2px;display:inline-block}
+.cols{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.cols>.lft{flex:1 1 340px;max-width:440px;min-width:0}
+.cols>.rgt{flex:999 1 420px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.cols .ov{margin-top:16px;border-top:none;padding-top:0}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between}
 .wide .s{min-height:150px;padding:10px 8px}
 .wide .s .v{font-size:22px}
 .wide .s .c{font-size:12px}
 .s.focus{outline:2px solid var(--petrol-text);outline-offset:2px}
-.wide svg.ch{height:90px}
 .offline{border:1px dashed var(--line);border-radius:12px;padding:10px;margin-bottom:10px;font-size:13px;color:var(--muted)}
 `;
 
@@ -264,7 +354,7 @@ class MC3000Card extends HTMLElement {
   _focus(slot, render = true) {
     if (this._fv?.slot === slot) return;
     clearTimeout(this._fv?.refresh);
-    const fv = { slot, curve: undefined };
+    const fv = { slot, curve: undefined, logs: this._fv?.logs };
     this._fv = fv;
     this._loadCurve(fv, () => this._fv === fv && this._wide);
     if (render) this._render();
@@ -275,13 +365,107 @@ class MC3000Card extends HTMLElement {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (e) => this._click(e));
+      const hover = (e) => {
+        const svg = e.target.closest?.("svg[data-chart]");
+        if (!svg) return;
+        const m = this._meta?.[svg.dataset.chart];
+        if (!m) return;
+        const box = svg.getBoundingClientRect();
+        const x = ((e.clientX - box.left) / box.width) * m.W;
+        if (x < m.L || x > m.L + m.PW) return;
+        this._hov = { id: svg.dataset.chart, t: m.t0 + ((x - m.L) / m.PW) * (m.t1 - m.t0) };
+        this._drawHover();
+      };
+      this.shadowRoot.addEventListener("pointermove", hover);
+      this.shadowRoot.addEventListener("pointerdown", hover);
+      this.shadowRoot.addEventListener("pointerout", (e) => {
+        if (e.pointerType === "mouse" && e.target.closest?.("svg[data-chart]") && !e.relatedTarget?.closest?.("svg[data-chart]")) {
+          this._hov = null;
+          this._drawHover();
+        }
+      });
     }
     const st = this._state;
+    this._meta = {};
     let body = "";
     if (this._error) body = `<div class="offline">${esc(this._error)}</div>`;
     else if (!st) body = `<div class="m">Verbinde …</div>`;
     else body = this._main(st);
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="dev ${this._wide ? "wide" : ""}">${body}</div>`;
+    const dark = this._hass?.themes?.darkMode;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="dev ${this._wide ? "wide" : ""} ${dark ? "dark" : ""}">${body}</div>`;
+    // charts are drawn at their real width so text stays sharp
+    const w = this.shadowRoot.querySelector(".chw")?.clientWidth;
+    if (w && Math.abs(w - (this._cw || 0)) > 8 && !this._measuring) {
+      this._cw = w;
+      this._measuring = true;
+      this._render();
+      this._measuring = false;
+      return;
+    }
+    this._drawHover();
+  }
+
+  _drawHover() {
+    this.shadowRoot?.querySelectorAll("svg[data-chart] g.hov").forEach((g) => (g.innerHTML = ""));
+    const h = this._hov;
+    const m = h && this._meta?.[h.id];
+    const g = m && this.shadowRoot.querySelector(`svg[data-chart="${h.id}"] g.hov`);
+    if (g) g.innerHTML = hoverMarkup(m, h.t);
+  }
+
+  // rows of one slot with absolute times: own samples, else the charger's voltage curve
+  _rowsOf(slot, dv) {
+    const L = dv?.logs?.[slot];
+    if (L?.log?.length >= 2 && L.started) return { rows: L.log.map((r) => [L.started + r[0], r[1], r[2], r[3], r[4]]), cap: L.capacity_mah, own: L };
+    const c = dv?.slot === slot ? dv.curve : null;
+    const pts = c?.points_mv || [];
+    if (pts.length >= 2) {
+      const step = c.interval_s || 60, now = Date.now() / 1000;
+      return { rows: pts.map((v, i) => [now - (pts.length - 1 - i) * step, v, null, null, 1]), cap: null, deviceOnly: true };
+    }
+    return null;
+  }
+
+  _chartFor(slot, dv, height) {
+    const s = this._slots()[slot];
+    const d = this._rowsOf(slot, dv);
+    if (!d) return null;
+    const right = d.deviceOnly ? "a" : this._right || "m";
+    const { html, meta } = slotChart({
+      id: String(slot), rows: d.rows, cap: d.cap, right, width: this._cw || 360, height,
+      live: !!(s?.session || s?.status?.is_working), now: Date.now() / 1000,
+      finish: s?.session?.finish?.ts, label: `Verlauf Schacht ${slot + 1}`,
+    });
+    this._meta[String(slot)] = meta;
+    return html;
+  }
+
+  _chips() {
+    const r = this._right || "m";
+    return `<div class="chips"><span class="chip" aria-pressed="true" style="cursor:default"><i style="background:var(--water-text)"></i>Spannung</span>
+      <button class="chip" data-a="right" data-k="m" aria-pressed="${r === "m"}"><i style="background:var(--petrol)"></i>Menge</button>
+      <button class="chip" data-a="right" data-k="a" aria-pressed="${r === "a"}"><i style="background:var(--amber)"></i>Strom</button></div>`;
+  }
+
+  // wide view: one chart per slot, stacked, each on its own time axis
+  _allCharts() {
+    const dv = this._fv;
+    let h = this._chips();
+    for (const s of this._slots()) {
+      const st = s.status;
+      const sess = s.session;
+      const title = sess ? `${esc(sess.cell || "ohne Nr.")} · ${esc(sess.model_label)} · ${esc(sess.action_label)}` : st?.occupied ? STATUS_DE[st.status_text] || "" : "leer";
+      const chart = dv ? this._chartFor(s.slot, dv, 170) : null;
+      if (!chart && !sess && !st?.is_working) {
+        h += `<div class="empty" data-a="detail" data-slot="${s.slot}"><b style="font-weight:500">Schacht ${s.slot + 1}</b><span class="m">${title}</span></div>`;
+        continue;
+      }
+      const fin = sess?.finish ? `${sess.finish.kind} ${clock(sess.finish.ts)}` : st?.status_text === "done" ? "fertig" : "";
+      h += `<section class="cb ${dv?.slot === s.slot ? "focus" : ""}" data-a="detail" data-slot="${s.slot}">
+        <div class="cbh"><span><b>Schacht ${s.slot + 1}</b> <span class="m">${title}</span></span><span class="m">${esc(fin)}</span></div>
+        <div class="chw">${chart || `<p class="m">Noch kein Verlauf.</p>`}</div></section>`;
+    }
+    return h;
   }
 
   _main(st) {
@@ -305,7 +489,7 @@ class MC3000Card extends HTMLElement {
       else if (v.name === "actions") left += this._actions();
       else if (v.name === "confirm") left += this._confirm();
       else if (v.name === "msg") left += this._msg();
-      return html + `<div class="cols"><div>${left}</div>${this._detail(this._fv)}</div>`;
+      return html + `<div class="cols"><div class="lft">${left}${this._detail(this._fv, true)}</div><div class="rgt">${this._allCharts()}</div></div>`;
     }
     html += this._slotRow();
     if (v.name === "home") html += this._home();
@@ -356,7 +540,7 @@ class MC3000Card extends HTMLElement {
         if (s.session) more = `<span class="c">${esc(s.session.action_label)}</span>` + more;
       }
       h += `<div class="s ${cls} ${focus}" ${border} data-a="detail" data-slot="${s.slot}">
-        <span class="m" ${this._wide && this._fv && this._overlaySlots(this._fv).includes(s.slot) ? `style="color:${SLOT_COLOR[s.slot]};font-weight:500"` : ""}>${s.slot + 1}</span>
+        <span class="m">${s.slot + 1}</span>
         <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv) : "–"}</span>
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>
         <div class="bar"><i style="width:${pct}%"></i></div>
@@ -473,7 +657,7 @@ class MC3000Card extends HTMLElement {
       <button class="btn ghost" style="margin-top:10px" data-a="home">Zur Übersicht</button></div>`;
   }
 
-  _detail(dv) {
+  _detail(dv, infoOnly = false) {
     const s = this._slots()[dv.slot];
     const st = s?.status;
     let h = `<div class="ov"><div class="top"><span class="ttl">Schacht ${dv.slot + 1}</span>
@@ -492,7 +676,7 @@ class MC3000Card extends HTMLElement {
       ...(s.session?.finish ? [["Fertig", `${s.session.finish.kind} ${clock(s.session.finish.ts)}`]] : []),
     ];
     for (const [k, val] of rows) h += `<div class="row"><span class="m">${k}</span><span>${esc(val)}</span></div>`;
-    h += this._charts(dv);
+    if (!infoOnly) h += this._charts(dv);
     if (st.is_working || s.session) {
       h += dv.confirmStop
         ? `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:14px"><button class="btn" style="background:var(--alarm);color:var(--on-petrol)" data-a="stopyes">Wirklich stoppen</button><button class="btn ghost" data-a="stopno">Nein</button></div>`
@@ -501,64 +685,12 @@ class MC3000Card extends HTMLElement {
     return h + `</div>`;
   }
 
-  // slots whose charts are shown together: running, or finished and still in
-  _overlaySlots(dv) {
-    return this._slots()
-      .filter((s) => {
-        const st = s.status;
-        const live = s.session || (st && (st.is_working || (st.status_text === "done" && st.occupied)));
-        return live && dv.logs?.[s.slot]?.log?.length >= 2 && dv.logs[s.slot].started;
-      })
-      .map((s) => s.slot);
-  }
-
-  _overlay(dv, slots) {
-    const series = slots.map((slot) => {
-      const L = dv.logs[slot];
-      return { slot, cap: L.capacity_mah, rows: L.log.map((r) => [L.started + r[0], r[1], r[2], r[3], r[4]]) };
-    });
-    const f = series.find((x) => x.slot === dv.slot);
-    let h = `<p class="h">Verlauf aller aktiven Schächte</p>`;
-    h += multiChart(series, 1, "Spannung", volt, dv.slot);
-    h += multiChart(series, 2, "Strom", amp, dv.slot);
-    h += multiChart(series, 3, "Menge (Phase)", (v) => `${v} mAh`, dv.slot, true);
-    h += `<div class="leg m" style="flex-wrap:wrap">`;
-    for (const x of series) {
-      const L = dv.logs[x.slot];
-      h += `<span data-a="detail" data-slot="${x.slot}" style="cursor:pointer;${x.slot === dv.slot ? "color:var(--ink)" : ""}"><i style="background:${SLOT_COLOR[x.slot]}"></i>${x.slot + 1}${L.cell ? " · " + esc(L.cell) : ""}</span>`;
-    }
-    h += `<span><i style="height:0;border-top:2px dashed var(--muted);border-radius:0"></i>Entladen</span>`;
-    if (f) h += `<span style="margin-left:auto">${dur(f.rows[f.rows.length - 1][0] - f.rows[0][0])}</span>`;
-    return h + `</div>`;
-  }
-
+  // phone view: the chart of the opened slot
   _charts(dv) {
-    const multi = this._overlaySlots(dv);
-    if (multi.length >= 2) return this._overlay(dv, multi);
-    const c = dv.curve;
-    if (c === undefined) return `<p class="h">Verlauf</p><p class="m">Lade …</p>`;
-    const log = c?.log || [];
-    if (log.length < 2) {
-      // no own samples yet: device voltage curve only
-      const pts = c?.points_mv || [];
-      if (!pts.length) return `<p class="h">Verlauf</p><p class="m">Noch kein Verlauf.</p>`;
-      const step = c.interval_s || 1;
-      const rows = pts.map((v, i) => [i * step, v, null, null, 1]);
-      return `<p class="h">Verlauf</p>` + chart(rows, 1, "Spannung", volt, "#29a8e8");
-    }
-    const end = log[log.length - 1][0];
-    const phases = new Set(log.map((r) => r[4]));
-    let h = `<p class="h">Verlauf · ${esc(c.action_label || "")}</p>`;
-    h += chart(log, 1, "Spannung", volt, "#29a8e8");
-    h += chart(log, 2, "Strom", amp, null);
-    h += chart(log, 3, phases.has(2) ? "Menge (Phase)" : "Geladen", (v) => `${v} mAh`, null, c.capacity_mah);
-    h += `<div class="leg m">`;
-    if (phases.has(1)) h += `<span><i style="background:${PHASE_COLOR[1]}"></i>Laden</span>`;
-    if (phases.has(2)) h += `<span><i style="background:${PHASE_COLOR[2]}"></i>Entladen</span>`;
-    if (phases.has(3)) h += `<span><i style="background:${PHASE_COLOR[3]}"></i>Pause</span>`;
-    if (c.capacity_mah) h += `<span><i style="height:0;border-top:2px dashed var(--muted);border-radius:0"></i>Kapazität ${c.capacity_mah} mAh</span>`;
-    h += `<span style="margin-left:auto">${dur(end)}</span></div>`;
-    return h;
+    if (dv.curve === undefined && !dv.logs) return `<p class="h">Verlauf</p><p class="m">Lade …</p>`;
+    const chart = this._chartFor(dv.slot, dv, 160);
+    if (!chart) return `<p class="h">Verlauf</p><p class="m">Noch kein Verlauf.</p>`;
+    return `<p class="h">Verlauf</p>${this._chips()}<div class="chw">${chart}</div>`;
   }
 
   /* ----------------------------------------------------------- events */
@@ -673,6 +805,9 @@ class MC3000Card extends HTMLElement {
         this._loadCurve(view, () => this._view === view && !this._wide);
         return;
       }
+      case "right":
+        this._right = el.dataset.k;
+        return this._render();
       case "stop":
         (this._wide ? this._fv : v).confirmStop = true;
         return this._render();

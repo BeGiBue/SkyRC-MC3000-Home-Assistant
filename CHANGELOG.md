@@ -1,5 +1,12 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Karte und Laderansicht folgen dem Home-Assistant-Theme: hell oder dunkel, Kartenhintergrund, Rahmen und Schrift aus dem Theme, die Markenfarben passen sich an.
+- Neue Diagramme im Stil des Home-Assistant-Verlaufs: Achsen mit Beschriftung, Uhrzeit unten, Phasen (Laden, Pause, Entladen, Fertig) als Band oben, Prognose hell hinterlegt bis zum erwarteten Ende. Antippen oder Überfahren zeigt alle Werte zu diesem Zeitpunkt.
+- Spannung links, rechts wahlweise Menge (Standard, mit Kapazität als Linie) oder Strom.
+- Breite Ansicht: links Schächte, Bedienung und Infotafel, rechts ein Diagramm je Schacht untereinander, jedes auf seiner eigenen Zeitachse.
+
 ## 0.4.0
 
 - Prognose, wann ein Lauf fertig ist, als Uhrzeit in der Kachel („ca. 18:40“, bei NiMH „bis 18:40“) und in den Schachtdetails. Neuer Sensor „Schacht N fertig um“ für Automationen.
