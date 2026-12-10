@@ -314,6 +314,7 @@ def compute_params(
     else:
         p.charge_term_ma = min(p.charge_term_ma, max(1, p.charge_ma // 2))
     p.discharge_term_ma = p.discharge_ma
+    validate_params(model, p)  # first, so no division by a zero current below
     p.time_limit_min = time_limit(p, action, cap, float(r["time_limit_factor"]))
     validate_params(model, p)
     return p
@@ -682,14 +683,17 @@ def forecast_minutes(
     phase_min = (now - sess.get("phase_since", now)) / 60
     kind = "spätestens" if family == FAMILY_NI else "ca."
 
+    # NiMH stops at the latest at the capacity cut of the profile
+    ni_full = int(params.get("capacity_mah") or cap * NI_FULL_FACTOR)
+
     def full_charge_from_empty() -> float:
         if family == FAMILY_NI:
-            return cap * NI_FULL_FACTOR / chg * 60
+            return ni_full / chg * 60
         return cap * LI_SOC_AT_CV / chg * 60 + tail
 
     def charge_left() -> float:
         if family == FAMILY_NI:
-            return max(1.0, (cap * NI_FULL_FACTOR - charged_mah) / chg * 60)
+            return max(1.0, (ni_full - charged_mah) / chg * 60)
         cut = int(params.get("charge_cut_mv") or 4200)
         in_cv = sess.get("cv_since") or (voltage_mv >= cut - 20 and current_ma < chg * 0.9)
         if in_cv:

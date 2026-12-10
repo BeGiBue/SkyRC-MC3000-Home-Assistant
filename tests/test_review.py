@@ -200,3 +200,146 @@ async def test_update_disables_measurement_sensors_once(hass):
         assert reg.async_get(old.entity_id).disabled_by is None
         await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
+
+
+# ------------------------------------------------------------ review 0.4.7
+
+
+def test_zero_current_override_is_a_clean_error():
+    with pytest.raises(ValueError):
+        r.compute_params(r.MODELS["AA"], 1900, "charge", overrides={"charge_ma": 0})
+    with pytest.raises(ValueError):
+        r.compute_params(r.MODELS["AA"], 1900, "test", overrides={"discharge_ma": 0})
+
+
+def test_nimh_latest_forecast_uses_profile_cut():
+    p15 = {"charge_ma": 1000, "discharge_ma": 400, "charge_rest_min": 60, "capacity_mah": 3000}
+    m, kind = r.forecast_minutes("ni", "charge", p15, 2000, p.STATUS_CHARGE, 1400, 1000, 0, None, {}, None, 0)
+    assert kind == "spätestens" and m == 180  # 3000 mAh cut / 1 A
+
+
+async def test_config_save_is_all_or_nothing(hass, setup):
+    mgr = setup.runtime_data
+    with pytest.raises(ValueError):
+        mgr.save_config({"temp_cut_c": 40}, {"li_idle_days": "x"})
+    assert mgr.data["rules"]["temp_cut_c"] == 45
+
+
+async def test_unexpected_error_during_verify_stops_slot(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.save_cell("AA01", {})
+    fake.ignore_write.add(0)
+    fake.stored[0] = (6, 0, 2500)  # foreign program: 2.5 A
+    await _poll(hass, setup)
+    orig = fake.get_status
+    calls = {"n": 0}
+
+    async def flaky(slot):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("link dropped")
+        return await orig(slot)
+
+    fake.get_status = flaky
+    res = await mgr.start([{"slot": 0, "cell": "AA01"}], "charge")
+    assert not res[0]["ok"]
+    assert fake.slots[0].status == p.STATUS_STANDBY and mgr.data["sessions"] == {}
+
+    # an exception that ends the whole verification still stops the slot
+    fake.get_status = orig
+    await _poll(hass, setup)
+
+    async def broken(slot):
+        raise RuntimeError("gone")
+
+    fake.get_status = broken
+    with patch_verify_raise(mgr):
+        res = await mgr.start([{"slot": 0, "cell": "AA01"}], "charge")
+    assert not res[0]["ok"]
+
+
+def patch_verify_raise(mgr):
+    from unittest.mock import patch
+
+    async def boom(*a, **k):
+        raise RuntimeError("bug")
+
+    return patch.object(mgr, "_verify_loop", boom)
+
+
+async def test_stop_during_start_is_not_started(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.save_cell("AA01", {})
+    mgr.save_cell("AA02", {})
+    fake.slots[2].voltage_mv, fake.slots[2].chem = 1280, 6
+    await _poll(hass, setup)
+    orig = fake.write_profile
+
+    async def slow(slot, params):
+        r_ = await orig(slot, params)
+        if slot == 0:
+            await mgr.stop(0)  # user presses stop while slot 2 is still written
+        return r_
+
+    fake.write_profile = slow
+    res = await mgr.start([{"slot": 0, "cell": "AA01"}, {"slot": 2, "cell": "AA02"}], "charge")
+    by = {x["slot"]: x for x in res}
+    assert not by[0]["ok"] and by[2]["ok"], res
+    assert 0 not in fake.started and fake.slots[0].status == p.STATUS_STANDBY
+    assert list(mgr.data["sessions"]) == [2]
+
+
+async def test_lost_stop_is_retried_until_confirmed(hass, setup):
+    from homeassistant.exceptions import HomeAssistantError
+
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.save_cell("AA01", {})
+    await _poll(hass, setup)
+    res = await mgr.start([{"slot": 0, "cell": "AA01"}], "charge")
+    assert res[0]["ok"]
+    orig_stop = fake.stop
+
+    async def lost(mask):  # written, but never arrives
+        return None
+
+    fake.stop = lost
+    with pytest.raises(HomeAssistantError):
+        await mgr.stop(0)
+    assert mgr.data["sessions"][0]["stop_pending"]
+    fake.stop = orig_stop
+    await _poll(hass, setup)
+    assert mgr.data["sessions"] == {} and fake.slots[0].status == p.STATUS_STANDBY
+
+
+async def test_rejected_profile_is_not_started(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.save_cell("AA01", {})
+    await _poll(hass, setup)
+
+    async def nak(slot, params):
+        return False
+
+    fake.write_profile = nak
+    res = await mgr.start([{"slot": 0, "cell": "AA01"}], "charge")
+    assert not res[0]["ok"] and "abgelehnt" in res[0]["reason"]
+    assert fake.started == [] and mgr.data["sessions"] == {}
+
+
+async def test_subscribers_learn_about_unload(hass, setup, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/subscribe"})
+    assert (await ws.receive_json())["success"]
+    await ws.receive_json()  # first state
+    await hass.config_entries.async_reload(setup.entry_id)
+    await hass.async_block_till_done()
+    seen_closed = False
+    for _ in range(5):
+        m = await ws.receive_json()
+        if m.get("event", {}).get("closed"):
+            seen_closed = True
+            break
+    assert seen_closed

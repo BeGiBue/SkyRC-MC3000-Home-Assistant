@@ -2,6 +2,19 @@
 
 ## Unveröffentlicht
 
+Korrekturen aus dem zweiten unabhängigen Review:
+
+- Start: Jeder Fehler beim Prüfen nach dem Start stoppt die nicht geprüften Schächte. Bisher lief bei einem unerwarteten Fehler ein falsches Programm weiter.
+- Start: Wird ein Schacht gestoppt, während ein Start noch Profile schreibt, läuft er nicht mehr an.
+- Stoppen wird bestätigt: Die Integration liest den Schacht nach dem Stoppbefehl zurück und wiederholt den Befehl, bis er steht. Klappt das nicht, meldet sie es und versucht es weiter.
+- Lehnt der Lader ein Profil ab, wird der Schacht nicht gestartet.
+- Ein manueller Strom von 0 mA ergibt eine verständliche Fehlermeldung statt eines internen Fehlers.
+- Regeln und Einstellungen werden nur zusammen gespeichert, wenn beide gültig sind.
+- Die NiMH-Prognose „spätestens“ nutzt die eingestellte Kapazitätsgrenze statt fest 120 %.
+- Nach einem Neuladen der Integration verbindet sich die Karte von selbst neu.
+- Mit falscher Ladegerät-Auswahl versucht die Karte nur noch alle 30 Sekunden eine Verbindung.
+- Die Diagramme aktualisieren sich nach Drehen des Tablets oder Tabwechsel im Panel weiter.
+- Benachrichtigungsempfänger, deren App gerade abgemeldet ist, bleiben beim Speichern erhalten.
 - Panel heißt in der Seitenleiste „SkyRC Ladegerät“ und hat keine Kopfzeile mehr; auf dem Handy sitzt der Menüknopf in der Tab-Leiste.
 
 ## 0.4.7

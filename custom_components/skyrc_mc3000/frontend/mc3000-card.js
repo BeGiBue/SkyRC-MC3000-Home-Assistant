@@ -266,10 +266,15 @@ class MC3000Card extends HTMLElement {
   }
   set hass(hass) {
     this._hass = hass;
-    if (!this._sub && hass) this._subscribe();
+    if (!this._sub && hass && this._mayRetry()) this._subscribe();
+  }
+  // after a failed subscribe, wait before the next try instead of retrying
+  // on every state change of Home Assistant
+  _mayRetry() {
+    return !this._subFailed || Date.now() - this._subFailed > 30000;
   }
   connectedCallback() {
-    if (this._hass && !this._sub) this._subscribe();
+    if (this._hass && !this._sub && this._mayRetry()) this._subscribe();
     // wide layout (panel tab on big screens): slots and controls left,
     // details of one slot with charts right
     if (!this._ro && window.ResizeObserver) {
@@ -302,6 +307,7 @@ class MC3000Card extends HTMLElement {
     }
     clearTimeout(this._timer);
     clearTimeout(this._view?.refresh);
+    if (this._view) this._view.active = false;
     clearTimeout(this._fv?.refresh);
     this._fv = null;
     this._ro?.disconnect();
@@ -310,16 +316,27 @@ class MC3000Card extends HTMLElement {
   _subscribe() {
     const msg = { type: `${DOMAIN}/subscribe` };
     if (this._config?.entry_id) msg.entry_id = this._config.entry_id;
-    this._sub = this._hass.connection
+    const sub = this._hass.connection
       .subscribeMessage((s) => {
+        if (s.closed) {
+          // integration reloaded: drop this subscription and connect anew
+          sub.then((u) => u && u()).catch(() => {});
+          if (this._sub === sub) this._sub = null;
+          setTimeout(() => this._hass && !this._sub && this.isConnected && this._subscribe(), 2000);
+          return;
+        }
+        this._subFailed = 0;
+        this._error = null;
         this._state = s;
         this._render();
       }, msg)
       .catch((e) => {
         this._error = e.message || "Integration nicht gefunden";
-        this._sub = null;
+        this._subFailed = Date.now();
+        if (this._sub === sub) this._sub = null;
         this._render();
       });
+    this._sub = sub;
   }
   _ws(type, extra = {}) {
     const msg = { type: `${DOMAIN}/${type}`, ...extra };
@@ -365,6 +382,7 @@ class MC3000Card extends HTMLElement {
   _loadCurve(dv, shown) {
     // Own samples of all slots come from HA memory (cheap); the charger's
     // voltage curve goes over Bluetooth, so only fetch it as a fallback.
+    dv.active = true;
     const load = async () => {
       try {
         dv.logs = (await this._ws("logs")).slots || {};
@@ -380,7 +398,10 @@ class MC3000Card extends HTMLElement {
           dv.curve = null;
         }
       }
-      if (!shown() || !this.isConnected) return;
+      if (!shown() || !this.isConnected) {
+        dv.active = false;
+        return;
+      }
       this._render();
       dv.refresh = setTimeout(load, 30000);
     };
@@ -516,6 +537,10 @@ class MC3000Card extends HTMLElement {
       if (!this._fv) {
         const run = this._slots().find((s) => s.status?.is_working || s.session);
         this._focus(run ? run.slot : 0, false);
+      } else if (!this._fv.active) {
+        // charts shown again (layout switch, reattached): resume loading
+        const fv = this._fv;
+        this._loadCurve(fv, () => this._fv === fv && this._wide);
       }
       let left = this._slotRow();
       if (v.name === "home" || v.name === "detail") left += this._home();
@@ -533,7 +558,10 @@ class MC3000Card extends HTMLElement {
     else if (v.name === "actions") html += this._actions();
     else if (v.name === "confirm") html += this._confirm();
     else if (v.name === "msg") html += this._msg();
-    if (v.name === "detail") html += this._detail(v);
+    if (v.name === "detail") {
+      if (!v.active) this._loadCurve(v, () => this._view === v && !this._wide);
+      html += this._detail(v);
+    }
     return html;
   }
 
@@ -835,9 +863,8 @@ class MC3000Card extends HTMLElement {
       case "detail": {
         const slot = Number(el.dataset.slot);
         if (this._wide) return this._focus(slot);
-        const view = { name: "detail", slot, curve: undefined };
-        this._go(view);
-        this._loadCurve(view, () => this._view === view && !this._wide);
+        // rendering the detail view starts loading its curve (see _main)
+        this._go({ name: "detail", slot, curve: undefined });
         return;
       }
       case "right":

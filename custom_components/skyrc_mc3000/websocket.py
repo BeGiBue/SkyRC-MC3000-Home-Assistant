@@ -61,6 +61,9 @@ def ws_subscribe(hass, connection, msg):
 
     @callback
     def push() -> None:
+        if mgr.closed:  # entry unloaded or reloaded: the card subscribes again
+            connection.send_message(websocket_api.event_message(msg["id"], {"closed": True}))
+            return
         connection.send_message(websocket_api.event_message(msg["id"], mgr.state()))
 
     connection.subscriptions[msg["id"]] = mgr.add_listener(push)

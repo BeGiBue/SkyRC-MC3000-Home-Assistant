@@ -506,12 +506,16 @@ class MC3000Panel extends HTMLElement {
   _settingsTab() {
     const s = this._cfg.settings;
     const svc = (this._svc || []).filter((x) => x !== "send_message" && x !== "notify");
-    const boxes = (key) =>
-      svc.length
-        ? svc
-            .map((x) => `<label class="chk"><input type="checkbox" data-set="${key}" value="${esc(x)}" ${s[key].includes(x) ? "checked" : ""}>notify.${esc(x)}</label>`)
-            .join("")
-        : `<p class="muted">Keine Benachrichtigungsdienste gefunden. Ist die HA-App auf den iPhones angemeldet?</p>`;
+    // saved targets whose service is missing right now (app logged out) stay
+    // listed and selected, so saving does not drop them silently
+    const boxes = (key) => {
+      const missing = s[key].filter((x) => !svc.includes(x));
+      const all = [...svc, ...missing];
+      if (!all.length) return `<p class="muted">Keine Benachrichtigungsdienste gefunden. Ist die HA-App auf den Handys angemeldet?</p>`;
+      return all
+        .map((x) => `<label class="chk"><input type="checkbox" data-set="${key}" value="${esc(x)}" ${s[key].includes(x) ? "checked" : ""}>notify.${esc(x)}${missing.includes(x) ? ` <span class="muted">(gerade nicht verfügbar)</span>` : ""}</label>`)
+        .join("");
+    };
     const beep = this._beepState();
     return `<div class="card"><h2>Benachrichtigungen</h2>
       <h3>„Akku fertig“ und Fehler</h3>${boxes("notify_targets")}

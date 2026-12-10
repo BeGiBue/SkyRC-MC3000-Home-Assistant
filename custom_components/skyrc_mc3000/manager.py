@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from datetime import timedelta
@@ -50,6 +51,8 @@ DAY = 86400
 SETTING_RANGES = {"li_idle_days": (7, 730), "test_due_days": (30, 1825), "ni_refresh_after": (1, 100)}
 # a session that never got going is dropped after this time
 START_TIMEOUT_S = 120
+# wait before reading a slot back after STOP
+STOP_CHECK_S = 0.5
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "notify_targets": [],  # e.g. ["mobile_app_iphone_peter", "mobile_app_iphone_anna"]
@@ -113,6 +116,9 @@ class MC3000Manager:
         self.last_logs: dict[int, dict[str, Any]] = {}
         # one start at a time: plan, write, start and verify belong together
         self._start_lock = asyncio.Lock()
+        # slots stopped by the user while a start is in progress
+        self._cancelled: set[int] = set()
+        self.closed = False
         self.last_error: str | None = None
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
@@ -166,6 +172,10 @@ class MC3000Manager:
 
     async def async_stop(self) -> None:
         self._stopping = True
+        # tell open cards to subscribe again (they reach the reloaded entry)
+        self.closed = True
+        self._notify_listeners()
+        self._listeners.clear()
         self._wake.set()
         if self._unsub_timer:
             self._unsub_timer()
@@ -254,13 +264,32 @@ class MC3000Manager:
             except TimeoutError:
                 pass
 
-    async def poll_once(self) -> None:
-        for slot, sess in list(self.data["sessions"].items()):
-            if sess.get("stop_pending"):
+    async def _stop_slot(self, slot: int) -> bool:
+        """Send STOP and read the slot back; True once it no longer runs.
+
+        STOP is written without acknowledgement, so it can get lost on the
+        Bluetooth link or a proxy. Only a status read proves it arrived.
+        """
+        for _ in range(3):
+            try:
                 await self.client.stop(1 << slot)
-                self.data["sessions"].pop(slot, None)
-                _LOGGER.info("Pending stop for slot %s sent", slot + 1)
-                self._save()
+                await asyncio.sleep(STOP_CHECK_S)
+                st = await self.client.get_status(slot)
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Stop for slot %s not confirmed", slot + 1, exc_info=True)
+                continue
+            self.statuses[slot] = st
+            if not st.is_working:
+                return True
+        return False
+
+    async def poll_once(self) -> None:
+        if not self._start_lock.locked():
+            for slot, sess in list(self.data["sessions"].items()):
+                if sess.get("stop_pending") and await self._stop_slot(slot):
+                    self.data["sessions"].pop(slot, None)
+                    _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
+                    self._save()
         for slot in SLOTS:
             st = await self.client.get_status(slot)
             prev = self.statuses.get(slot)
@@ -626,7 +655,11 @@ class MC3000Manager:
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
         async with self._start_lock:
-            return await self._start(requests, action, extra)
+            self._cancelled.clear()
+            try:
+                return await self._start(requests, action, extra)
+            finally:
+                self._cancelled.clear()
 
     async def _start(
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None
@@ -640,7 +673,7 @@ class MC3000Manager:
             if not pl.ok or pl.params is None:
                 continue
             try:
-                await self.client.write_profile(pl.slot, pl.params)
+                ack = await self.client.write_profile(pl.slot, pl.params)
             except (ChargerNotConnected, TimeoutError) as err:
                 res["ok"] = False
                 res["reason"] = f"Lader antwortet nicht ({err})"
@@ -649,6 +682,10 @@ class MC3000Manager:
                 _LOGGER.exception("Profile for slot %s failed", pl.slot + 1)
                 res["ok"] = False
                 res["reason"] = f"Profil konnte nicht geschrieben werden ({err})"
+                continue
+            if ack is False:
+                res["ok"] = False
+                res["reason"] = "Lader hat das Profil abgelehnt"
                 continue
             started_mask |= 1 << pl.slot
             self.data["sessions"][pl.slot] = {
@@ -662,6 +699,17 @@ class MC3000Manager:
             if not pl.cell:
                 self.data["unlabeled"].append(time.time())
                 del self.data["unlabeled"][:-50]
+        # stopped by the user while the profiles were written: don't start them
+        for slot in list(self._cancelled):
+            if started_mask & (1 << slot):
+                started_mask &= ~(1 << slot)
+                sess = self.data["sessions"].pop(slot, None)
+                if sess and not sess.get("cell") and self.data["unlabeled"]:
+                    self.data["unlabeled"].pop()
+                for pl, res in zip(plans, results):
+                    if pl.slot == slot:
+                        res["ok"] = False
+                        res["reason"] = "Gestoppt, bevor der Schacht anlief"
         if started_mask:
             await asyncio.sleep(0.3)
             try:
@@ -696,14 +744,35 @@ class MC3000Manager:
             for s in pending
         )
         power_limited = total_w > POWER_LIMIT_W
+        try:
+            await self._verify_loop(pending, by_slot, power_limited)
+        except Exception:  # noqa: BLE001 - the finally block stops what is unchecked
+            _LOGGER.exception("Verification after start failed")
+        finally:
+            # whatever happened, nothing may keep running unchecked
+            for slot in sorted(pending):
+                _pl, res = by_slot[slot]
+                await self._abort_start(slot, res, "Schacht ist nicht angelaufen")
+
+    async def _verify_loop(self, pending: set[int], by_slot: dict, power_limited: bool) -> None:
         for attempt in range(VERIFY_TRIES):
             await asyncio.sleep(VERIFY_INTERVAL_S)
             last_try = attempt == VERIFY_TRIES - 1
             for slot in list(pending):
                 pl, res = by_slot[slot]
+                if slot in self._cancelled or slot not in self.data["sessions"]:
+                    # stopped by the user meanwhile: make sure it really stops
+                    pending.discard(slot)
+                    res["ok"] = False
+                    res["reason"] = "Gestoppt"
+                    if not await self._stop_slot(slot):
+                        self.data["sessions"].setdefault(slot, {"model": pl.model, "action": pl.action, "started": time.time(), "params": pl.params.to_dict()})["stop_pending"] = True
+                        self._save()
+                    continue
                 try:
                     st = await self.client.get_status(slot)
-                except (ChargerNotConnected, TimeoutError):
+                except Exception:  # noqa: BLE001 - unreachable for now, look again
+                    _LOGGER.debug("Verify read of slot %s failed", slot + 1, exc_info=True)
                     continue
                 self.statuses[slot] = st
                 model = r.MODELS[pl.model]
@@ -753,16 +822,10 @@ class MC3000Manager:
                     sess["last_status"] = st.status
             if not pending:
                 break
-        for slot in pending:
-            _pl, res = by_slot[slot]
-            await self._abort_start(slot, res, "Schacht ist nicht angelaufen")
 
     async def _abort_start(self, slot: int, res: dict[str, Any], reason: str) -> None:
         res["ok"] = False
-        try:
-            await self.client.stop(1 << slot)
-        except Exception:  # noqa: BLE001
-            _LOGGER.warning("Stop for slot %s failed", slot + 1)
+        if not await self._stop_slot(slot):
             # keep the session so the poll loop retries the stop
             sess = self.data["sessions"].get(slot)
             if sess is not None:
@@ -777,7 +840,17 @@ class MC3000Manager:
         self._save()
 
     async def stop(self, slot: int) -> None:
-        await self.client.stop(1 << slot)
+        if self._start_lock.locked():
+            self._cancelled.add(slot)
+        if not await self._stop_slot(slot):
+            sess = self.data["sessions"].get(slot)
+            if sess is not None:
+                sess["stop_pending"] = True
+                self._save()
+            raise HomeAssistantError(
+                f"Schacht {slot + 1} hat das Stoppen nicht bestätigt. Die Integration versucht es weiter, "
+                "bitte im Zweifel am Lader stoppen."
+            )
         sess = self.data["sessions"].pop(slot, None)
         self._keep_log(slot, sess)
         if sess and sess.get("cell"):
@@ -1005,7 +1078,6 @@ class MC3000Manager:
                         r.compute_params(m, int(c["capacity_mah"]), a, merged, c.get("overrides", {}).get(a))
                     except ValueError as err:
                         raise ValueError(f"{code}: {err}") from err
-            self.data["rules"] = merged
         if settings:
             new = dict(self.data["settings"])
             for k, v in settings.items():
@@ -1022,6 +1094,10 @@ class MC3000Manager:
                     if not lo <= val <= hi:
                         raise ValueError(f"{k}: {val} liegt nicht zwischen {lo} und {hi}")
                     new[k] = val
+        # assign only after both parts passed the checks
+        if rules:
+            self.data["rules"] = merged
+        if settings:
             self.data["settings"] = new
         self._save()
         self._notify_listeners()

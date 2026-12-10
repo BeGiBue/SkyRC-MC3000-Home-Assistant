@@ -34,6 +34,7 @@ async def setup(hass: HomeAssistant):
     with patch("custom_components.skyrc_mc3000.MC3000Client", FakeClient), \
          patch("custom_components.skyrc_mc3000.manager.POLL_INTERVAL_S", 0.05), \
          patch("custom_components.skyrc_mc3000.manager.VERIFY_INTERVAL_S", 0), \
+         patch("custom_components.skyrc_mc3000.manager.STOP_CHECK_S", 0), \
          patch("homeassistant.components.bluetooth.async_setup", return_value=True), \
          patch("homeassistant.components.bluetooth.async_register_callback", side_effect=_fake_register) as reg, \
          patch("homeassistant.components.bluetooth_adapters.async_setup", return_value=True, create=True):
