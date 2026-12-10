@@ -1,7 +1,8 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.4.7
 
+- README: Installation über den Marketplace mit Buttons, neue Screenshots, auf das Nötige gekürzt.
 - Panel: Alle Tabs haben dieselbe Breite, und der Platz für die Bildlaufleiste ist fest reserviert. Tableiste und Inhalt springen beim Wechsel nicht mehr.
 
 ## 0.4.6
