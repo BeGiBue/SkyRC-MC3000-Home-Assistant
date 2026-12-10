@@ -47,19 +47,21 @@ FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion", FAMILY_LFP: "LiFePO4"}
 
 ACTION_CHARGE = "charge"
 ACTION_FAST = "fast"
+ACTION_TURBO = "turbo"
 ACTION_STORAGE = "storage"
 ACTION_TEST = "test"
 
 ACTION_LABEL = {
-    ACTION_CHARGE: "Laden",
+    ACTION_CHARGE: "Schonend laden",
     ACTION_FAST: "Schnell laden",
+    ACTION_TURBO: "Superschnell laden",
     ACTION_STORAGE: "Lagerspannung",
     ACTION_TEST: "Kapazitätstest",
 }
 
 FAMILY_ACTIONS = {
-    FAMILY_NI: [ACTION_CHARGE, ACTION_TEST],
-    FAMILY_LI: [ACTION_CHARGE, ACTION_FAST, ACTION_STORAGE, ACTION_TEST],
+    FAMILY_NI: [ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_TEST],
+    FAMILY_LI: [ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST],
     FAMILY_LFP: [ACTION_CHARGE, ACTION_TEST],
 }
 
@@ -81,6 +83,8 @@ class BatteryModel:
     chem: int
     default_mah: int
     numbered: bool = True  # False: only offered via "ohne Nr."
+    max_ma: int | None = None  # max charge current from the datasheet
+    test_cut_mv: int | None = None  # end voltage of the capacity test
 
 
 CHEM_BY_NAME = {
@@ -102,10 +106,12 @@ DEFAULT_TYPES: list[dict[str, Any]] = [
     {"key": "AAP", "label": "NiMH AA hohe Kapazität", "chem": "eneloop", "mah": 2450},
     {"key": "AAA", "label": "NiMH AAA", "chem": "eneloop", "mah": 750},
     {"key": "AAAP", "label": "NiMH AAA hohe Kapazität", "chem": "eneloop", "mah": 900},
-    {"key": "18", "label": "18650 Li-Ion", "chem": "liion", "mah": 3000},
-    {"key": "21", "label": "21700 Li-Ion", "chem": "liion", "mah": 5000},
+    {"key": "18", "label": "18650 Li-Ion", "chem": "liion", "mah": 3000, "max_ma": 3000},
+    {"key": "21", "label": "21700 Li-Ion", "chem": "liion", "mah": 5000, "max_ma": 3000},
     {"key": "LFP", "label": "LiFePO4", "chem": "lifepo4", "mah": 1500, "numbered": False},
 ]
+
+TEST_CUT_RANGE = {FAMILY_NI: (900, 1100), FAMILY_LI: (2500, 3300), FAMILY_LFP: (2000, 2800)}
 
 KEY_RE = re.compile(r"^[A-Za-z0-9]{1,12}$")
 
@@ -115,7 +121,14 @@ MODELS: dict[str, BatteryModel] = {}
 def _model_from(t: dict[str, Any]) -> BatteryModel:
     fam, chem = CHEM_BY_NAME[t["chem"]]
     return BatteryModel(
-        str(t["key"]), str(t["label"]), fam, chem, int(t["mah"]), bool(t.get("numbered", True))
+        str(t["key"]),
+        str(t["label"]),
+        fam,
+        chem,
+        int(t["mah"]),
+        bool(t.get("numbered", True)),
+        int(t["max_ma"]) if t.get("max_ma") else None,
+        int(t["test_cut_mv"]) if t.get("test_cut_mv") else None,
     )
 
 
@@ -132,6 +145,13 @@ def validate_types(types: list[dict[str, Any]]) -> None:
             raise ValueError(f"{key}: Bezeichnung fehlt")
         if t.get("chem") not in CHEM_BY_NAME:
             raise ValueError(f"{key}: unbekannter Ladertyp")
+        if t.get("max_ma") and not MIN_MA <= int(t["max_ma"]) <= 20000:
+            raise ValueError(f"{key}: max. Ladestrom muss zwischen 50 und 20000 mA liegen")
+        if t.get("test_cut_mv"):
+            fam = CHEM_BY_NAME[t["chem"]][0]
+            lo, hi = TEST_CUT_RANGE[fam]
+            if not lo <= int(t["test_cut_mv"]) <= hi:
+                raise ValueError(f"{key}: Testende muss zwischen {lo} und {hi} mV liegen")
         if not 100 <= int(t.get("mah", 0)) <= 10000:
             raise ValueError(f"{key}: Kapazität muss zwischen 100 und 10000 mAh liegen")
         if key.lower() in (k.lower() for k in keys):
@@ -157,12 +177,16 @@ set_models(DEFAULT_TYPES)
 # Default rule settings, editable in the panel ("Profile & Regeln").
 DEFAULT_RULES: dict[str, Any] = {
     "li_charge_c": 0.3,
-    "li_fast_c": 0.6,
+    "li_fast_c": 0.5,
+    "li_turbo_c": 1.0,
+    "li_term_ma": 100,
     "li_test_c": 0.2,
     "li_charge_cut_mv": 4200,
     "li_discharge_cut_mv": 2800,
     "li_storage_mv": 3800,
     "ni_charge_c": 0.5,
+    "ni_fast_c": 0.75,
+    "ni_turbo_c": 1.0,
     "ni_test_c": 0.2,
     "ni_charge_cut_mv": 1650,
     "ni_discharge_cut_mv": 1000,
@@ -198,9 +222,11 @@ def compute_params(
     cap = int(capacity_mah)
     cap_cut = int(cap * float(r["capacity_cut_factor"]))
     temp = int(r["temp_cut_c"])
+    max_charge = min(MAX_CHARGE_MA, model.max_ma or MAX_CHARGE_MA)
+    rate_key = {ACTION_FAST: "fast", ACTION_TURBO: "turbo"}.get(action, "charge")
 
     if model.family == FAMILY_NI:
-        charge = _round_ma(cap * r["ni_charge_c"], MAX_CHARGE_MA)
+        charge = _round_ma(cap * r[f"ni_{rate_key}_c"], max_charge)
         dis = _round_ma(cap * r["ni_test_c"], MAX_DISCHARGE_MA)
         p = ProfileParams(
             chem=model.chem,
@@ -209,7 +235,7 @@ def compute_params(
             charge_ma=charge,
             discharge_ma=dis,
             charge_cut_mv=int(r["ni_charge_cut_mv"]),
-            discharge_cut_mv=int(r["ni_discharge_cut_mv"]),
+            discharge_cut_mv=model.test_cut_mv or int(r["ni_discharge_cut_mv"]),
             charge_term_ma=50,
             discharge_term_ma=dis,
             delta_v_mv=int(r["ni_delta_v_mv"]),
@@ -218,8 +244,7 @@ def compute_params(
             temp_cut_c=temp,
         )
     elif model.family == FAMILY_LI:
-        key = "li_fast_c" if action == ACTION_FAST else "li_charge_c"
-        charge = _round_ma(cap * r[key], MAX_CHARGE_MA)
+        charge = _round_ma(cap * r[f"li_{rate_key}_c"], max_charge)
         dis = _round_ma(cap * r["li_test_c"], MAX_DISCHARGE_MA)
         p = ProfileParams(
             chem=model.chem,
@@ -228,14 +253,14 @@ def compute_params(
             charge_ma=charge,
             discharge_ma=dis,
             charge_cut_mv=int(r["li_charge_cut_mv"]),
-            discharge_cut_mv=int(r["li_discharge_cut_mv"]),
-            charge_term_ma=max(MIN_MA, charge // 10),
+            discharge_cut_mv=model.test_cut_mv or int(r["li_discharge_cut_mv"]),
+            charge_term_ma=int(r["li_term_ma"]),
             discharge_term_ma=dis,
             keep_mv=int(r["li_storage_mv"]),
             temp_cut_c=temp,
         )
     else:  # LiFePO4
-        charge = _round_ma(r["lfp_charge_ma"], MAX_CHARGE_MA)
+        charge = _round_ma(r["lfp_charge_ma"], max_charge)
         dis = _round_ma(cap * r["lfp_test_c"], MAX_DISCHARGE_MA)
         p = ProfileParams(
             chem=model.chem,
@@ -244,7 +269,7 @@ def compute_params(
             charge_ma=charge,
             discharge_ma=dis,
             charge_cut_mv=int(r["lfp_charge_cut_mv"]),
-            discharge_cut_mv=int(r["lfp_discharge_cut_mv"]),
+            discharge_cut_mv=model.test_cut_mv or int(r["lfp_discharge_cut_mv"]),
             charge_term_ma=max(MIN_MA, charge // 10),
             discharge_term_ma=dis,
             keep_mv=3300,
@@ -283,7 +308,7 @@ def validate_params(model: BatteryModel, p: ProfileParams) -> None:
         if not 500 <= p.discharge_cut_mv <= 1100:
             raise ValueError("NiMH-Entladeschluss muss zwischen 0,50 und 1,10 V liegen")
         if p.charge_ma > p.capacity_mah:
-            raise ValueError("NiMH-Ladestrom über 1 C")
+            raise ValueError("NiMH-Ladestrom über 1,2 C")
     elif model.family == FAMILY_LI:
         if not 4000 <= p.charge_cut_mv <= 4200:
             raise ValueError("Li-Ion-Ladeschluss muss zwischen 4,00 und 4,20 V liegen")
@@ -292,7 +317,7 @@ def validate_params(model: BatteryModel, p: ProfileParams) -> None:
         if not 3600 <= p.keep_mv <= 4000:
             raise ValueError("Lagerspannung muss zwischen 3,60 und 4,00 V liegen")
         if p.charge_ma > p.capacity_mah:
-            raise ValueError("Li-Ion-Ladestrom über 1 C")
+            raise ValueError("Li-Ion-Ladestrom über 1,2 C")
     else:
         if not 3400 <= p.charge_cut_mv <= 3650:
             raise ValueError("LiFePO4-Ladeschluss muss zwischen 3,40 und 3,65 V liegen")

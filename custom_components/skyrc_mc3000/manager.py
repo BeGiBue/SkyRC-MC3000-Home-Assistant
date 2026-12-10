@@ -599,6 +599,9 @@ class MC3000Manager:
             }
             if t.get("numbered") is False:
                 item["numbered"] = False
+            for k in ("max_ma", "test_cut_mv"):
+                if t.get(k) not in (None, "", 0):
+                    item[k] = int(t[k])
             clean.append(item)
         r.validate_types(clean)
         new = {t["key"]: t for t in clean}
@@ -608,8 +611,17 @@ class MC3000Manager:
                 raise ValueError(f"Typ {c['model']} wird noch von {code} benutzt")
             if r.CHEM_BY_NAME[t["chem"]][0] != r.MODELS[c["model"]].family:
                 raise ValueError(f"{c['model']}: Akkufamilie kann nicht geändert werden, {code} existiert")
-        self.data["types"] = clean
+        old_types = self.data["types"]
         r.set_models(clean)
+        try:
+            for code, c in self.data["cells"].items():
+                m = r.MODELS[c["model"]]
+                for a in r.FAMILY_ACTIONS[m.family]:
+                    r.compute_params(m, int(c["capacity_mah"]), a, self.data["rules"], c.get("overrides", {}).get(a))
+        except ValueError as err:
+            r.set_models(old_types)
+            raise ValueError(f"{code}: {err}") from err
+        self.data["types"] = clean
         self._save()
         self._notify_listeners()
 

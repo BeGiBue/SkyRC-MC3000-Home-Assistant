@@ -13,16 +13,18 @@ const FIELD_LABEL = {
   keep_mv: "Lagerspannung (mV)",
 };
 const RESULT_DE = { done: "fertig", error: "Fehler", aborted: "abgebrochen", stopped: "gestoppt" };
-const ACTION_DE = { charge: "Laden", fast: "Schnell laden", storage: "Lagerspannung", test: "Kapazitätstest" };
+const ACTION_DE = { charge: "Schonend laden", fast: "Schnell laden", turbo: "Superschnell laden", storage: "Lagerspannung", test: "Kapazitätstest" };
 const codeOf = (key, n) => `${key}${/\d$/.test(key) ? "-" : ""}${String(n).padStart(2, "0")}`;
 const RULE_LABELS = [
   ["Li-Ion (18650, 21700)", [
-    ["li_charge_c", "Laden (C)"], ["li_fast_c", "Schnell laden (C)"], ["li_test_c", "Test-Entladen (C)"],
-    ["li_charge_cut_mv", "Ladeschluss (mV)"], ["li_discharge_cut_mv", "Entladeschluss (mV)"], ["li_storage_mv", "Lagerspannung (mV)"],
+    ["li_charge_c", "Schonend laden (C)"], ["li_fast_c", "Schnell laden (C)"], ["li_turbo_c", "Superschnell laden (C)"],
+    ["li_term_ma", "Ladeschluss-Strom (mA)"], ["li_test_c", "Test-Entladen (C)"],
+    ["li_charge_cut_mv", "Ladeschluss (mV)"], ["li_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["li_storage_mv", "Lagerspannung (mV)"],
   ]],
   ["NiMH (Ladertyp Eneloop oder NiMH)", [
-    ["ni_charge_c", "Laden (C)"], ["ni_test_c", "Test-Entladen (C)"], ["ni_charge_cut_mv", "Ladeschluss (mV)"],
-    ["ni_discharge_cut_mv", "Entladeschluss (mV)"], ["ni_delta_v_mv", "−ΔV (mV)"],
+    ["ni_charge_c", "Schonend laden (C)"], ["ni_fast_c", "Schnell laden (C)"], ["ni_turbo_c", "Superschnell laden (C)"],
+    ["ni_test_c", "Test-Entladen (C)"], ["ni_charge_cut_mv", "Ladeschluss (mV)"],
+    ["ni_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["ni_delta_v_mv", "−ΔV (mV)"],
   ]],
   ["LiFePO4 (nur ohne Nr.)", [
     ["lfp_charge_ma", "Ladestrom (mA)"], ["lfp_test_c", "Test-Entladen (C)"], ["lfp_charge_cut_mv", "Ladeschluss (mV)"], ["lfp_discharge_cut_mv", "Entladeschluss (mV)"],
@@ -168,16 +170,19 @@ class MC3000Panel extends HTMLElement {
     let h = `<div class="card"><h2>Akkutypen</h2>
       <p class="muted">Das Kürzel steht auf dem Aufkleber vor der Nummer, z. B. EneAA07. Endet es auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Die Kapazität ist der Startwert für neue Akkus dieses Typs. Typen, zu denen es schon Akkus gibt, lassen sich umbenennen, aber nicht löschen und nicht im Kürzel oder Ladertyp ändern.</p>
       <p class="muted">„NiMH (Eneloop-Typ)“ ist für Akkus mit geringer Selbstentladung wie Eneloop und LADDA, „NiMH“ für herkömmliche NiMH-Akkus.</p>
-      <table><tr><th>Kürzel</th><th>Bezeichnung</th><th>Ladertyp</th><th>Kapazität (mAh)</th><th>Akkus</th><th></th></tr>`;
+      <p class="muted">Max. Ladestrom aus dem Datenblatt begrenzt alle Ladestufen (der MC3000 schafft höchstens 3000 mA). Testende ist die Spannung, bis zu der der Kapazitätstest entlädt. Leer lassen heißt: Wert aus „Profile &amp; Regeln“.</p>
+      <table><tr><th>Kürzel</th><th>Bezeichnung</th><th>Ladertyp</th><th>Kapazität (mAh)</th><th>Max. Ladestrom (mA)</th><th>Testende (mV)</th><th>Akkus</th><th></th></tr>`;
     this._types.forEach((t, i) => {
       const used = t.used > 0;
       h += `<tr>
-        <td><input data-t="${i}.key" value="${esc(t.key)}" style="width:120px" ${used ? "disabled" : ""}></td>
-        <td><input data-t="${i}.label" value="${esc(t.label)}" style="width:180px"></td>
+        <td><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
+        <td><input data-t="${i}.label" value="${esc(t.label)}" style="width:150px"></td>
         <td><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
           .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(l)}</option>`)
           .join("")}</select></td>
-        <td><input type="number" data-t="${i}.mah" value="${t.mah}" style="width:90px"></td>
+        <td><input type="number" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
+        <td><input type="number" data-t="${i}.max_ma" value="${t.max_ma ?? ""}" placeholder="3000" style="width:80px"></td>
+        <td><input type="number" data-t="${i}.test_cut_mv" value="${t.test_cut_mv ?? ""}" placeholder="Regel" style="width:80px"></td>
         <td>${t.used || 0}${t.numbered === false ? ` <span class="muted">(nur ohne Nr.)</span>` : ""}</td>
         <td>${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
     });
@@ -526,7 +531,8 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._types = null;
           return this._render();
         case "types-save": {
-          const types = this._types.map(({ used, ...t }) => ({ ...t, mah: Number(t.mah) }));
+          const num = (v) => (v === "" || v == null ? null : Number(v));
+          const types = this._types.map(({ used, ...t }) => ({ ...t, mah: Number(t.mah), max_ma: num(t.max_ma), test_cut_mv: num(t.test_cut_mv) }));
           await this._ws("types_save", { types });
           this._types = null;
           await this._load();

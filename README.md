@@ -48,16 +48,19 @@ Die Kapazität lässt sich pro Akku ändern. Unbeschriftete Akkus lädst du übe
 
 Beim Anlegen rechnet die Integration aus der Kapazität des Akkus:
 
-| | Li-Ion | NiMH (LADDA) |
+| | Li-Ion | NiMH (Eneloop, LADDA) |
 |---|---|---|
-| Laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V, −ΔV 3 mV |
-| Schnell laden | 0,6 C, höchstens 3 A | – |
+| Schonend laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V, −ΔV 3 mV |
+| Schnell laden | 0,5 C | 0,75 C |
+| Superschnell laden | 1 C | 1 C |
 | Lagerspannung | 3,80 V | – |
 | Kapazitätstest | laden, mit 0,2 C bis 2,80 V entladen, laden | dasselbe bis 1,00 V |
 
+Li-Ion hört bei 100 mA Ladestrom auf, wie es zum Beispiel das Datenblatt der Samsung 30Q vorgibt. Alle Ladestufen bleiben unter dem maximalen Ladestrom, den du beim Akkutyp aus dem Datenblatt einträgst, und unter 3 A, dem Maximum des MC3000. Das Testende lässt sich pro Akkutyp einstellen, etwa 2,50 V für die 30Q, um Werte wie im Datenblatt zu messen. NiMH-Akkus laden nie mit weniger als 0,5 C, weil der Lader sonst das Ende der Ladung schlechter erkennt.
+
 Abschaltung bei 45 °C und bei 120 % der Kapazität. Jeden Wert kannst du pro Akku überschreiben. Überschriebene Werte bleiben fest, auch wenn du später die Kapazität änderst. Die Regeln selbst stehen im Panel unter „Profile & Regeln“.
 
-Das MC3000-Handbuch nennt für den Akkutyp Eneloop keine eigenen Voreinstellungen, nur die Standardladung mit 0,5 C. Daher stammen die NiMH-Werte.
+Das MC3000-Handbuch nennt für den Akkutyp Eneloop keine eigenen Voreinstellungen, nur die Standardladung mit 0,5 C. Daher stammt die schonende Stufe.
 
 ## Zustand der Akkus
 

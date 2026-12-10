@@ -11,7 +11,7 @@ start:
       required: true
       selector:
         select:
-          options: ["charge", "fast", "storage", "test"]
+          options: ["charge", "fast", "turbo", "storage", "test"]
     cells:
       example: ["AA07", "AAP03"]
       selector:

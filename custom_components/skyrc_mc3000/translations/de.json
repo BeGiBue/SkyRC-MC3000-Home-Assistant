@@ -92,7 +92,7 @@
     },
     "action": {
      "name": "Aktion",
-     "description": "charge, fast, storage oder test."
+     "description": "charge (schonend), fast (schnell), turbo (superschnell), storage oder test."
     },
     "cells": {
      "name": "Akkunummern",

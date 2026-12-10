@@ -149,7 +149,7 @@ def _register_services(hass: HomeAssistant) -> None:
         schema=vol.Schema(
             {
                 vol.Required("slots"): [slot],
-                vol.Required("action"): vol.In(["charge", "fast", "storage", "test"]),
+                vol.Required("action"): vol.In(["charge", "fast", "turbo", "storage", "test"]),
                 vol.Optional("cells"): [cv.string],
                 vol.Optional("model"): cv.string,
                 vol.Optional("entry_id"): cv.string,

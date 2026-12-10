@@ -47,14 +47,17 @@ def test_rules_li():
     m = r.MODELS["18"]
     c = r.compute_params(m, 3000, "charge")
     assert (c.charge_ma, c.charge_cut_mv) == (900, 4200)
+    assert c.charge_term_ma == 100
     f = r.compute_params(m, 3000, "fast")
-    assert f.charge_ma == 1800
+    assert f.charge_ma == 1500
+    t3 = r.compute_params(m, 3000, "turbo")
+    assert t3.charge_ma == 3000
     t = r.compute_params(m, 3000, "test")
     assert t.mode == p.Mode.CYCLE and t.discharge_ma == 600 and t.discharge_cut_mv == 2800
     s = r.compute_params(m, 3000, "storage")
     assert s.mode == p.Mode.STORAGE and s.keep_mv == 3800
-    big = r.compute_params(r.MODELS["21"], 5000, "fast")
-    assert big.charge_ma == 3000
+    assert r.compute_params(r.MODELS["21"], 5000, "fast").charge_ma == 2500
+    assert r.compute_params(r.MODELS["21"], 5000, "turbo").charge_ma == 3000
 
 
 def test_rules_eneloop_and_override():
@@ -67,7 +70,9 @@ def test_rules_eneloop_and_override():
     with pytest.raises(ValueError):
         r.compute_params(m, 2500, "charge", overrides={"charge_cut_mv": 4200})
     with pytest.raises(ValueError):
-        r.compute_params(m, 2500, "fast")
+        r.compute_params(m, 2500, "storage")
+    assert r.compute_params(m, 2500, "fast").charge_ma == 1900  # 0.75 C, rounded to 50 mA
+    assert r.compute_params(m, 2500, "turbo").charge_ma == 2500
 
 
 def test_parse_code():
@@ -133,5 +138,24 @@ def test_custom_types():
             ])
         with pytest.raises(ValueError):
             r.validate_types([{"key": "A-B", "label": "x", "chem": "nimh", "mah": 1000}])
+    finally:
+        r.set_models(r.DEFAULT_TYPES)
+
+
+def test_type_limits_30q():
+    try:
+        r.set_models([
+            {"key": "Sam30Q", "label": "Samsung 30Q", "chem": "liion", "mah": 3000, "max_ma": 4000, "test_cut_mv": 2500},
+            {"key": "Weak", "label": "schwache Zelle", "chem": "liion", "mah": 3000, "max_ma": 1000},
+        ])
+        q = r.MODELS["Sam30Q"]
+        assert r.compute_params(q, 3000, "turbo").charge_ma == 3000  # MC3000 limit, below 4 A
+        assert r.compute_params(q, 3000, "test").discharge_cut_mv == 2500
+        w = r.MODELS["Weak"]
+        assert r.compute_params(w, 3000, "fast").charge_ma == 1000
+        assert r.compute_params(w, 3000, "test").discharge_cut_mv == 2800
+        import pytest
+        with pytest.raises(ValueError):
+            r.validate_types([{"key": "X", "label": "x", "chem": "liion", "mah": 3000, "test_cut_mv": 2000}])
     finally:
         r.set_models(r.DEFAULT_TYPES)

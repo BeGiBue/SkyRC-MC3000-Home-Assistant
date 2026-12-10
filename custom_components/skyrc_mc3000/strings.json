@@ -92,7 +92,7 @@
     },
     "action": {
      "name": "Action",
-     "description": "charge, fast, storage or test."
+     "description": "charge (gentle), fast, turbo (very fast), storage or test."
     },
     "cells": {
      "name": "Cell numbers",
