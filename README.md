@@ -2,7 +2,7 @@
 
 # SkyRC MC3000
 
-[![HACS](https://img.shields.io/badge/HACS-Custom-0a6070.svg)](https://hacs.xyz/docs/faq/custom_repositories)
+[![Marketplace](https://img.shields.io/badge/Marketplace-Custom-0a6070.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Validierung](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/BeGiBue/SkyRC-MC3000-Home-Assistant?color=0a6070)](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/releases)
 
@@ -30,9 +30,15 @@ Der MC3000 nimmt nur eine Bluetooth-Verbindung an. Solange Home Assistant verbun
 
 ## Installation
 
-1. In HACS unter „Benutzerdefinierte Repositories“ diese Adresse als Typ „Integration“ eintragen, dann „SkyRC MC3000“ installieren. Ohne HACS `skyrc_mc3000.zip` aus dem neuesten Release nach `config/custom_components/skyrc_mc3000/` entpacken.
-2. Home Assistant neu starten.
-3. Lader einschalten, SkyRC-App schließen. Home Assistant findet den Lader meist selbst. Sonst unter Einstellungen → Geräte & Dienste → Integration hinzufügen → „SkyRC MC3000“, notfalls mit der Bluetooth-Adresse von Hand.
+1. Repository im Marketplace öffnen und „SkyRC MC3000“ installieren:
+
+   [![Repository im Marketplace öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=BeGiBue&repository=SkyRC-MC3000-Home-Assistant&category=integration)
+
+   Ohne Button: Einstellungen → Marketplace, oben rechts „Add from link“ und `BeGiBue/SkyRC-MC3000-Home-Assistant` eintragen. Der Marketplace braucht dafür eine Verbindung zu GitHub. Vor Home Assistant 2026.11 führt derselbe Button zu HACS.
+2. Home Assistant neu starten, wenn der Marketplace unter Reparaturen dazu auffordert.
+3. Lader einschalten, SkyRC-App schließen. Home Assistant findet den Lader meist selbst. Sonst die Integration hinzufügen, notfalls mit der Bluetooth-Adresse von Hand:
+
+   [![Integration hinzufügen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=skyrc_mc3000)
 4. Im Panel „Ladegerät“ unter Einstellungen die Handys für Benachrichtigungen auswählen.
 5. Unter Akkutypen die Kürzel festlegen, dann unter Akkus mit „Serie anlegen“ die Akkus anlegen, z. B. 16 × AA ab AA01.
 6. Karte ins Dashboard einfügen: Dashboard bearbeiten, „Karte hinzufügen“, „SkyRC MC3000“. Im Editor stellst du Titel und „Zurück zur Übersicht nach“ ein. Auf einem Wanddisplay springt die Karte mit z. B. 15 Sekunden ohne Berührung in die Übersicht zurück.
