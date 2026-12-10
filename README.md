@@ -10,36 +10,32 @@ Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit Akkuverwaltu
 
 <img src="docs/assets/screenshot-card.png" alt="Dashboard-Karte mit vier Schächten" width="420">
 
-Die Integration steuert den Lader per Bluetooth aus Home Assistant. Die Akkus bekommen Nummern, die Integration wählt Strom und Spannung passend zum Akku, verfolgt die Kapazität jeder Zelle und meldet, wenn ein Akku fertig ist.
+Die Integration steuert den Lader per Bluetooth. Jeder Akku bekommt eine Nummer, die Integration wählt Strom und Spannung passend zum Akku, verfolgt seine Kapazität und meldet, wenn er fertig ist.
 
-Unabhängiges Community-Projekt, nicht von SkyRC und ohne Verbindung zu Home Assistant. Lizenz: [AGPL-3.0-only](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/blob/main/LICENSE).
-
-Status: frühe Version. Das Bluetooth-Protokoll ist am echten MC3000 (Firmware 1.25) getestet. Den ersten Ladevorgang bitte beaufsichtigen.
+Frühe Version, getestet am MC3000 mit Firmware 1.25. Den ersten Ladevorgang bitte beaufsichtigen.
 
 ## Was es kann
 
-Die Dashboard-Karte zeigt die vier Schächte und startet Ladevorgänge: Akkunummer eintippen (z. B. EneAA07), Aktion wählen, bestätigen. Vor dem Start prüft sie die Spannung jedes Schachts. Ein 18650 mit 3,7 V wird nie mit einem Eneloop-Profil gestartet.
+Auf der Dashboard-Karte tippst du die Akkunummer ein (z. B. EneAA07), wählst die Aktion und bestätigst. Vor dem Start prüft die Karte die Spannung jedes Schachts, ein 18650 mit 3,7 V wird also nie mit einem Eneloop-Profil gestartet. Nach dem Start vergleicht die Integration Akkutyp, Modus und Strom mit dem Profil und stoppt den Schacht, wenn etwas nicht passt.
 
-Karte und Panel übernehmen Farben, Hell/Dunkel und Rahmen aus deinem Home-Assistant-Theme. Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) bedienst du den Lader wie mit der Karte, legst Akkus an, änderst Ströme pro Akku, siehst Kapazitätsverlauf und Innenwiderstand und stellst Benachrichtigungen ein.
+Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) bedienst du den Lader wie mit der Karte, legst Akkus an, änderst Ströme pro Akku und siehst Kapazitätsverlauf, Innenwiderstand und wann der nächste Test fällig ist. Karte und Panel übernehmen Farben und Hell/Dunkel aus deinem Theme.
 
-Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt. Dazu gibt es Erinnerungen zur Akkupflege, zum Beispiel wenn ein Li-Ion-Akku sechs Monate nicht geladen wurde.
+Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt, dazu Erinnerungen zur Akkupflege, etwa wenn ein Li-Ion-Akku sechs Monate nicht geladen wurde.
 
 ## Voraussetzungen
 
-Home Assistant 2025.6 oder neuer mit Bluetooth. Steht der Lader weit vom HA-Rechner entfernt, reicht ein ESPHome-Bluetooth-Proxy in der Nähe. Der Proxy muss aktive Verbindungen erlauben (`bluetooth_proxy: active: true`, bei ESP32 voreingestellt). Proxys von Shelly-Geräten funktionieren nicht, weil sie nur mithören.
+Home Assistant 2025.6 oder neuer mit Bluetooth. Steht der Lader weit vom Home-Assistant-Rechner entfernt, reicht ein ESPHome-Bluetooth-Proxy in der Nähe, der aktive Verbindungen erlaubt (`bluetooth_proxy: active: true`, bei ESP32 voreingestellt). Proxys von Shelly-Geräten funktionieren nicht, weil sie nur mithören. Den Scan-Modus der Proxys kannst du auf „Auto“ lassen.
 
-Den Scan-Modus der Proxys kannst du auf „Auto“ lassen. Ab Home Assistant 2026.6 fordert die Integration für den Lader selbst aktives Scannen an, andere Geräte bleiben davon unberührt. Findet die Einrichtung den Lader trotzdem nicht, gibst du seine Bluetooth-Adresse von Hand ein. `tools/mc3000_test.py --scan` zeigt sie an.
-
-Der MC3000 nimmt nur eine Bluetooth-Verbindung gleichzeitig an. Solange Home Assistant verbunden ist, kommt die SkyRC-App nicht auf den Lader.
+Der MC3000 nimmt nur eine Bluetooth-Verbindung an. Solange Home Assistant verbunden ist, kommt die SkyRC-App nicht auf den Lader.
 
 ## Installation
 
 1. In HACS unter „Benutzerdefinierte Repositories“ diese Adresse als Typ „Integration“ eintragen, dann „SkyRC MC3000“ installieren. Ohne HACS `skyrc_mc3000.zip` aus dem neuesten Release nach `config/custom_components/skyrc_mc3000/` entpacken.
 2. Home Assistant neu starten.
-3. Lader einschalten, SkyRC-App schließen. HA findet den Lader meist selbst. Sonst unter Einstellungen → Geräte & Dienste → Integration hinzufügen → „SkyRC MC3000“.
-4. Im Panel „Ladegerät“ unter Einstellungen die iPhones für Benachrichtigungen auswählen.
-5. Unter Akkus mit „Serie anlegen“ die Akkus anlegen, z. B. 16 × AA ab AA01.
-6. Karte ins Dashboard einfügen: Dashboard bearbeiten, „Karte hinzufügen“, „SkyRC MC3000“ wählen. Im Editor lassen sich Titel, Ladegerät (nur bei mehreren) und „Zurück zur Übersicht nach“ einstellen. Auf einem Wanddisplay wie TouchKio z. B. 15 Sekunden: Dann springt die Karte ohne Berührung in die Übersicht zurück.
+3. Lader einschalten, SkyRC-App schließen. Home Assistant findet den Lader meist selbst. Sonst unter Einstellungen → Geräte & Dienste → Integration hinzufügen → „SkyRC MC3000“, notfalls mit der Bluetooth-Adresse von Hand.
+4. Im Panel „Ladegerät“ unter Einstellungen die Handys für Benachrichtigungen auswählen.
+5. Unter Akkutypen die Kürzel festlegen, dann unter Akkus mit „Serie anlegen“ die Akkus anlegen, z. B. 16 × AA ab AA01.
+6. Karte ins Dashboard einfügen: Dashboard bearbeiten, „Karte hinzufügen“, „SkyRC MC3000“. Im Editor stellst du Titel und „Zurück zur Übersicht nach“ ein. Auf einem Wanddisplay springt die Karte mit z. B. 15 Sekunden ohne Berührung in die Übersicht zurück.
 
 In YAML:
 
@@ -49,35 +45,31 @@ title: Ladegerät
 reset_after: 15   # optional, Sekunden, 0 = aus
 ```
 
+Ist die Karte breiter als etwa 760 px, etwa in einer Panel-Ansicht, zeigt sie wie der Tab „Lader“ ein Diagramm je Schacht.
+
 ## Akkunummern
 
-Die Nummer auf dem Aufkleber beginnt mit dem Kürzel eines Akkutyps, zum Beispiel EneAA07 oder LaddaAA2450-07. Endet das Kürzel auf eine Ziffer, steht ein Bindestrich vor der Nummer. Groß- und Kleinschreibung spielt bei der Eingabe keine Rolle.
+Die Nummer auf dem Aufkleber beginnt mit dem Kürzel eines Akkutyps, zum Beispiel EneAA07. Endet das Kürzel auf eine Ziffer, steht ein Bindestrich davor: LaddaAA2450-07. Groß- und Kleinschreibung spielt keine Rolle.
 
-Die Akkutypen legst du im Panel unter „Akkutypen“ selbst fest: Kürzel, Bezeichnung, Ladertyp und Kapazität als Startwert für neue Akkus. Für Eneloop und IKEA LADDA nimmst du den Ladertyp „NiMH (Eneloop-Typ)“. Mitgeliefert sind nur Beispieltypen (AA, AAP, AAA, AAAP, 18, 21), die du ändern oder löschen kannst, solange noch keine Akkus dazu angelegt sind.
+Akkutypen legst du im Panel unter „Akkutypen“ fest: Kürzel, Bezeichnung, Ladertyp, Kapazität als Startwert, maximaler Ladestrom aus dem Datenblatt und auf Wunsch das Testende. Für Eneloop und IKEA LADDA nimmst du „NiMH (Eneloop-Typ)“. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. LiFePO4 wird derzeit nicht unterstützt.
 
-Die Kapazität lässt sich pro Akku ändern. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. LiFePO4 unterstützt die Integration derzeit nicht, weil sich solche Zellen an der Spannung nicht sicher von Li-Ion unterscheiden lassen.
+## Ladeprofile
 
-## Wie die Ströme entstehen
-
-Beim Anlegen rechnet die Integration aus der Kapazität des Akkus:
+Aus der Kapazität des Akkus ergeben sich:
 
 | | Li-Ion | NiMH (Eneloop, LADDA) |
 |---|---|---|
-| Schonend laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V, Ende bei 0dV (Spannungsspitze) |
+| Schonend laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V |
 | Schnell laden | 0,5 C | 0,75 C |
 | Superschnell laden | 1 C | 1 C |
 | Lagerspannung | 3,80 V | – |
-| Kapazitätstest | Zyklus: laden, mit 0,2 C bis 3,00 V entladen, laden | Refresh: dasselbe bis 1,00 V |
+| Kapazitätstest | laden, mit 0,2 C bis 3,00 V entladen, laden | dasselbe bis 1,00 V |
 
-Li-Ion hört bei 10 % des Ladestroms auf, wie das MC3000-Handbuch es als Standard nennt, aber nie unter 100 mA (Datenblatt Samsung 30Q). Der Starttyp „18650 Li-Ion“ ist auf 1,5 A begrenzt, weil verbreitete Zellen wie die Panasonic NCR18650B nicht mehr vertragen. Für Zellen mit höherer Freigabe legst du einen eigenen Typ an. Alle Ladestufen bleiben unter dem maximalen Ladestrom, den du beim Akkutyp aus dem Datenblatt einträgst, und unter 3 A, dem Maximum des MC3000. Das Testende lässt sich pro Akkutyp einstellen, etwa 2,50 V für die 30Q, um Werte wie im Datenblatt zu messen. Zwischen Laden und Entladen pausiert der Test je 60 Minuten, wie in der Voreinstellung des Handbuchs. Für NiMH nutzt die Integration den Modus Refresh, den das Handbuch für die Kapazitätsanalyse empfiehlt. NiMH-Akkus laden nie mit weniger als 0,5 C, weil der Lader sonst das Ende der Ladung schlechter erkennt.
-
-Sicherheitsgrenzen nach dem MC3000-Handbuch (V1.20): Abschaltung bei 45 °C, bei 120 % der Kapazität und nach der 1,5-fachen erwarteten Ladezeit plus 30 Minuten. Würde das Zeitlimit über 24 Stunden liegen, bleibt es aus, weil der Lader höchstens einen Tag erlaubt. Erhaltungsladung ist aus: Panasonic schließt sie für NiMH aus, Li-Ion verträgt sie nicht. Jeden Wert kannst du pro Akku überschreiben. Überschriebene Werte bleiben fest, auch wenn du später die Kapazität änderst. Die Regeln selbst stehen im Panel unter „Profile & Regeln“.
-
-Das MC3000-Handbuch nennt für den Akkutyp Eneloop keine eigenen Voreinstellungen, nur die Standardladung mit 0,5 C. Daher stammt die schonende Stufe.
+Kein Ladestrom liegt über dem Maximum des Akkutyps und über 3 A, dem Maximum des MC3000. Der mitgelieferte Typ „18650 Li-Ion“ lädt mit höchstens 1,5 A. Der Lader schaltet bei 45 °C ab, bei 120 % der Kapazität und nach einem Zeitlimit. Erhaltungsladung ist aus. Jeden Wert kannst du pro Akku überschreiben, die Regeln selbst stehen im Panel unter „Profile & Regeln“.
 
 ## Zustand der Akkus
 
-Die Kapazität stammt nur aus Kapazitätstests, weil eine normale Ladung von Ladestand abhängt. Innenwiderstand und Zyklen zählt jede abgeschlossene Ladung. Als schwach gilt ein Li-Ion-Akku unter 80 % und ein NiMH-Akku unter 75 % der Nennkapazität, oder ein Akku, dessen Innenwiderstand mehr als 50 % über den ersten Messungen liegt. Damit auch ein Akku auffällt, der schon schlecht angelegt wird, vergleicht die Integration den Innenwiderstand zusätzlich mit den anderen Akkus desselben Typs: Liegen zwei der letzten drei Messungen mehr als 50 % über deren Median, gilt er als schwach. Eine einzelne Ausreißer-Messung reicht nicht. Der Vergleich braucht mindestens drei andere Akkus des Typs mit Messwerten. Schwache Akkus lassen sich weiter laden, die Karte weist aber darauf hin.
+Die Kapazität stammt nur aus Kapazitätstests. Als schwach gilt ein Li-Ion-Akku unter 80 % und ein NiMH-Akku unter 75 % der Nennkapazität. Ein Akku gilt auch als schwach, wenn sein Innenwiderstand um mehr als 50 % gestiegen ist oder deutlich über dem der anderen Akkus desselben Typs liegt. Schwache Akkus lassen sich weiter laden, die Karte weist darauf hin.
 
 ## Automationen
 
@@ -85,22 +77,8 @@ Ereignisse: `skyrc_mc3000_slot_finished`, `skyrc_mc3000_slot_error`, `skyrc_mc30
 
 Dienste: `skyrc_mc3000.start` (Schächte, Aktion, Akkunummern) und `skyrc_mc3000.stop`.
 
-Entitäten je Schacht: Status, Akkunummer und „fertig um“. Spannung, Strom, Kapazität, Temperatur und Innenwiderstand gibt es auch als Sensoren, sie sind aber standardmäßig deaktiviert, weil Karte und Panel ihre Werte direkt bekommen und die Sensoren die Datenbank sonst alle 5 Sekunden füllen. Bei Bedarf in den Entitätseinstellungen einschalten. Die Endzeit ist bei NiMH eine Obergrenze, weil der Ladestand vor dem Start unbekannt ist. Bei Li-Ion schätzt die Integration den Ladestand aus der Spannung und lernt je Akku, wie lange das Ende der Ladung dauert. Dazu „Verbunden“ und der Schalter „Signaltöne“, z. B. um nachts stumm zu schalten.
-
-## Erster Test am Laptop
-
-`tools/mc3000_test.py` findet den Lader ohne Home Assistant, liest alle Schächte und kann einen Schacht mit 0,5 A NiMH-Laden starten. Anleitung steht oben im Skript.
-
-## Release erstellen
-
-Neue Version in `custom_components/skyrc_mc3000/manifest.json` eintragen, in `CHANGELOG.md` einen Abschnitt `## <Version>` ergänzen und auf `main` pushen. Der Release-Workflow merkt, dass es zu dieser Version noch kein Release gibt. Er testet, prüft mit hassfest und der HACS-Prüfung, legt den Tag `v<Version>` an und veröffentlicht das Release mit `skyrc_mc3000.zip` und den Notizen aus dem Changelog. Pushes ohne neue Version lösen kein Release aus.
-
-Von Hand geht es auch: Actions → Release → „Run workflow“.
-
-## Protokoll
-
-Das Bluetooth-Protokoll stammt aus dem Projekt [mc3000-mcp](https://github.com/nietonchique/mc3000-mcp) (Apache-2.0), das es aus der offiziellen Android-App rekonstruiert hat. Siehe `NOTICE`. SkyRC hat das Protokoll nie veröffentlicht. Nach jedem Profil liest die Integration den Schacht zurück und startet nur, wenn Akkutyp und Modus stimmen.
+Entitäten je Schacht: Status, Akkunummer und „fertig um“. Bei NiMH ist „fertig um“ die späteste Zeit, weil der Ladestand vor dem Start unbekannt ist. Dazu „Verbunden“ und der Schalter „Signaltöne“, etwa um nachts stumm zu schalten. Spannung, Strom, Kapazität, Temperatur und Innenwiderstand gibt es auch als Sensoren. Sie sind deaktiviert, damit die Datenbank nicht alle 5 Sekunden neue Werte bekommt, und lassen sich in den Entitätseinstellungen einschalten.
 
 ## Lizenz
 
-[AGPL-3.0-only](LICENSE). Das Bluetooth-Protokoll folgt einem Apache-2.0-Projekt, siehe [NOTICE](NOTICE).
+Unabhängiges Community-Projekt, nicht von SkyRC. [AGPL-3.0-only](LICENSE). Das Bluetooth-Protokoll stammt aus [mc3000-mcp](https://github.com/nietonchique/mc3000-mcp) (Apache-2.0), siehe [NOTICE](NOTICE).
