@@ -302,24 +302,37 @@ class MC3000Manager:
         now = time.time()
         action = sess["action"]
         code = sess.get("cell")
-        charged = sess.get("max_chg") or (st.capacity_mah if st.status == p.STATUS_DONE else 0)
-        discharged = sess.get("max_dis") if action == r.ACTION_TEST else None
-        test_ok = bool(action == r.ACTION_TEST and discharged and sess.get("dis_complete"))
-        ir = sess.get("ir")
+        model = r.MODELS.get(sess.get("model"))
+        is_li = bool(model and model.family == r.FAMILY_LI)
         result = "error" if error else ("aborted" if aborted else "done")
+        discharged: int | None = None
+        test_ok = False
+        estimated = False
+        charged = sess.get("max_chg") or (st.capacity_mah if st.status == p.STATUS_DONE else 0)
+        if action == r.ACTION_TEST:
+            discharged = sess.get("max_dis")
+            if result == "done" and discharged and sess.get("dis_complete"):
+                test_ok = True
+            elif result == "done" and is_li and st.capacity_mah:
+                # end of discharge missed: for Li-Ion the final recharge is
+                # within a few percent of the capacity, so use it as estimate
+                discharged, test_ok, estimated = st.capacity_mah, True, True
+        ir = sess.get("ir")
         entry = {
             "ts": now,
             "slot": slot,
             "action": action,
             "result": result,
             "charged_mah": charged,
-            "discharged_mah": discharged,
+            "discharged_mah": discharged if action == r.ACTION_TEST else None,
             "ir": ir,
             "duration_s": int(now - sess.get("started", now)),
             "error": st.status_text if error else None,
             "gaps": int(sess.get("gaps", 0)),
         }
-        if action == r.ACTION_TEST and not error and not aborted and not test_ok:
+        if estimated:
+            entry["note"] = "Ende der Entladung verpasst, Kapazität aus der letzten Ladung geschätzt"
+        if action == r.ACTION_TEST and result == "done" and not test_ok:
             entry["note"] = "Kapazität nicht sicher gemessen: Home Assistant hat das Ende der Entladung nicht mitbekommen"
         cell = self.data["cells"].get(code) if code else None
         if cell is not None:
@@ -332,13 +345,16 @@ class MC3000Manager:
                 if ir:
                     cell.setdefault("ir", []).append(ir)
                 if test_ok:
-                    cell.setdefault("tests", []).append({"ts": now, "mah": discharged})
+                    test = {"ts": now, "mah": discharged}
+                    if estimated:
+                        test["estimated"] = True
+                    cell.setdefault("tests", []).append(test)
                     cell["charges_since_test"] = 0
-                else:
+                elif action != r.ACTION_TEST:
                     cell["charges_since_test"] = int(cell.get("charges_since_test", 0)) + 1
         self._save()
 
-        label = code or (r.MODELS[sess["model"]].label if sess.get("model") in r.MODELS else "Akku")
+        label = code or (model.label if model else "Akku")
         if aborted:
             self._notify_listeners()
             return
@@ -351,33 +367,41 @@ class MC3000Manager:
                 {"entry_id": self.entry_id, "slot": slot + 1, "cell": code, "error": st.status_text},
             )
             self._send("Ladegerät: Fehler", msg, self.data["settings"]["notify_targets"])
-        else:
-            if action == r.ACTION_TEST and not test_ok:
-                extra = "Kapazität nicht sicher gemessen, Home Assistant war während der Entladung offline. Bitte Test wiederholen"
-            elif action == r.ACTION_TEST:
+            self._notify_listeners()
+            return
+
+        if action == r.ACTION_TEST:
+            if test_ok:
                 extra = f"Kapazität {discharged} mAh"
+                if estimated:
+                    extra += " (aus der Ladung geschätzt)"
                 if cell is not None:
                     h = r.cell_health(cell)
                     if h["health_pct"] is not None:
-                        extra += f" ({h['health_pct']} %)"
+                        extra += f", {h['health_pct']} %"
                     if r.is_weak(cell, self.data["rules"]):
                         extra += ", schwach"
             else:
-                extra = f"{charged} mAh geladen"
+                extra = "Kapazität nicht sicher gemessen, Home Assistant war am Ende der Entladung offline. Bitte Test wiederholen"
             msg = f"Schacht {slot + 1} ({label}) ist fertig: {extra}."
-            self._banner("done", msg)
-            self.hass.bus.async_fire(
-                EVENT_SLOT_FINISHED,
-                {
-                    "entry_id": self.entry_id,
-                    "slot": slot + 1,
-                    "cell": code,
-                    "action": action,
-                    "charged_mah": charged,
-                    "discharged_mah": discharged,
-                },
-            )
-            self._send("Akku fertig", msg, self.data["settings"]["notify_targets"])
+            title = "Kapazitätstest fertig"
+        else:
+            msg = f"Schacht {slot + 1} ({label}) ist fertig: {charged} mAh geladen."
+            title = "Akku fertig"
+        self._banner("done", msg)
+        self.hass.bus.async_fire(
+            EVENT_SLOT_FINISHED,
+            {
+                "entry_id": self.entry_id,
+                "slot": slot + 1,
+                "cell": code,
+                "action": action,
+                "charged_mah": charged,
+                "discharged_mah": discharged,
+                "estimated": estimated,
+            },
+        )
+        self._send(title, msg, self.data["settings"]["notify_targets"])
         self._notify_listeners()
 
     # ------------------------------------------------------------ notifications
@@ -424,7 +448,9 @@ class MC3000Manager:
             self.data["rules"],
         )
 
-    async def start(self, requests: list[dict[str, Any]], action: str) -> list[dict[str, Any]]:
+    async def start(
+        self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         plans = self.plan(requests, action)
         results: list[dict[str, Any]] = []
         started_mask = 0
@@ -446,6 +472,7 @@ class MC3000Manager:
                 "action": action,
                 "started": time.time(),
                 "params": pl.params.to_dict(),
+                **(extra or {}),
             }
             if not pl.cell:
                 self.data["unlabeled"].append(time.time())

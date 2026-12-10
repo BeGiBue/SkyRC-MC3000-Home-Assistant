@@ -6,6 +6,8 @@
 - Keine Erhaltungsladung mehr für NiMH (Panasonic-Vorgabe, Handbuch: ab Werk aus).
 - NiMH-Ladeende standardmäßig 0dV statt −ΔV 3 mV, wie im Handbuch empfohlen.
 - Li-Ion-Ladeschluss bei 10 % des Ladestroms (Handbuch), mindestens 100 mA (Datenblatt).
+- Kapazitätstest Li-Ion: Hat Home Assistant das Ende der Entladung verpasst, wird die Kapazität aus der letzten Ladung geschätzt und als „geschätzt“ markiert. Bei NiMH bleibt es bei „nicht sicher gemessen“, weil die Lademenge dort deutlich über der Kapazität liegt.
+- Neues Logo: der Lader in der Draufsicht.
 
 ## 0.2.3
 

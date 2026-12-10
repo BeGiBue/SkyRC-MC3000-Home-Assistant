@@ -269,7 +269,7 @@ class MC3000Panel extends HTMLElement {
         h += `<tr class="click ${c.retired ? "ret" : ""}" data-a="edit" data-k="${esc(c.code)}">
           <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}></td>
           <td><b style="font-weight:500">${esc(c.code)}</b></td><td>${esc(c.model_label)}</td>
-          <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} % <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
+          <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} %${c.last_test?.estimated ? " (geschätzt)" : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
           <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
           <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${tag}</td></tr>`;
       }
@@ -346,14 +346,14 @@ class MC3000Panel extends HTMLElement {
         h += `<circle cx="${x}" cy="${y}" r="3" fill="var(--petrol)"/>`;
       });
       h += `<line x1="0" x2="300" y1="${75 - 60}" y2="${75 - 60}" stroke="var(--line)" stroke-dasharray="3 3"/></svg>
-        <p class="muted">${tests.map((t) => `${date(t.ts)}: ${t.mah} mAh`).join(" · ")} (gestrichelt: Nennkapazität)</p>`;
+        <p class="muted">${tests.map((t) => `${date(t.ts)}: ${t.mah} mAh${t.estimated ? " (geschätzt)" : ""}`).join(" · ")} (gestrichelt: Nennkapazität)</p>`;
     }
     const hist = [...(c.history || [])].reverse();
     if (!hist.length) h += `<p class="muted">Noch keine Ladevorgänge.</p>`;
     else {
       h += `<table><tr><th>Datum</th><th>Aktion</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th></tr>`;
       for (const x of hist)
-        h += `<tr><td>${dt(x.ts)}</td><td>${ACTION_DE[x.action] || x.action}</td><td>${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}</td>
+        h += `<tr><td>${dt(x.ts)}</td><td>${ACTION_DE[x.action] || x.action}</td><td>${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
           <td>${x.charged_mah ?? "–"} mAh</td><td class="hide-s">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td class="hide-s">${x.ir ? x.ir + " mΩ" : "–"}</td></tr>`;
       h += `</table>`;
     }

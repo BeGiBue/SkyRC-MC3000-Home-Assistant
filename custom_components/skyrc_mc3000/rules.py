@@ -283,6 +283,7 @@ def compute_params(
         p.mode = Mode.STORAGE
     elif action == ACTION_TEST:
         p.mode = Mode.CYCLE
+        # charge, discharge, charge again: ends with a full battery
         p.cycle_mode = CYCLE_C_D_C
         p.cycle_count = 1
         p.charge_rest_min = 20

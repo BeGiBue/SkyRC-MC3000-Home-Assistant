@@ -119,6 +119,7 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
                         "requests": [{"slot": 0, "cell": "AAP03"}]})
     res = await ws.receive_json()
     assert res["result"]["results"][0]["ok"], res
+    assert fake.written[0].cycle_mode == p.CYCLE_C_D_C
     await _poll(hass, entry)
     fake.slots[0].status = p.STATUS_DISCHARGE
     fake.slots[0].capacity_mah = 1800
@@ -298,8 +299,8 @@ async def _restart(hass, entry, while_off=None, offline_s: float = 5):
     return FakeClient.instances[-1]
 
 
-@pytest.mark.parametrize("downtime_over_discharge_end", [False, True])
-async def test_restart_during_capacity_test(hass: HomeAssistant, setup, downtime_over_discharge_end):
+@pytest.mark.parametrize("ha_off_at_discharge_end", [False, True])
+async def test_restart_during_capacity_test(hass: HomeAssistant, setup, ha_off_at_discharge_end):
     entry = setup
     mgr = entry.runtime_data
     mgr.create_series("AA", 1, 1, 1900)
@@ -311,8 +312,8 @@ async def test_restart_during_capacity_test(hass: HomeAssistant, setup, downtime
     fake.slots[0].capacity_mah = 900
     await _poll(hass, entry)
 
-    if downtime_over_discharge_end:
-        # HA is off for 10 min while the discharge ends and charging starts
+    if ha_off_at_discharge_end:
+        # HA is off for 10 min while the discharge ends and recharging starts
         def charger_goes_on(f):
             f.slots[0].status = p.STATUS_CHARGE
             f.slots[0].capacity_mah = 200
@@ -330,16 +331,42 @@ async def test_restart_during_capacity_test(hass: HomeAssistant, setup, downtime
         await _poll(hass, entry)
 
     fake.slots[0].status = p.STATUS_DONE
+    fake.slots[0].capacity_mah = 2200
     await _poll(hass, entry)
     cell = mgr.data["cells"]["AA01"]
     assert 0 not in mgr.data["sessions"]
     last = cell["history"][-1]
-    if downtime_over_discharge_end:
+    if ha_off_at_discharge_end:
+        # NiMH: the recharge is no measure of capacity, so no result
         assert cell.get("tests", []) == []
         assert "nicht sicher" in last["note"]
     else:
-        assert cell["tests"][-1]["mah"] == 1800
+        assert cell["tests"][-1] == {"ts": cell["tests"][-1]["ts"], "mah": 1800}
         assert "note" not in last
+
+
+async def test_li_estimate_from_final_charge(hass: HomeAssistant, setup):
+    entry = setup
+    mgr = entry.runtime_data
+    mgr.create_series("18", 1, 1, 3000)
+    fake = FakeClient.instances[-1]
+    fake.slots[1].voltage_mv = 3700
+    await _poll(hass, entry)
+    res = await mgr.start([{"slot": 1, "cell": "18-01"}], "test")
+    assert res[0]["ok"], res
+    fake.slots[1].status = p.STATUS_DISCHARGE
+    fake.slots[1].capacity_mah = 1000
+    await _poll(hass, entry)
+
+    def end_of_discharge_missed(f):
+        f.slots[1].status = p.STATUS_DONE
+        f.slots[1].capacity_mah = 2900  # final recharge
+
+    await _restart(hass, entry, end_of_discharge_missed, offline_s=600)
+    mgr = entry.runtime_data
+    t = mgr.data["cells"]["18-01"]["tests"][-1]
+    assert t == {"ts": t["ts"], "mah": 2900, "estimated": True}
+    assert "geschätzt" in mgr.data["cells"]["18-01"]["history"][-1]["note"]
 
 
 async def test_run_finished_while_ha_was_off(hass: HomeAssistant, setup):
