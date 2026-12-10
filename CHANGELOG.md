@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.2.3
 
 - Die Prüfung nach dem Start vergleicht jetzt auch den Strom. Hat der Lader das Profil ignoriert und läuft mit seinem gespeicherten Programm (am Gerät beobachtet: 950 statt 1250 mA), stoppt die Integration den Schacht.
 - Gestaltung nach der BeGiBue-Marke: Logo, Icon in Home Assistant, Farben in Karte und Panel, README-Kopf.
