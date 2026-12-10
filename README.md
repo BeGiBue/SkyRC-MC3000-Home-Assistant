@@ -39,14 +39,15 @@ Der MC3000 nimmt nur eine Bluetooth-Verbindung gleichzeitig an. Solange Home Ass
 3. Lader einschalten, SkyRC-App schließen. HA findet den Lader meist selbst. Sonst unter Einstellungen → Geräte & Dienste → Integration hinzufügen → „SkyRC MC3000“.
 4. Im Panel „Ladegerät“ unter Einstellungen die iPhones für Benachrichtigungen auswählen.
 5. Unter Akkus mit „Serie anlegen“ die Akkus anlegen, z. B. 16 × AA ab AA01.
-6. Karte ins Dashboard einfügen:
+6. Karte ins Dashboard einfügen: Dashboard bearbeiten, „Karte hinzufügen“, „SkyRC MC3000“ wählen. Im Editor lassen sich Titel, Ladegerät (nur bei mehreren) und „Zurück zur Übersicht nach“ einstellen. Auf einem Wanddisplay wie TouchKio z. B. 15 Sekunden: Dann springt die Karte ohne Berührung in die Übersicht zurück.
+
+In YAML:
 
 ```yaml
 type: custom:mc3000-card
 title: Ladegerät
+reset_after: 15   # optional, Sekunden, 0 = aus
 ```
-
-Auf einem Wanddisplay wie TouchKio zusätzlich `reset_after: 15` setzen. Dann springt die Karte nach 15 Sekunden ohne Berührung in die Übersicht zurück.
 
 ## Akkunummern
 

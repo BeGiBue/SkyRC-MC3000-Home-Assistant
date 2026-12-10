@@ -241,6 +241,9 @@ class MC3000Card extends HTMLElement {
   static getStubConfig() {
     return { title: "Ladegerät" };
   }
+  static getConfigElement() {
+    return document.createElement("mc3000-card-editor");
+  }
   getCardSize() {
     return 9;
   }
@@ -833,6 +836,49 @@ class MC3000Card extends HTMLElement {
   }
 }
 
+// Visual editor for the dashboard card, built from Home Assistant's own form.
+const EDITOR_SCHEMA = [
+  { name: "title", selector: { text: {} } },
+  { name: "entry_id", selector: { config_entry: { integration: DOMAIN } } },
+  { name: "reset_after", selector: { number: { min: 0, max: 600, step: 5, mode: "box", unit_of_measurement: "s" } } },
+];
+const EDITOR_LABEL = { title: "Titel", entry_id: "Ladegerät", reset_after: "Zurück zur Übersicht nach" };
+const EDITOR_HELP = {
+  entry_id: "Nur nötig, wenn mehrere Ladegeräte eingerichtet sind.",
+  reset_after: "Sekunden ohne Berührung, 0 = aus. Sinnvoll für Wanddisplays.",
+};
+
+class MC3000CardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._update();
+  }
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+  _update() {
+    if (!this._hass || !this._config) return;
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.schema = EDITOR_SCHEMA;
+      this._form.computeLabel = (s) => EDITOR_LABEL[s.name] || s.name;
+      this._form.computeHelper = (s) => EDITOR_HELP[s.name];
+      this._form.addEventListener("value-changed", (e) => {
+        const config = { ...this._config, ...e.detail.value };
+        for (const k of Object.keys(config)) if (config[k] === "" || config[k] == null) delete config[k];
+        if (!config.reset_after) delete config.reset_after;
+        this._config = config;
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = { reset_after: 0, ...this._config };
+  }
+}
+
+if (!customElements.get("mc3000-card-editor")) customElements.define("mc3000-card-editor", MC3000CardEditor);
 if (!customElements.get("mc3000-card")) {
   customElements.define("mc3000-card", MC3000Card);
   window.customCards = window.customCards || [];
@@ -840,6 +886,8 @@ if (!customElements.get("mc3000-card")) {
     type: "mc3000-card",
     name: "SkyRC MC3000",
     description: "Ladegerät bedienen: Akkunummern eingeben, Profil wählen, starten.",
+    preview: true,
+    documentationURL: "https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant",
   });
 }
 })();

@@ -489,7 +489,7 @@ class MC3000Panel extends HTMLElement {
       <p class="muted">Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden.</p>
       <button class="b" data-a="curves-export">Messdaten herunterladen (JSON)</button></div>
       <div class="card"><h2>Dashboard-Karte</h2>
-      <p class="muted">Karte im Dashboard hinzufügen (Typ <code>custom:mc3000-card</code>). Für das Küchen-Display <code>reset_after: 15</code> setzen, dann springt die Karte nach 15 Sekunden ohne Berührung zurück.</p>
+      <p class="muted">Im Dashboard „Karte hinzufügen“ und „SkyRC MC3000“ wählen. Titel und „Zurück zur Übersicht nach“ stellst du im Karteneditor ein, z. B. 15 Sekunden für das Küchen-Display. In YAML:</p>
       <pre style="background:color-mix(in srgb,var(--ink) 6%,transparent);padding:10px;border-radius:6px;overflow:auto">type: custom:mc3000-card
 title: Ladegerät
 reset_after: 15   # nur auf dem TouchKio</pre></div>`;

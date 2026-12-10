@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Die Dashboard-Karte lässt sich im Karteneditor einstellen: Titel, Ladegerät (bei mehreren) und Rücksprung zur Übersicht nach Sekunden. In der Kartenauswahl erscheint eine Vorschau.
+
 ## 0.4.4
 
 - Karte und Panelkarten sind jetzt echte `ha-card`-Elemente. Themes, card-mod-Regeln und Glas-Effekte (z. B. Frosted Glass) wirken damit wie bei jeder anderen Karte. Ohne `ha-card` (außerhalb von Home Assistant) bleibt eine Nachbildung aus den Theme-Variablen.
