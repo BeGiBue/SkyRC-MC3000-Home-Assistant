@@ -197,8 +197,33 @@ async def main() -> None:
                 good = st.chem == prm.chem and st.mode == prm.mode
                 ok &= good
                 print(f"  {rules.ACTION_LABEL[action]:<15} Typ {st.chem}/{int(prm.chem)} Modus {st.mode}/{int(prm.mode)}  {'OK' if good else 'NICHT übernommen'}")
-            print("Alle Profile übernommen." if ok else "Mindestens ein Profil wurde nicht übernommen. Bitte melden.")
-            print("Am Lader steht jetzt das letzte Profil (Kapazitätstest), gestartet ist nichts.")
+            if not ok:
+                print("\nProbiere Varianten für den Kapazitätstest:")
+                base = rules.compute_params(m, m.default_mah, rules.ACTION_TEST)
+                variants = [
+                    ("Zyklus L>E>L, Schlussstrom = Ladestrom", {}),
+                    ("Zyklus L>E (wie SkyRC-App)", {"cycle_mode": p.CYCLE_C_D}),
+                    ("Zyklus L>E>L, Schlussstrom 50 mA", {"charge_term_ma": 50}),
+                    ("Zyklus L>E>L, Pausen 30/60 min", {"charge_rest_min": 30, "discharge_rest_min": 60}),
+                    ("Zyklus L>E>L, Zeitlimit 1440 min", {"time_limit_min": 1440}),
+                    ("Refresh-Modus", {"mode": p.Mode.REFRESH, "charge_rest_min": 30, "discharge_rest_min": 60}),
+                ]
+                if m.family == rules.FAMILY_NI:
+                    variants.append(("Zyklus als Typ NiMH statt Eneloop", {"chem": p.Chem.NIMH}))
+                for label, change in variants:
+                    prm = p.ProfileParams(**{**base.to_dict(), **change})
+                    first, second = p.split_profile(p.build_profile(1 << slot, prm))
+                    await conn.send(p.cmd_stop(1 << slot))
+                    await asyncio.sleep(0.5)
+                    await conn.send(first)
+                    await asyncio.sleep(0.05)
+                    await conn.send(second)
+                    await asyncio.sleep(0.8)
+                    st = p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))
+                    good = st.chem == prm.chem and st.mode == prm.mode
+                    print(f"  {label:<42} Typ {st.chem} Modus {st.mode}  {'OK' if good else 'nein'}")
+            print("Alle Profile übernommen." if ok else "Bitte die ganze Ausgabe schicken.")
+            print("Gestartet wurde nichts. Am Lader steht das zuletzt geschriebene Profil.")
 
         if args.stop:
             await conn.send(p.cmd_stop(1 << (args.stop - 1)))

@@ -192,6 +192,9 @@ def compute_params(
         p.cycle_count = 1
         p.charge_rest_min = 20
         p.discharge_rest_min = 10
+        # The SkyRC app sets the charge stop current to the charge current
+        # in refresh and cycle mode.
+        p.charge_term_ma = p.charge_ma
 
     for k, v in (overrides or {}).items():
         if k in EDITABLE_FIELDS and v is not None:
