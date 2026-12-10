@@ -215,9 +215,9 @@ svg .gl{stroke:var(--line)}
 .chip{font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px dashed var(--line);background:transparent;color:var(--muted);cursor:pointer;min-height:28px}
 .chip[aria-pressed="true"]{border-style:solid;background:var(--raised);color:var(--ink)}
 .chip i{width:12px;height:3px;border-radius:2px;display:inline-block}
-.cols{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
-.cols>.lft{flex:1 1 340px;max-width:440px;min-width:0}
-.cols>.rgt{flex:999 1 420px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:20px;align-items:start}
+.cols>.lft{min-width:0}
+.cols>.rgt{min-width:0;display:flex;flex-direction:column;gap:12px}
 .cols .ov{margin-top:16px;border-top:none;padding-top:0}
 .empty{border:1px dashed var(--line);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between}
 .wide .s{min-height:150px;padding:10px 8px}

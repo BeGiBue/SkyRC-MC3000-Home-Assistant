@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Breite Ansicht: linke Spalte (Schächte, Bedienung, Infotafel) und Diagramme im festen Verhältnis 40 zu 60.
+
 ## 0.4.2
 
 - Karte und Panel nutzen nur noch Farben aus dem Home-Assistant-Theme: Hauptfarbe, Hinweis-, Warn- und Fehlerfarbe, Diagrammfarben, Kopfzeile, Hintergründe und Rahmen. Eigene Markenfarben und das Logo im Panelkopf entfallen; die Marke bleibt für GitHub, HACS und das Symbol.
