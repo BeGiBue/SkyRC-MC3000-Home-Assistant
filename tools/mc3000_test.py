@@ -5,6 +5,7 @@ Aufruf:
     python tools/mc3000_test.py               # suchen und alle Schächte auslesen
     python tools/mc3000_test.py --start 1     # Schacht 1: Eneloop-AA-Profil, 0,5 A laden
     python tools/mc3000_test.py --stop 1      # Schacht 1 stoppen
+    python tools/mc3000_test.py --scan        # alle Bluetooth-LE-Geräte auflisten
 
 Vorher die SkyRC-App schließen und Home Assistant nicht mit dem Lader verbinden:
 der MC3000 nimmt nur eine Bluetooth-Verbindung an.
@@ -32,13 +33,32 @@ CHAR = "0000ffe1-0000-1000-8000-00805f9b34fb"
 NAMES = ("SimpleBLEPeripheral", "Charger", "HitecCharger")
 
 
-async def find() -> str:
-    print("Suche MC3000 (10 s) …")
-    for d in await BleakScanner.discover(timeout=10):
-        if d.name and any(n in d.name for n in NAMES):
-            print(f"Gefunden: {d.name} {d.address}")
-            return d.address
-    sys.exit("Kein MC3000 gefunden. Lader an? SkyRC-App geschlossen? Home Assistant getrennt?")
+SERVICE = "0000ffe0-0000-1000-8000-00805f9b34fb"
+
+
+async def find(show_all: bool = False) -> str:
+    print("Suche Bluetooth-LE-Geräte (15 s) …")
+    found = await BleakScanner.discover(timeout=15, return_adv=True)
+    hits = []
+    rows = []
+    for dev, adv in found.values():
+        name = adv.local_name or dev.name or ""
+        uuids = [u.lower() for u in adv.service_uuids]
+        is_hit = any(n in name for n in NAMES) or SERVICE in uuids
+        rows.append((adv.rssi, name or "(ohne Namen)", dev.address, "FFE0" if SERVICE in uuids else "", is_hit))
+        if is_hit:
+            hits.append((adv.rssi, dev.address, name))
+    if show_all or not hits:
+        print(f"{len(rows)} BLE-Geräte gefunden:")
+        for rssi, name, addr, svc, hit in sorted(rows, reverse=True):
+            print(f"  {rssi:4d} dBm  {addr}  {name:<28} {svc} {'<- MC3000?' if hit else ''}")
+    if not hits:
+        if not rows:
+            sys.exit("Gar keine BLE-Geräte gefunden: Bluetooth am Laptop aus, kein BLE-fähiger Adapter oder keine Berechtigung.")
+        sys.exit("Kein MC3000 erkannt. Lader an? SkyRC-App geschlossen? Wenn er oben mit anderem Namen steht: --address <Adresse>")
+    rssi, address, name = max(hits)
+    print(f"Gefunden: {name or '(ohne Namen)'} {address} ({rssi} dBm)")
+    return address
 
 
 class Conn:
@@ -75,7 +95,11 @@ async def main() -> None:
     ap.add_argument("--address")
     ap.add_argument("--start", type=int, choices=[1, 2, 3, 4])
     ap.add_argument("--stop", type=int, choices=[1, 2, 3, 4])
+    ap.add_argument("--scan", action="store_true", help="nur alle BLE-Geräte auflisten")
     args = ap.parse_args()
+    if args.scan:
+        await find(show_all=True)
+        return
     address = args.address or await find()
 
     async with BleakClient(address) as client:
