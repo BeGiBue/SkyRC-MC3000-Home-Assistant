@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.3.1
 
 - Kapazitätstest Li-Ion: Das Laden endet jetzt wie beim normalen Laden bei 10 % des Ladestroms (mindestens 100 mA). Bisher stoppte es schon beim Übergang in die Konstantspannungsphase, der Akku war nur zu etwa 85–90 % voll und die gemessene Kapazität zu niedrig.
 - Starttyp „18650 Li-Ion“ mit üblichen Werten: höchstens 1,5 A Ladestrom statt 3 A (Panasonic NCR18650B 1,625 A, Samsung 35E 2 A). Ein unveränderter alter Starttyp wird beim Start angepasst.
