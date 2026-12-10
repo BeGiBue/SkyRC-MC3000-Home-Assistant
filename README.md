@@ -12,7 +12,7 @@ Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit Akkuverwaltu
 
 Die Integration steuert den Lader per Bluetooth aus Home Assistant. Die Akkus bekommen Nummern, die Integration wählt Strom und Spannung passend zum Akku, verfolgt die Kapazität jeder Zelle und meldet, wenn ein Akku fertig ist.
 
-Unabhängiges Community-Projekt, nicht von SkyRC.
+Unabhängiges Community-Projekt, nicht von SkyRC und ohne Verbindung zu Home Assistant. Lizenz: [AGPL-3.0-only](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/blob/main/LICENSE).
 
 Status: frühe Version. Das Bluetooth-Protokoll ist am echten MC3000 (Firmware 1.25) getestet. Den ersten Ladevorgang bitte beaufsichtigen.
 
@@ -66,9 +66,9 @@ Beim Anlegen rechnet die Integration aus der Kapazität des Akkus:
 | Schnell laden | 0,5 C | 0,75 C |
 | Superschnell laden | 1 C | 1 C |
 | Lagerspannung | 3,80 V | – |
-| Kapazitätstest | laden, mit 0,2 C bis 2,80 V entladen, laden | dasselbe bis 1,00 V |
+| Kapazitätstest | Zyklus: laden, mit 0,2 C bis 3,00 V entladen, laden | Refresh: dasselbe bis 1,00 V |
 
-Li-Ion hört bei 10 % des Ladestroms auf, wie das MC3000-Handbuch es als Standard nennt, aber nie unter 100 mA (Datenblatt Samsung 30Q). Alle Ladestufen bleiben unter dem maximalen Ladestrom, den du beim Akkutyp aus dem Datenblatt einträgst, und unter 3 A, dem Maximum des MC3000. Das Testende lässt sich pro Akkutyp einstellen, etwa 2,50 V für die 30Q, um Werte wie im Datenblatt zu messen. NiMH-Akkus laden nie mit weniger als 0,5 C, weil der Lader sonst das Ende der Ladung schlechter erkennt.
+Li-Ion hört bei 10 % des Ladestroms auf, wie das MC3000-Handbuch es als Standard nennt, aber nie unter 100 mA (Datenblatt Samsung 30Q). Alle Ladestufen bleiben unter dem maximalen Ladestrom, den du beim Akkutyp aus dem Datenblatt einträgst, und unter 3 A, dem Maximum des MC3000. Das Testende lässt sich pro Akkutyp einstellen, etwa 2,50 V für die 30Q, um Werte wie im Datenblatt zu messen. Zwischen Laden und Entladen pausiert der Test je 60 Minuten, wie in der Voreinstellung des Handbuchs. Für NiMH nutzt die Integration den Modus Refresh, den das Handbuch für die Kapazitätsanalyse empfiehlt. NiMH-Akkus laden nie mit weniger als 0,5 C, weil der Lader sonst das Ende der Ladung schlechter erkennt.
 
 Sicherheitsgrenzen nach dem MC3000-Handbuch (V1.20): Abschaltung bei 45 °C, bei 120 % der Kapazität und nach der 1,5-fachen erwarteten Ladezeit plus 30 Minuten. Würde das Zeitlimit über 24 Stunden liegen, bleibt es aus, weil der Lader höchstens einen Tag erlaubt. Erhaltungsladung ist aus: Panasonic schließt sie für NiMH aus, Li-Ion verträgt sie nicht. Jeden Wert kannst du pro Akku überschreiben. Überschriebene Werte bleiben fest, auch wenn du später die Kapazität änderst. Die Regeln selbst stehen im Panel unter „Profile & Regeln“.
 
@@ -102,4 +102,4 @@ Das Bluetooth-Protokoll stammt aus dem Projekt [mc3000-mcp](https://github.com/n
 
 ## Lizenz
 
-Apache-2.0
+[AGPL-3.0-only](LICENSE). Das Bluetooth-Protokoll folgt einem Apache-2.0-Projekt, siehe [NOTICE](NOTICE).

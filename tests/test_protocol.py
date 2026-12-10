@@ -55,7 +55,9 @@ def test_rules_li():
     t3 = r.compute_params(m, 3000, "turbo")
     assert t3.charge_ma == 3000
     t = r.compute_params(m, 3000, "test")
-    assert t.mode == p.Mode.CYCLE and t.discharge_ma == 600 and t.discharge_cut_mv == 2800
+    assert t.mode == p.Mode.CYCLE and t.discharge_ma == 600 and t.discharge_cut_mv == 3000
+    assert (t.charge_rest_min, t.discharge_rest_min) == (60, 60)
+    assert r.compute_params(r.MODELS["AA"], 1900, "test").mode == p.Mode.REFRESH
     s = r.compute_params(m, 3000, "storage")
     assert s.mode == p.Mode.STORAGE and s.keep_mv == 3800
     assert r.compute_params(r.MODELS["21"], 5000, "fast").charge_ma == 2500
@@ -155,7 +157,7 @@ def test_type_limits_30q():
         assert r.compute_params(q, 3000, "test").discharge_cut_mv == 2500
         w = r.MODELS["Weak"]
         assert r.compute_params(w, 3000, "fast").charge_ma == 1000
-        assert r.compute_params(w, 3000, "test").discharge_cut_mv == 2800
+        assert r.compute_params(w, 3000, "test").discharge_cut_mv == 3000
         import pytest
         with pytest.raises(ValueError):
             r.validate_types([{"key": "X", "label": "x", "chem": "liion", "mah": 3000, "test_cut_mv": 2000}])
@@ -172,8 +174,8 @@ def test_cutoffs_and_no_trickle():
     assert c.time_limit_min == 210
     li = r.MODELS["18"]
     t = r.compute_params(li, 3000, "test")
-    # 2 x 200 min charge + 300 min discharge + 30 min rest = 730; x1.5 + 30
-    assert t.time_limit_min == 1125
+    # 2 x 200 min charge + 300 min discharge + 120 min rest = 820; x1.5 + 30
+    assert t.time_limit_min == 1260
     big = r.compute_params(r.MODELS["21"], 5000, "test", overrides={"discharge_ma": 300})
     assert big.time_limit_min == 0  # would exceed one day: timer off
     q = r.compute_params(li, 3000, "turbo")

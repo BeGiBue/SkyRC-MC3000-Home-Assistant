@@ -33,6 +33,7 @@ const RULE_LABELS = [
   ["Allgemein", [
     ["temp_cut_c", "Temperaturabschaltung (°C)"], ["capacity_cut_factor", "Kapazitätsgrenze (× Kapazität)"],
     ["time_limit_factor", "Zeitlimit (× erwartete Dauer, plus 30 min)"],
+    ["test_rest_min", "Pause im Kapazitätstest (min)"],
   ]],
   ["Grenze für „schwach“", [
     ["weak_li_pct", "Li-Ion unter (%)"], ["weak_ni_pct", "NiMH unter (%)"], ["weak_ir_rise_pct", "Innenwiderstand-Anstieg über (%)"],

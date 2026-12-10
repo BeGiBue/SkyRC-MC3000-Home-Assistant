@@ -182,7 +182,7 @@ DEFAULT_RULES: dict[str, Any] = {
     "li_term_ma": 100,
     "li_test_c": 0.2,
     "li_charge_cut_mv": 4200,
-    "li_discharge_cut_mv": 2800,
+    "li_discharge_cut_mv": 3000,  # manual V1.20 default
     "li_storage_mv": 3800,
     "ni_charge_c": 0.5,
     "ni_fast_c": 0.75,
@@ -197,6 +197,7 @@ DEFAULT_RULES: dict[str, Any] = {
     "lfp_discharge_cut_mv": 2500,
     "temp_cut_c": 45,
     "capacity_cut_factor": 1.2,
+    "test_rest_min": 60,
     "time_limit_factor": 1.5,
     "weak_li_pct": 80,
     "weak_ni_pct": 75,
@@ -282,12 +283,15 @@ def compute_params(
     if action == ACTION_STORAGE:
         p.mode = Mode.STORAGE
     elif action == ACTION_TEST:
-        p.mode = Mode.CYCLE
-        # charge, discharge, charge again: ends with a full battery
+        # charge, discharge, charge again: ends with a full battery. The
+        # manual (V1.20) recommends Refresh for NiMH capacity analysis; it
+        # is "practically the same as Cycle with C>D>C and N=1".
+        p.mode = Mode.REFRESH if model.family == FAMILY_NI else Mode.CYCLE
         p.cycle_mode = CYCLE_C_D_C
         p.cycle_count = 1
-        p.charge_rest_min = 20
-        p.discharge_rest_min = 10
+        # the manual's only preset: identical 60 min rest between routines
+        p.charge_rest_min = int(r["test_rest_min"])
+        p.discharge_rest_min = int(r["test_rest_min"])
         # The SkyRC app sets the charge stop current to the charge current
         # in refresh and cycle mode.
         p.charge_term_ma = p.charge_ma

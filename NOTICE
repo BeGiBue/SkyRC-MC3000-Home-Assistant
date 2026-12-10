@@ -1,8 +1,11 @@
 SkyRC MC3000 for Home Assistant
 Copyright 2026 BeGiBue
+Licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only),
+see LICENSE.
 
 The MC3000 Bluetooth protocol facts (frame layout, opcodes, field offsets,
 profile defaults) follow nietonchique/mc3000-mcp, licensed under Apache-2.0:
 https://github.com/nietonchique/mc3000-mcp
+A copy of the Apache License 2.0 is in LICENSES/Apache-2.0.txt.
 The protocol was recovered there from the official SkyRC MC3000 Android app.
 SkyRC is not affiliated with this project.

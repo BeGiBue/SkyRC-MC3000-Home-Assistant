@@ -47,7 +47,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "reminder_targets": [],
     "li_idle_days": 180,
     "test_due_days": 365,
-    "ni_refresh_after": 20,
+    "ni_refresh_after": 10,  # manual: Refresh about every ten cycles
 }
 
 
