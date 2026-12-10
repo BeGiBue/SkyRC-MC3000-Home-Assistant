@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.3.0
 
 - Zeitlimit für jedes Profil: 1,5-fache erwartete Dauer plus 30 Minuten, aus bei mehr als 24 Stunden (MC3000-Handbuch V1.20).
 - Keine Erhaltungsladung mehr für NiMH (Panasonic-Vorgabe, Handbuch: ab Werk aus).
