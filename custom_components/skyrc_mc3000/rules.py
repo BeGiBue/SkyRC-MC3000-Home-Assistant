@@ -34,6 +34,14 @@ VOLTAGE_WINDOW = {
     FAMILY_LFP: (2000, 3650),
 }
 
+# Plausible voltage in the first seconds of a run (mV), checked after start
+# because the charger reports stale values in standby.
+RUNNING_WINDOW = {
+    FAMILY_NI: (800, 1850),
+    FAMILY_LI: (2500, 4350),
+    FAMILY_LFP: (2000, 3800),
+}
+
 FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion", FAMILY_LFP: "LiFePO4"}
 
 ACTION_CHARGE = "charge"
@@ -394,7 +402,7 @@ def plan_start(
             plan.reason = "Schacht ist leer"
             continue
         lo, hi = VOLTAGE_WINDOW[model.family]
-        if not lo <= st.voltage_mv <= hi:
+        if not st.stale and not lo <= st.voltage_mv <= hi:
             plan.reason = f"{_v(st.voltage_mv)} passt nicht zu {model.label}"
             continue
         cap = int(cell["capacity_mah"]) if cell else model.default_mah

@@ -103,3 +103,10 @@ def test_weak_and_health():
     assert r.is_weak(cell)
     cell["tests"].append({"ts": 2, "mah": 2300})
     assert not r.is_weak(cell)
+
+
+def test_stale_standby():
+    st = p.SlotStatus(0, 6, 0, 0, 0, 0, 1270, 0, 10, 25, None, 0)
+    assert st.stale and st.occupied
+    fresh = p.SlotStatus(0, 6, 0, 0, 0, 0, 0, 0, 0, 25, None, 0)
+    assert not fresh.stale and not fresh.occupied

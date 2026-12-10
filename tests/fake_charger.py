@@ -18,6 +18,8 @@ class FakeClient:
         self.written: dict[int, p.ProfileParams] = {}
         self.started: list[int] = []
         self.basic_writes = 0
+        self.live_voltage: dict[int, int] = {}  # real voltage, shown once a slot runs
+        self.accept_modes = True
         FakeClient.instances.append(self)
 
     async def connect(self):
@@ -44,15 +46,19 @@ class FakeClient:
 
     async def write_profile(self, slot, params):
         self.written[slot] = params
-        st = self.slots[slot]
-        st.chem, st.mode = int(params.chem), int(params.mode)
         return True
 
     async def start(self, mask):
         for s in range(4):
             if mask & (1 << s):
                 self.started.append(s)
-                self.slots[s].status = p.STATUS_CHARGE
+                st = self.slots[s]
+                st.status = p.STATUS_CHARGE
+                st.capacity_mah = 0
+                if s in self.live_voltage:
+                    st.voltage_mv = self.live_voltage[s]
+                if self.accept_modes and s in self.written:
+                    st.chem, st.mode = int(self.written[s].chem), int(self.written[s].mode)
 
     async def stop(self, mask):
         for s in range(4):

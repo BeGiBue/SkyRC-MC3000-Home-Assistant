@@ -30,6 +30,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 HISTORY_MAX = 200
+VERIFY_INTERVAL_S = 2.0
 DAY = 86400
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -373,15 +374,9 @@ class MC3000Manager:
                 continue
             try:
                 await self.client.write_profile(pl.slot, pl.params)
-                await asyncio.sleep(0.4)
-                st = await self.client.get_status(pl.slot)
             except (ChargerNotConnected, TimeoutError) as err:
                 res["ok"] = False
                 res["reason"] = f"Lader antwortet nicht ({err})"
-                continue
-            if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
-                res["ok"] = False
-                res["reason"] = "Lader hat das Profil nicht übernommen"
                 continue
             started_mask |= 1 << pl.slot
             self.data["sessions"][pl.slot] = {
@@ -398,8 +393,60 @@ class MC3000Manager:
             await asyncio.sleep(0.3)
             await self.client.start(started_mask)
             self._save()
+            await self._verify_started(started_mask, plans, results)
             self._wake.set()
         return results
+
+    async def _verify_started(
+        self, mask: int, plans: list[r.SlotPlan], results: list[dict[str, Any]]
+    ) -> None:
+        """Check live values in the first seconds and stop on any mismatch.
+
+        In standby the charger may report the previous run's values, so the
+        real voltage, battery type and mode are only visible once it runs.
+        """
+        by_slot = {pl.slot: (pl, res) for pl, res in zip(plans, results)}
+        pending = {s for s in SLOTS if mask & (1 << s)}
+        for _ in range(4):
+            await asyncio.sleep(VERIFY_INTERVAL_S)
+            for slot in list(pending):
+                pl, res = by_slot[slot]
+                try:
+                    st = await self.client.get_status(slot)
+                except (ChargerNotConnected, TimeoutError):
+                    continue
+                self.statuses[slot] = st
+                reason = None
+                if st.is_error:
+                    reason = p.ERROR_TEXT_DE.get(st.status_text, p.ERROR_TEXT_DE["error"])
+                elif st.is_working or st.status == p.STATUS_DONE:
+                    lo, hi = r.RUNNING_WINDOW[r.MODELS[pl.model].family]
+                    if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
+                        reason = "Lader hat das Profil nicht übernommen"
+                    elif not lo <= st.voltage_mv <= hi:
+                        reason = f"{r._v(st.voltage_mv)} passt nicht zu {r.MODELS[pl.model].label}"
+                    else:
+                        pending.discard(slot)
+                        continue
+                else:
+                    continue  # not running yet, look again
+                pending.discard(slot)
+                await self._abort_start(slot, res, reason)
+        for slot in pending:
+            _pl, res = by_slot[slot]
+            await self._abort_start(slot, res, "Schacht ist nicht angelaufen")
+
+    async def _abort_start(self, slot: int, res: dict[str, Any], reason: str) -> None:
+        try:
+            await self.client.stop(1 << slot)
+        except (ChargerNotConnected, TimeoutError):
+            _LOGGER.warning("Stop for slot %s failed", slot + 1)
+        sess = self.data["sessions"].pop(slot, None)
+        if sess and not sess.get("cell") and self.data["unlabeled"]:
+            self.data["unlabeled"].pop()
+        res["ok"] = False
+        res["reason"] = f"{reason}. Gestoppt."
+        self._save()
 
     async def stop(self, slot: int) -> None:
         await self.client.stop(1 << slot)

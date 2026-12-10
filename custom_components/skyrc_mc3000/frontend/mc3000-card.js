@@ -168,6 +168,7 @@ class MC3000Card extends HTMLElement {
         sub = "&nbsp;",
         pct = 0;
       if (st && st.occupied) label = STATUS_DE[st.status_text] || st.error_text || "Fehler";
+      if (st && st.stale) label = "Bereit";
       if (done) {
         label = "Fertig – entnehmen";
         cls = "done";
@@ -189,7 +190,7 @@ class MC3000Card extends HTMLElement {
       const border = !done && !err && fam ? `style="border-color:${FAMILY_COLOR[fam]}"` : "";
       h += `<div class="s ${cls}" ${border} data-a="detail" data-slot="${s.slot}">
         <span class="m">${s.slot + 1}</span>
-        <span class="v">${st && st.occupied ? volt(st.voltage_mv) : "–"}</span>
+        <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv) : "–"}</span>
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>
         <div class="bar"><i style="width:${pct}%"></i></div>
         <span class="c">${sub}</span>
@@ -241,7 +242,7 @@ class MC3000Card extends HTMLElement {
       else if (cell.weak) info += ` · <span class="warn">schwach</span>`;
     }
     const prefixes = (this._state.models || []).filter((m) => m.numbered);
-    let h = `<p class="h">Schacht ${slot + 1} (${volt(st?.voltage_mv)}) · Akku ${v.i + 1} von ${v.queue.length}</p>
+    let h = `<p class="h">Schacht ${slot + 1}${st && !st.stale ? " (" + volt(st.voltage_mv) + ")" : ""} · Akku ${v.i + 1} von ${v.queue.length}</p>
       <div class="disp"><div class="code">${esc(code) || "–"}</div><div class="m">${info}</div></div>
       <div class="g" style="grid-template-columns:repeat(${prefixes.length},1fr);margin-top:8px">`;
     for (const m of prefixes)
@@ -316,7 +317,7 @@ class MC3000Card extends HTMLElement {
       ["Akku", s.session ? `${s.session.cell || "ohne Nr."} · ${s.session.model_label}` : st.occupied ? "unbekannt" : "leer"],
       ["Aktion", s.session?.action_label || "–"],
       ["Status", STATUS_DE[st.status_text] || st.error_text || st.status_text],
-      ["Spannung", volt(st.voltage_mv)],
+      ["Spannung", st.stale ? "erst nach dem Start" : volt(st.voltage_mv)],
       ["Strom", amp(st.current_ma)],
       ["Kapazität", `${st.capacity_mah} mAh`],
       ["Temperatur", `${st.temp_c} °C`],

@@ -315,8 +315,18 @@ class SlotStatus:
         return self.status in (STATUS_CHARGE, STATUS_DISCHARGE, STATUS_PAUSE)
 
     @property
+    def stale(self) -> bool:
+        """Standby after a run: the charger repeats the last run's values.
+
+        Seen on firmware 1.25: voltage, capacity and temperature stay frozen
+        in standby even when the battery is swapped. Only while a slot works
+        or reports "done" are the values live.
+        """
+        return self.status == STATUS_STANDBY and self.capacity_mah > 0
+
+    @property
     def occupied(self) -> bool:
-        return self.voltage_mv >= 300
+        return self.stale or self.voltage_mv >= 300
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -324,6 +334,7 @@ class SlotStatus:
         d["is_error"] = self.is_error
         d["is_working"] = self.is_working
         d["occupied"] = self.occupied
+        d["stale"] = self.stale
         return d
 
 

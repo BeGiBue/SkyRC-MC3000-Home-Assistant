@@ -32,6 +32,7 @@ async def setup(hass: HomeAssistant):
     entry.add_to_hass(hass)
     with patch("custom_components.skyrc_mc3000.MC3000Client", FakeClient), \
          patch("custom_components.skyrc_mc3000.manager.POLL_INTERVAL_S", 0.05), \
+         patch("custom_components.skyrc_mc3000.manager.VERIFY_INTERVAL_S", 0), \
          patch("homeassistant.components.bluetooth.async_setup", return_value=True), \
          patch("homeassistant.components.bluetooth.async_register_callback", side_effect=_fake_register) as reg, \
          patch("homeassistant.components.bluetooth_adapters.async_setup", return_value=True, create=True):
@@ -168,3 +169,49 @@ async def test_entities_and_panel(hass: HomeAssistant, setup):
     assert "mc3000" in hass.data["frontend_panels"]
     await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.mc3000_beeps"}, blocking=True)
     assert FakeClient.instances[-1].basic.beep is False
+
+
+async def test_stale_standby_is_checked_after_start(hass: HomeAssistant, setup, hass_ws_client):
+    """Charger shows the last Eneloop values, but a 18650 is inserted."""
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.create_series("AA", 2, 1, 1900)
+    mgr.create_series("18", 2, 1, 3000)
+    fake.slots[0] = p.SlotStatus(0, 6, 0, 0, p.STATUS_STANDBY, 0, 1430, 0, 2, 25, None, 0)
+    fake.live_voltage[0] = 3050
+    await _poll(hass, setup)
+    ws = await hass_ws_client(hass)
+
+    # stale slot: pre-check skipped, so a wrong number gets through the plan ...
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/plan", "action": "charge",
+                        "requests": [{"slot": 0, "cell": "AA01"}]})
+    assert (await ws.receive_json())["result"]["plans"][0]["ok"]
+    # ... but is stopped right after start, when the real voltage shows
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/start", "action": "charge",
+                        "requests": [{"slot": 0, "cell": "AA01"}]})
+    res = (await ws.receive_json())["result"]["results"][0]
+    assert not res["ok"] and "3,05 V passt nicht" in res["reason"]
+    assert fake.slots[0].status == p.STATUS_STANDBY  # stopped
+    assert 0 not in mgr.data["sessions"]
+
+    # the right cell runs
+    fake.slots[0].capacity_mah = 2
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/start", "action": "charge",
+                        "requests": [{"slot": 0, "cell": "1801"}]})
+    res = (await ws.receive_json())["result"]["results"][0]
+    assert res["ok"], res
+    assert mgr.data["sessions"][0]["cell"] == "1801"
+
+
+async def test_profile_not_taken_is_stopped(hass: HomeAssistant, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.create_series("AA", 1, 1, 1900)
+    fake.accept_modes = False  # charger keeps running its own program (mode 0)
+    await _poll(hass, setup)
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/start", "action": "test",
+                        "requests": [{"slot": 0, "cell": "AA01"}]})
+    res = (await ws.receive_json())["result"]["results"][0]
+    assert not res["ok"] and "nicht übernommen" in res["reason"]
+    assert fake.slots[0].status == p.STATUS_STANDBY
