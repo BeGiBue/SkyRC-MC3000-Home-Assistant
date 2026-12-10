@@ -1,5 +1,12 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Zeitlimit für jedes Profil: 1,5-fache erwartete Dauer plus 30 Minuten, aus bei mehr als 24 Stunden (MC3000-Handbuch V1.20).
+- Keine Erhaltungsladung mehr für NiMH (Panasonic-Vorgabe, Handbuch: ab Werk aus).
+- NiMH-Ladeende standardmäßig 0dV statt −ΔV 3 mV, wie im Handbuch empfohlen.
+- Li-Ion-Ladeschluss bei 10 % des Ladestroms (Handbuch), mindestens 100 mA (Datenblatt).
+
 ## 0.2.3
 
 - Die Prüfung nach dem Start vergleicht jetzt auch den Strom. Hat der Lader das Profil ignoriert und läuft mit seinem gespeicherten Programm (am Gerät beobachtet: 950 statt 1250 mA), stoppt die Integration den Schacht.

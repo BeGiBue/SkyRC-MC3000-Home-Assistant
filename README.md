@@ -62,15 +62,15 @@ Beim Anlegen rechnet die Integration aus der Kapazität des Akkus:
 
 | | Li-Ion | NiMH (Eneloop, LADDA) |
 |---|---|---|
-| Schonend laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V, −ΔV 3 mV |
+| Schonend laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V, Ende bei 0dV (Spannungsspitze) |
 | Schnell laden | 0,5 C | 0,75 C |
 | Superschnell laden | 1 C | 1 C |
 | Lagerspannung | 3,80 V | – |
 | Kapazitätstest | laden, mit 0,2 C bis 2,80 V entladen, laden | dasselbe bis 1,00 V |
 
-Li-Ion hört bei 100 mA Ladestrom auf, wie es zum Beispiel das Datenblatt der Samsung 30Q vorgibt. Alle Ladestufen bleiben unter dem maximalen Ladestrom, den du beim Akkutyp aus dem Datenblatt einträgst, und unter 3 A, dem Maximum des MC3000. Das Testende lässt sich pro Akkutyp einstellen, etwa 2,50 V für die 30Q, um Werte wie im Datenblatt zu messen. NiMH-Akkus laden nie mit weniger als 0,5 C, weil der Lader sonst das Ende der Ladung schlechter erkennt.
+Li-Ion hört bei 10 % des Ladestroms auf, wie das MC3000-Handbuch es als Standard nennt, aber nie unter 100 mA (Datenblatt Samsung 30Q). Alle Ladestufen bleiben unter dem maximalen Ladestrom, den du beim Akkutyp aus dem Datenblatt einträgst, und unter 3 A, dem Maximum des MC3000. Das Testende lässt sich pro Akkutyp einstellen, etwa 2,50 V für die 30Q, um Werte wie im Datenblatt zu messen. NiMH-Akkus laden nie mit weniger als 0,5 C, weil der Lader sonst das Ende der Ladung schlechter erkennt.
 
-Abschaltung bei 45 °C und bei 120 % der Kapazität. Jeden Wert kannst du pro Akku überschreiben. Überschriebene Werte bleiben fest, auch wenn du später die Kapazität änderst. Die Regeln selbst stehen im Panel unter „Profile & Regeln“.
+Sicherheitsgrenzen nach dem MC3000-Handbuch (V1.20): Abschaltung bei 45 °C, bei 120 % der Kapazität und nach der 1,5-fachen erwarteten Ladezeit plus 30 Minuten. Würde das Zeitlimit über 24 Stunden liegen, bleibt es aus, weil der Lader höchstens einen Tag erlaubt. Erhaltungsladung ist aus: Panasonic schließt sie für NiMH aus, Li-Ion verträgt sie nicht. Jeden Wert kannst du pro Akku überschreiben. Überschriebene Werte bleiben fest, auch wenn du später die Kapazität änderst. Die Regeln selbst stehen im Panel unter „Profile & Regeln“.
 
 Das MC3000-Handbuch nennt für den Akkutyp Eneloop keine eigenen Voreinstellungen, nur die Standardladung mit 0,5 C. Daher stammt die schonende Stufe.
 

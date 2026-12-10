@@ -19,19 +19,20 @@ const codeOf = (key, n) => `${key}${/\d$/.test(key) ? "-" : ""}${String(n).padSt
 const RULE_LABELS = [
   ["Li-Ion (18650, 21700)", [
     ["li_charge_c", "Schonend laden (C)"], ["li_fast_c", "Schnell laden (C)"], ["li_turbo_c", "Superschnell laden (C)"],
-    ["li_term_ma", "Ladeschluss-Strom (mA)"], ["li_test_c", "Test-Entladen (C)"],
+    ["li_term_ma", "Ladeschluss-Strom mindestens (mA, sonst 10 %)"], ["li_test_c", "Test-Entladen (C)"],
     ["li_charge_cut_mv", "Ladeschluss (mV)"], ["li_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["li_storage_mv", "Lagerspannung (mV)"],
   ]],
   ["NiMH (Ladertyp Eneloop oder NiMH)", [
     ["ni_charge_c", "Schonend laden (C)"], ["ni_fast_c", "Schnell laden (C)"], ["ni_turbo_c", "Superschnell laden (C)"],
     ["ni_test_c", "Test-Entladen (C)"], ["ni_charge_cut_mv", "Ladeschluss (mV)"],
-    ["ni_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["ni_delta_v_mv", "−ΔV (mV)"],
+    ["ni_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["ni_delta_v_mv", "−ΔV (mV, 0 = 0dV)"],
   ]],
   ["LiFePO4 (nur ohne Nr.)", [
     ["lfp_charge_ma", "Ladestrom (mA)"], ["lfp_test_c", "Test-Entladen (C)"], ["lfp_charge_cut_mv", "Ladeschluss (mV)"], ["lfp_discharge_cut_mv", "Entladeschluss (mV)"],
   ]],
   ["Allgemein", [
     ["temp_cut_c", "Temperaturabschaltung (°C)"], ["capacity_cut_factor", "Kapazitätsgrenze (× Kapazität)"],
+    ["time_limit_factor", "Zeitlimit (× erwartete Dauer, plus 30 min)"],
   ]],
   ["Grenze für „schwach“", [
     ["weak_li_pct", "Li-Ion unter (%)"], ["weak_ni_pct", "NiMH unter (%)"], ["weak_ir_rise_pct", "Innenwiderstand-Anstieg über (%)"],

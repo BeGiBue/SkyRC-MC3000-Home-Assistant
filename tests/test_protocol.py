@@ -47,7 +47,9 @@ def test_rules_li():
     m = r.MODELS["18"]
     c = r.compute_params(m, 3000, "charge")
     assert (c.charge_ma, c.charge_cut_mv) == (900, 4200)
-    assert c.charge_term_ma == 100
+    assert c.charge_term_ma == 100  # 10 % of 900 is below the 100 mA floor
+    assert r.compute_params(m, 3000, "fast").charge_term_ma == 150
+    assert r.compute_params(m, 3000, "turbo").charge_term_ma == 300
     f = r.compute_params(m, 3000, "fast")
     assert f.charge_ma == 1500
     t3 = r.compute_params(m, 3000, "turbo")
@@ -159,3 +161,25 @@ def test_type_limits_30q():
             r.validate_types([{"key": "X", "label": "x", "chem": "liion", "mah": 3000, "test_cut_mv": 2000}])
     finally:
         r.set_models(r.DEFAULT_TYPES)
+
+
+def test_cutoffs_and_no_trickle():
+    aa = r.MODELS["AAP"]
+    c = r.compute_params(aa, 2500, "charge")
+    assert c.trickle_ma == 0
+    assert c.capacity_mah == 3000  # 120 %
+    # 2500 mAh / 1250 mA = 2 h; x1.5 + 30 min = 210 min
+    assert c.time_limit_min == 210
+    li = r.MODELS["18"]
+    t = r.compute_params(li, 3000, "test")
+    # 2 x 200 min charge + 300 min discharge + 30 min rest = 730; x1.5 + 30
+    assert t.time_limit_min == 1125
+    big = r.compute_params(r.MODELS["21"], 5000, "test", overrides={"discharge_ma": 300})
+    assert big.time_limit_min == 0  # would exceed one day: timer off
+    q = r.compute_params(li, 3000, "turbo")
+    assert q.time_limit_min == 120  # 60 min x 1.5 + 30
+    assert r.compute_params(r.MODELS["AA"], 1900, "test").trickle_ma == 0
+
+
+def test_nimh_zero_dv_default():
+    assert r.compute_params(r.MODELS["AA"], 1900, "charge").delta_v_mv == 0

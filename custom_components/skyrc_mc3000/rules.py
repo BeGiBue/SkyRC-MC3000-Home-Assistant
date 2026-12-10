@@ -190,13 +190,14 @@ DEFAULT_RULES: dict[str, Any] = {
     "ni_test_c": 0.2,
     "ni_charge_cut_mv": 1650,
     "ni_discharge_cut_mv": 1000,
-    "ni_delta_v_mv": 3,
+    "ni_delta_v_mv": 0,  # manual V1.20: 0dV as the default, -dV only to top off
     "lfp_charge_ma": 1000,
     "lfp_test_c": 0.2,
     "lfp_charge_cut_mv": 3600,
     "lfp_discharge_cut_mv": 2500,
     "temp_cut_c": 45,
     "capacity_cut_factor": 1.2,
+    "time_limit_factor": 1.5,
     "weak_li_pct": 80,
     "weak_ni_pct": 75,
     "weak_ir_rise_pct": 50,
@@ -239,7 +240,7 @@ def compute_params(
             charge_term_ma=50,
             discharge_term_ma=dis,
             delta_v_mv=int(r["ni_delta_v_mv"]),
-            trickle_ma=10,
+            trickle_ma=0,  # Panasonic: no trickle charging for NiMH
             keep_mv=1000,
             temp_cut_c=temp,
         )
@@ -254,7 +255,9 @@ def compute_params(
             discharge_ma=dis,
             charge_cut_mv=int(r["li_charge_cut_mv"]),
             discharge_cut_mv=model.test_cut_mv or int(r["li_discharge_cut_mv"]),
-            charge_term_ma=int(r["li_term_ma"]),
+            # manual V1.20: 10 % of the charge current; never below the
+            # datasheet cut-off (Samsung 30Q: 100 mA)
+            charge_term_ma=max(int(r["li_term_ma"]), charge // 10),
             discharge_term_ma=dis,
             keep_mv=int(r["li_storage_mv"]),
             temp_cut_c=temp,
@@ -292,14 +295,40 @@ def compute_params(
         if k in EDITABLE_FIELDS and v is not None:
             setattr(p, k, int(v))
     p.discharge_term_ma = p.discharge_ma
+    p.time_limit_min = time_limit(p, action, cap, float(r["time_limit_factor"]))
     validate_params(model, p)
     return p
+
+
+MAX_TIME_LIMIT_MIN = 1440  # the MC3000 caps CUT TIME at one day
+
+
+def time_limit(p: ProfileParams, action: str, cap: int, factor: float) -> int:
+    """Safety timer (CUT TIME) in minutes, 0 = off.
+
+    Expected duration times `factor` plus 30 min. The MC3000 manual says
+    CUT TIME counts the total program time and is limited to one day, so a
+    capacity test that would need longer runs without timer (capacity and
+    temperature cut-offs still apply).
+    """
+    charge_min = cap / p.charge_ma * 60
+    dis_min = cap / p.discharge_ma * 60
+    if action == ACTION_TEST:
+        expected = 2 * charge_min + dis_min + p.charge_rest_min + p.discharge_rest_min
+    elif action == ACTION_STORAGE:
+        expected = max(charge_min, dis_min)
+    else:
+        expected = charge_min
+    minutes = int(expected * factor + 30 + 0.999)
+    return 0 if minutes > MAX_TIME_LIMIT_MIN else minutes
 
 
 def validate_params(model: BatteryModel, p: ProfileParams) -> None:
     """Hard limits. Raises ValueError with a German message."""
     if not MIN_MA <= p.charge_ma <= MAX_CHARGE_MA:
         raise ValueError(f"Ladestrom {p.charge_ma} mA außerhalb 50–3000 mA")
+    if not 0 <= p.time_limit_min <= MAX_TIME_LIMIT_MIN:
+        raise ValueError("Zeitlimit muss zwischen 0 und 1440 Minuten liegen")
     if not MIN_MA <= p.discharge_ma <= MAX_DISCHARGE_MA:
         raise ValueError(f"Entladestrom {p.discharge_ma} mA außerhalb 50–2000 mA")
     if model.family == FAMILY_NI:
