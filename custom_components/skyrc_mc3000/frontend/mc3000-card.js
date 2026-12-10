@@ -167,15 +167,19 @@ const CSS = `
 /* All colours come from the Home Assistant theme. */
 :host{display:block}
 .dev{--surface:var(--ha-card-background,var(--card-background-color,#ffffff));--ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);
-  --raised:color-mix(in srgb,var(--ink) 6%,var(--surface));--line:color-mix(in srgb,var(--ink) 38%,var(--surface));
+  --raised:color-mix(in srgb,var(--ink) 6%,transparent);--line:color-mix(in srgb,var(--ink) 38%,transparent);
   --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#ffffff);--petrol-text:var(--primary-color,#03a9f4);
   --water-text:var(--info-color,#039be5);--amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);
   --c-volt:var(--graph-color-1,#4269d0);--c-amount:var(--graph-color-4,#6cc5b0);--c-current:var(--graph-color-2,#f4bd4a)}
-.dev{background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none);padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
+/* Glass themes (e.g. Frosted Glass) set a transparent card background plus
+   --ha-card-backdrop-filter / --ha-card-glass-tint; the ::before layer
+   applies them, so blur works without card-mod. Normal themes: no effect. */
+.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
+.dev{background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none);padding:16px;font-size:14px;line-height:1.35;position:relative;isolation:isolate;overflow:hidden;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .ttl{font-weight:500;font-size:15px}.m{color:var(--muted);font-size:12px}
 .slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.s{border:1.5px solid var(--line);border-radius:12px;padding:8px 5px;text-align:center;cursor:pointer;min-height:118px;display:flex;flex-direction:column;gap:2px;background:var(--surface)}
+.s{border:1.5px solid var(--line);border-radius:12px;padding:8px 5px;text-align:center;cursor:pointer;min-height:118px;display:flex;flex-direction:column;gap:2px;background:transparent}
 .s.done{border-color:var(--ink);background:var(--raised)}
 .s.err{border-color:var(--alarm)}
 .s .v{font-size:19px;font-weight:500}

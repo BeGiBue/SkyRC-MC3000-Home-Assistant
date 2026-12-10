@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Glas-Themes wie Frosted Glass: Karte und Panel werten die Theme-Variablen für Hintergrundbild, durchsichtige Karten, Unschärfe und Glanz aus (`lovelace-background`, `ha-card-background`, `ha-card-backdrop-filter`, `ha-card-glass-tint`, `app-header-backdrop-filter`). Card-mod ist dafür nicht nötig. Bei normalen Themes ändert sich nichts.
+
 ## 0.4.3
 
 - Breite Ansicht: linke Spalte (Schächte, Bedienung, Infotafel) und Diagramme im festen Verhältnis 40 zu 60.

@@ -66,8 +66,8 @@ const CSS = `
   --ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);--line:var(--outline-color,var(--divider-color,rgba(0,0,0,.12)));
   --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#fff);--petrol-text:var(--primary-color,#03a9f4);
   --amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);--water-text:var(--info-color,#039be5);
-  background:var(--surface);color:var(--ink)}
-header{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,var(--text-primary-color,#fff));border-bottom:var(--app-header-border-bottom,none);font-size:20px}
+  background:var(--lovelace-background,var(--surface));color:var(--ink)}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;-webkit-backdrop-filter:var(--app-header-backdrop-filter,none);backdrop-filter:var(--app-header-backdrop-filter,none);background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,var(--text-primary-color,#fff));border-bottom:var(--app-header-border-bottom,none);font-size:20px}
 header button{background:none;border:none;color:inherit;font-size:22px;cursor:pointer}
 .wrap{max-width:1000px;margin:0 auto;padding:16px}
 .wrap.wide{max-width:1400px}
@@ -76,10 +76,15 @@ header button{background:none;border:none;color:inherit;font-size:22px;cursor:po
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
 .tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .tabs button.on{color:var(--petrol-text);border-bottom-color:var(--petrol);font-weight:500}
-.card{background:var(--raised);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,var(--line)));box-shadow:var(--ha-card-box-shadow,none);padding:16px;margin-bottom:16px}
+/* Glass themes (e.g. Frosted Glass) set a transparent card background plus
+   --ha-card-backdrop-filter / --ha-card-glass-tint; the ::before layer
+   applies them, so blur works without card-mod. Normal themes: no effect. */
+.card{position:relative;isolation:isolate}
+.card::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
+.card{background:var(--ha-card-background,var(--raised));border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,var(--line)));box-shadow:var(--ha-card-box-shadow,none);padding:16px;margin-bottom:16px}
 h2{font-size:18px;font-weight:700;margin:0 0 12px}h3{font-size:15px;font-weight:500;margin:16px 0 8px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:20px}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--ha-color-form-background,var(--surface));border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:20px}
 input:focus,select:focus{outline:2px solid var(--petrol);outline-offset:1px}
 input[type=number]{width:110px}
 input[type=checkbox]{accent-color:var(--petrol);width:18px;height:18px;min-height:0;padding:0}
@@ -89,7 +94,7 @@ button.d{color:var(--alarm);border-color:var(--alarm)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font-weight:500;color:var(--muted);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
 td{padding:8px;border-bottom:1px solid var(--surface);vertical-align:middle}
-tr.click{cursor:pointer}tr.click:hover{background:var(--surface)}
+tr.click{cursor:pointer}tr.click:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .hb{height:6px;border-radius:999px;background:var(--surface);width:90px;display:inline-block;vertical-align:middle;margin-right:6px;border:1px solid var(--line)}
 .hb i{display:block;height:6px;border-radius:999px}
 .tag{font-size:12px;padding:2px 10px;border-radius:999px;white-space:nowrap;border:1px solid currentColor}
@@ -310,7 +315,7 @@ class MC3000Panel extends HTMLElement {
     if (!s.startTouched) s.start = next;
     if (s.single) s.count = 1;
     const last = Number(s.start) + Number(s.count) - 1;
-    return `<div class="card" style="background:var(--surface)"><h3 style="margin-top:0">${s.single ? "Neuer Akku" : "Neue Serie"}</h3>
+    return `<div class="card" style="background:color-mix(in srgb,var(--ink) 4%,transparent)"><h3 style="margin-top:0">${s.single ? "Neuer Akku" : "Neue Serie"}</h3>
       <div class="grid">
         <label class="f">Typ<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`).join("")}</select></label>
         ${s.single ? "" : `<label class="f">Anzahl<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>`}
@@ -471,7 +476,7 @@ class MC3000Panel extends HTMLElement {
       <button class="b" data-a="curves-export">Messdaten herunterladen (JSON)</button></div>
       <div class="card"><h2>Dashboard-Karte</h2>
       <p class="muted">Karte im Dashboard hinzufügen (Typ <code>custom:mc3000-card</code>). Für das Küchen-Display <code>reset_after: 15</code> setzen, dann springt die Karte nach 15 Sekunden ohne Berührung zurück.</p>
-      <pre style="background:var(--surface);padding:10px;border-radius:6px;overflow:auto">type: custom:mc3000-card
+      <pre style="background:color-mix(in srgb,var(--ink) 6%,transparent);padding:10px;border-radius:6px;overflow:auto">type: custom:mc3000-card
 title: Ladegerät
 reset_after: 15   # nur auf dem TouchKio</pre></div>`;
   }
