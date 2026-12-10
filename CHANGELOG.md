@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.4.2
 
 - Karte und Panel nutzen nur noch Farben aus dem Home-Assistant-Theme: Hauptfarbe, Hinweis-, Warn- und Fehlerfarbe, Diagrammfarben, Kopfzeile, Hintergründe und Rahmen. Eigene Markenfarben und das Logo im Panelkopf entfallen; die Marke bleibt für GitHub, HACS und das Symbol.
 
