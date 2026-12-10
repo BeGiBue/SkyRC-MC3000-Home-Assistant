@@ -33,7 +33,7 @@ HISTORY_MAX = 200
 VERIFY_INTERVAL_S = 2.0
 VERIFY_TRIES = 7  # about 14 s
 # Typical cell voltage while charging, for the power estimate (V).
-RUNNING_V = {"ni": 1.5, "li": 4.1, "lfp": 3.5}
+RUNNING_V = {"ni": 1.5, "li": 4.1}
 # Above this total the MC3000 may lower currents on its own.
 POWER_LIMIT_W = 40.0
 # Longest gap between two readings that still counts as "watched the whole
@@ -44,6 +44,11 @@ SESSION_SAVE_S = 300
 LOG_EVERY_S = 30
 LOG_MAX = 400
 DAY = 86400
+
+# allowed range of the numeric settings
+SETTING_RANGES = {"li_idle_days": (7, 730), "test_due_days": (30, 1825), "ni_refresh_after": (1, 100)}
+# a session that never got going is dropped after this time
+START_TIMEOUT_S = 120
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "notify_targets": [],  # e.g. ["mobile_app_iphone_peter", "mobile_app_iphone_anna"]
@@ -99,6 +104,8 @@ class MC3000Manager:
         self.banners: list[dict[str, Any]] = []
         # chart of the last finished run per slot (memory only)
         self.last_logs: dict[int, dict[str, Any]] = {}
+        # one start at a time: plan, write, start and verify belong together
+        self._start_lock = asyncio.Lock()
         self.last_error: str | None = None
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
@@ -113,18 +120,22 @@ class MC3000Manager:
         stored = await self._store.async_load() or {}
         self.data = {
             "cells": stored.get("cells", {}),
-            "rules": {**r.DEFAULT_RULES, **stored.get("rules", {})},
+            "rules": {**r.DEFAULT_RULES, **{k: v for k, v in stored.get("rules", {}).items() if k in r.DEFAULT_RULES}},
             "settings": {**DEFAULT_SETTINGS, **stored.get("settings", {})},
             "sessions": {int(k): v for k, v in stored.get("sessions", {}).items()},
             "unlabeled": stored.get("unlabeled", []),
             "reminder_sent": stored.get("reminder_sent", {}),
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
         }
+        # LiFePO4 was removed in 0.3.3 (it could not be told from Li-Ion by voltage)
+        self.data["types"] = [t for t in self.data["types"] if t.get("chem") in r.CHEM_BY_NAME]
         for t in self.data["types"]:
             # old start value for generic 18650 (taken from the Samsung 30Q)
             if t.get("key") == "18" and t.get("label") == "18650 Li-Ion" and t.get("max_ma") == 3000:
                 t["max_ma"] = 1500
         r.set_models(self.data["types"])
+        self.data["cells"] = {k: c for k, c in self.data["cells"].items() if c.get("model") in r.MODELS}
+        self.data["sessions"] = {k: v for k, v in self.data["sessions"].items() if v.get("model") in r.MODELS}
         for c in self.data["cells"].values():
             c.pop("retired", None)  # feature removed
 
@@ -231,6 +242,12 @@ class MC3000Manager:
                 pass
 
     async def poll_once(self) -> None:
+        for slot, sess in list(self.data["sessions"].items()):
+            if sess.get("stop_pending"):
+                await self.client.stop(1 << slot)
+                self.data["sessions"].pop(slot, None)
+                _LOGGER.info("Pending stop for slot %s sent", slot + 1)
+                self._save()
         for slot in SLOTS:
             st = await self.client.get_status(slot)
             prev = self.statuses.get(slot)
@@ -252,9 +269,18 @@ class MC3000Manager:
         its counters are stored, and gaps in the readings are noted so that
         a capacity test is only counted if its discharge end was seen."""
         sess = self.data["sessions"].get(slot)
-        if not sess:
+        if not sess or sess.get("stop_pending"):
             return
         now = _now()
+        if not sess.get("seen_working") and not st.is_working:
+            # Not running yet: an error or DONE now is the previous run's
+            # status. Verification after START decides; drop a session
+            # that never got going.
+            if now - sess.get("started", now) > START_TIMEOUT_S and not self._start_lock.locked():
+                _LOGGER.warning("Slot %s never started, session dropped", slot + 1)
+                self.data["sessions"].pop(slot, None)
+                self._save()
+            return
         gap = now - sess.get("last_seen", now)
         last = sess.get("last_status")
         if gap > MAX_GAP_S:
@@ -504,6 +530,12 @@ class MC3000Manager:
     async def start(
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
+        async with self._start_lock:
+            return await self._start(requests, action, extra)
+
+    async def _start(
+        self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None
+    ) -> list[dict[str, Any]]:
         plans = self.plan(requests, action)
         results: list[dict[str, Any]] = []
         started_mask = 0
@@ -517,6 +549,11 @@ class MC3000Manager:
             except (ChargerNotConnected, TimeoutError) as err:
                 res["ok"] = False
                 res["reason"] = f"Lader antwortet nicht ({err})"
+                continue
+            except Exception as err:  # noqa: BLE001 - never leave a half-written start behind
+                _LOGGER.exception("Profile for slot %s failed", pl.slot + 1)
+                res["ok"] = False
+                res["reason"] = f"Profil konnte nicht geschrieben werden ({err})"
                 continue
             started_mask |= 1 << pl.slot
             self.data["sessions"][pl.slot] = {
@@ -532,7 +569,14 @@ class MC3000Manager:
                 del self.data["unlabeled"][:-50]
         if started_mask:
             await asyncio.sleep(0.3)
-            await self.client.start(started_mask)
+            try:
+                await self.client.start(started_mask)
+            except Exception as err:  # noqa: BLE001
+                # START may or may not have reached the charger: stop to be sure
+                for pl, res in zip(plans, results):
+                    if started_mask & (1 << pl.slot):
+                        await self._abort_start(pl.slot, res, f"Startbefehl fehlgeschlagen ({err})")
+                return results
             self._save()
             await self._verify_started(started_mask, plans, results)
             self._wake.set()
@@ -572,7 +616,13 @@ class MC3000Manager:
                 if st.is_error:
                     reason = p.ERROR_TEXT_DE.get(st.status_text, p.ERROR_TEXT_DE["error"])
                 elif st.status == p.STATUS_DONE:
-                    reason = None  # battery was already full
+                    # A full battery ends at once. But DONE can also be the
+                    # previous run's status if START was lost, so only accept
+                    # it for a plain charge whose run time was reset.
+                    if pl.action == r.ACTION_TEST or st.time_s > 120:
+                        if not last_try:
+                            continue
+                        reason = "Schacht ist nicht angelaufen"
                 elif st.is_working:
                     lo, hi = r.RUNNING_WINDOW[model.family]
                     if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
@@ -613,14 +663,21 @@ class MC3000Manager:
             await self._abort_start(slot, res, "Schacht ist nicht angelaufen")
 
     async def _abort_start(self, slot: int, res: dict[str, Any], reason: str) -> None:
+        res["ok"] = False
         try:
             await self.client.stop(1 << slot)
-        except (ChargerNotConnected, TimeoutError):
+        except Exception:  # noqa: BLE001
             _LOGGER.warning("Stop for slot %s failed", slot + 1)
+            # keep the session so the poll loop retries the stop
+            sess = self.data["sessions"].get(slot)
+            if sess is not None:
+                sess["stop_pending"] = True
+            res["reason"] = f"{reason}. Stoppen hat nicht geklappt, bitte Schacht {slot + 1} am Lader stoppen."
+            self._save()
+            return
         sess = self.data["sessions"].pop(slot, None)
         if sess and not sess.get("cell") and self.data["unlabeled"]:
             self.data["unlabeled"].pop()
-        res["ok"] = False
         res["reason"] = f"{reason}. Gestoppt."
         self._save()
 
@@ -719,6 +776,10 @@ class MC3000Manager:
         cell["model"] = model_key
         nominal = int(payload.get("nominal_mah") or cell.get("nominal_mah") or model.default_mah)
         cap = int(payload.get("capacity_mah") or cell.get("capacity_mah") or nominal)
+        lo, hi = max(100, model.default_mah // 4), min(10000, model.default_mah * 2)
+        for name, val in (("Nennkapazität", nominal), ("Kapazität", cap)):
+            if not lo <= val <= hi:
+                raise ValueError(f"{name} {val} mAh passt nicht zu {model.label} (erlaubt {lo}–{hi} mAh)")
         overrides = payload.get("overrides", cell.get("overrides", {})) or {}
         clean: dict[str, dict[str, int]] = {}
         for action, fields in overrides.items():
@@ -838,7 +899,7 @@ class MC3000Manager:
             merged = {**self.data["rules"]}
             for k, v in rules.items():
                 if k in r.DEFAULT_RULES:
-                    merged[k] = type(r.DEFAULT_RULES[k])(v)
+                    merged[k] = r.check_rule(k, v)
             # make sure every cell still validates with the new rules
             for code, c in self.data["cells"].items():
                 m = r.MODELS[c["model"]]
@@ -849,9 +910,22 @@ class MC3000Manager:
                         raise ValueError(f"{code}: {err}") from err
             self.data["rules"] = merged
         if settings:
+            new = dict(self.data["settings"])
             for k, v in settings.items():
-                if k in DEFAULT_SETTINGS:
-                    self.data["settings"][k] = v
+                if k in ("notify_targets", "reminder_targets"):
+                    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+                        raise ValueError(f"{k}: Liste von Diensten erwartet")
+                    new[k] = [x.removeprefix("notify.") for x in v]
+                elif k in SETTING_RANGES:
+                    try:
+                        val = int(v)
+                    except (TypeError, ValueError) as err:
+                        raise ValueError(f"{k}: keine Zahl") from err
+                    lo, hi = SETTING_RANGES[k]
+                    if not lo <= val <= hi:
+                        raise ValueError(f"{k}: {val} liegt nicht zwischen {lo} und {hi}")
+                    new[k] = val
+            self.data["settings"] = new
         self._save()
         self._notify_listeners()
 

@@ -100,7 +100,7 @@
     },
     "model": {
      "name": "Akkutyp ohne Nummer",
-     "description": "AA, AAP, AAA, AAAP, 18, 21 oder LFP."
+     "description": "AA, AAP, AAA, AAAP, 18 oder 21."
     }
    }
   },

@@ -26,13 +26,11 @@ MIN_MA = 50
 
 FAMILY_NI = "ni"
 FAMILY_LI = "li"
-FAMILY_LFP = "lfp"
 
 # Plausible resting voltage before a start, per family (mV).
 VOLTAGE_WINDOW = {
     FAMILY_NI: (500, 1550),
     FAMILY_LI: (2500, 4250),
-    FAMILY_LFP: (2000, 3650),
 }
 
 # Plausible voltage in the first seconds of a run (mV), checked after start
@@ -40,10 +38,9 @@ VOLTAGE_WINDOW = {
 RUNNING_WINDOW = {
     FAMILY_NI: (800, 1850),
     FAMILY_LI: (2500, 4350),
-    FAMILY_LFP: (2000, 3800),
 }
 
-FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion", FAMILY_LFP: "LiFePO4"}
+FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion"}
 
 ACTION_CHARGE = "charge"
 ACTION_FAST = "fast"
@@ -62,7 +59,6 @@ ACTION_LABEL = {
 FAMILY_ACTIONS = {
     FAMILY_NI: [ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_TEST],
     FAMILY_LI: [ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST],
-    FAMILY_LFP: [ACTION_CHARGE, ACTION_TEST],
 }
 
 # Fields a user may override per cell and action.
@@ -91,13 +87,11 @@ CHEM_BY_NAME = {
     "eneloop": (FAMILY_NI, Chem.ENELOOP),
     "nimh": (FAMILY_NI, Chem.NIMH),
     "liion": (FAMILY_LI, Chem.LIION),
-    "lifepo4": (FAMILY_LFP, Chem.LIFE),
 }
 CHEM_LABEL = {
     "eneloop": "NiMH (Eneloop-Typ)",
     "nimh": "NiMH",
     "liion": "Li-Ion 4,2 V",
-    "lifepo4": "LiFePO4",
 }
 
 # Starting set; the user defines their own in the panel ("Akkutypen").
@@ -110,10 +104,9 @@ DEFAULT_TYPES: list[dict[str, Any]] = [
     # (Panasonic NCR18650B 1.625 A, Molicel M35A 1.7 A, Samsung 35E 2 A)
     {"key": "18", "label": "18650 Li-Ion", "chem": "liion", "mah": 3000, "max_ma": 1500},
     {"key": "21", "label": "21700 Li-Ion", "chem": "liion", "mah": 5000, "max_ma": 3000},
-    {"key": "LFP", "label": "LiFePO4", "chem": "lifepo4", "mah": 1500, "numbered": False},
 ]
 
-TEST_CUT_RANGE = {FAMILY_NI: (900, 1100), FAMILY_LI: (2500, 3300), FAMILY_LFP: (2000, 2800)}
+TEST_CUT_RANGE = {FAMILY_NI: (900, 1100), FAMILY_LI: (2500, 3300)}
 
 KEY_RE = re.compile(r"^[A-Za-z0-9]{1,12}$")
 
@@ -193,10 +186,6 @@ DEFAULT_RULES: dict[str, Any] = {
     "ni_charge_cut_mv": 1650,
     "ni_discharge_cut_mv": 1000,
     "ni_delta_v_mv": 0,  # manual V1.20: 0dV as the default, -dV only to top off
-    "lfp_charge_ma": 1000,
-    "lfp_test_c": 0.2,
-    "lfp_charge_cut_mv": 3600,
-    "lfp_discharge_cut_mv": 2500,
     "temp_cut_c": 45,
     "capacity_cut_factor": 1.2,
     "test_rest_min": 60,
@@ -207,6 +196,34 @@ DEFAULT_RULES: dict[str, Any] = {
     "weak_ir_type_pct": 50,
     "weak_ir_type_hits": 2,
 }
+
+
+# Allowed range per rule, checked when rules are saved.
+RULE_RANGES: dict[str, tuple[float, float]] = {
+    "li_charge_c": (0.1, 1.0), "li_fast_c": (0.1, 1.0), "li_turbo_c": (0.1, 1.0),
+    "li_term_ma": (50, 500), "li_test_c": (0.1, 0.5),
+    "li_charge_cut_mv": (4000, 4200), "li_discharge_cut_mv": (2500, 3300), "li_storage_mv": (3600, 4000),
+    "ni_charge_c": (0.1, 1.0), "ni_fast_c": (0.1, 1.0), "ni_turbo_c": (0.1, 1.0), "ni_test_c": (0.1, 0.5),
+    "ni_charge_cut_mv": (1470, 1800), "ni_discharge_cut_mv": (900, 1100), "ni_delta_v_mv": (0, 20),
+    "temp_cut_c": (20, 50), "capacity_cut_factor": (1.0, 1.5), "test_rest_min": (0, 120),
+    "time_limit_factor": (1.1, 3.0),
+    "weak_li_pct": (10, 100), "weak_ni_pct": (10, 100), "weak_ir_rise_pct": (10, 500),
+    "weak_ir_type_pct": (10, 500), "weak_ir_type_hits": (1, 3),
+}
+
+
+def check_rule(key: str, value: Any) -> float | int:
+    """Convert and range-check one rule value; ValueError (German) if not ok."""
+    if key not in DEFAULT_RULES:
+        raise ValueError(f"Unbekannte Regel {key}")
+    try:
+        v = type(DEFAULT_RULES[key])(value)
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"{key}: keine Zahl") from err
+    lo, hi = RULE_RANGES[key]
+    if not lo <= v <= hi:
+        raise ValueError(f"{key}: {v} liegt nicht zwischen {lo:g} und {hi:g}")
+    return v
 
 
 def _round_ma(value: float, maximum: int) -> int:
@@ -267,22 +284,6 @@ def compute_params(
             keep_mv=int(r["li_storage_mv"]),
             temp_cut_c=temp,
         )
-    else:  # LiFePO4
-        charge = _round_ma(r["lfp_charge_ma"], max_charge)
-        dis = _round_ma(cap * r["lfp_test_c"], MAX_DISCHARGE_MA)
-        p = ProfileParams(
-            chem=model.chem,
-            mode=Mode.CHARGE,
-            capacity_mah=cap_cut,
-            charge_ma=charge,
-            discharge_ma=dis,
-            charge_cut_mv=int(r["lfp_charge_cut_mv"]),
-            discharge_cut_mv=model.test_cut_mv or int(r["lfp_discharge_cut_mv"]),
-            charge_term_ma=max(MIN_MA, charge // 10),
-            discharge_term_ma=dis,
-            keep_mv=3300,
-            temp_cut_c=temp,
-        )
 
     if action == ACTION_STORAGE:
         p.mode = Mode.STORAGE
@@ -300,12 +301,18 @@ def compute_params(
         # in refresh and cycle mode. For NiMH it is unused (the end is found
         # by voltage); Li-Ion keeps the normal 10 % so the cell gets full and
         # the measured capacity is not ~10 % short.
-        if model.family == FAMILY_NI:
-            p.charge_term_ma = p.charge_ma
+        # (set after the overrides below)
 
     for k, v in (overrides or {}).items():
         if k in EDITABLE_FIELDS and v is not None:
             setattr(p, k, int(v))
+    # stop current follows the (possibly overridden) charge current
+    if model.family == FAMILY_LI:
+        p.charge_term_ma = min(max(int(r["li_term_ma"]), p.charge_ma // 10), max(MIN_MA // 2, p.charge_ma // 2))
+    elif action == ACTION_TEST:
+        p.charge_term_ma = p.charge_ma  # as the SkyRC app; unused for NiMH
+    else:
+        p.charge_term_ma = min(p.charge_term_ma, max(1, p.charge_ma // 2))
     p.discharge_term_ma = p.discharge_ma
     p.time_limit_min = time_limit(p, action, cap, float(r["time_limit_factor"]))
     validate_params(model, p)
@@ -332,7 +339,11 @@ def time_limit(p: ProfileParams, action: str, cap: int, factor: float) -> int:
     else:
         expected = charge_min
     minutes = int(expected * factor + 30 + 0.999)
-    return 0 if minutes > MAX_TIME_LIMIT_MIN else minutes
+    if minutes <= MAX_TIME_LIMIT_MIN:
+        return minutes
+    # Too long for the charger's one-day timer: a plain charge keeps the
+    # maximum, the capacity test (which must not be cut short) runs without.
+    return 0 if action == ACTION_TEST else MAX_TIME_LIMIT_MIN
 
 
 def validate_params(model: BatteryModel, p: ProfileParams) -> None:
@@ -360,10 +371,14 @@ def validate_params(model: BatteryModel, p: ProfileParams) -> None:
         if p.charge_ma > p.capacity_mah:
             raise ValueError("Li-Ion-Ladestrom über 1,2 C")
     else:
-        if not 3400 <= p.charge_cut_mv <= 3650:
-            raise ValueError("LiFePO4-Ladeschluss muss zwischen 3,40 und 3,65 V liegen")
-        if not 2000 <= p.discharge_cut_mv <= 2800:
-            raise ValueError("LiFePO4-Entladeschluss muss zwischen 2,00 und 2,80 V liegen")
+        raise ValueError(f"Unbekannte Akkuchemie für {model.label}")
+    # the datasheet limit of the type also binds manual values
+    if model.max_ma and p.charge_ma > model.max_ma:
+        raise ValueError(f"Ladestrom {p.charge_ma} mA über dem Maximum von {model.label} ({model.max_ma} mA)")
+    if model.family == FAMILY_LI and not 0 < p.charge_term_ma < p.charge_ma:
+        raise ValueError("Abschaltstrom muss unter dem Ladestrom liegen")
+    if not 0 < p.capacity_mah <= 0xFFFF:
+        raise ValueError("Kapazitätsgrenze außerhalb des gültigen Bereichs")
 
 
 def params_summary(p: ProfileParams, action: str) -> str:

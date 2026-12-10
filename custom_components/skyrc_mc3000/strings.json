@@ -100,7 +100,7 @@
     },
     "model": {
      "name": "Type without number",
-     "description": "AA, AAP, AAA, AAAP, 18, 21 or LFP."
+     "description": "AA, AAP, AAA, AAAP, 18 or 21."
     }
    }
   },

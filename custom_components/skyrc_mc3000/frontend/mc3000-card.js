@@ -78,8 +78,8 @@ function multiChart(series, col, label, fmt, focus, withCap) {
 }
 const amp = (ma) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", ",") + " A");
 // family colours from the BeGiBue brand (dark theme); always shown with a label
-const FAMILY_COLOR = { ni: "#6cc4f5", li: "#f5a623", lfp: "#a9bfcc" };
-const CHEM_FAMILY = { 0: "li", 1: "lfp", 2: "li", 3: "ni", 4: "ni", 6: "ni" };
+const FAMILY_COLOR = { ni: "#6cc4f5", li: "#f5a623" };
+const CHEM_FAMILY = { 0: "li", 2: "li", 3: "ni", 4: "ni", 6: "ni" };
 const codeOf = (pre, dig) => (pre && dig ? `${pre}${/\d$/.test(pre) ? "-" : ""}${dig.padStart(2, "0")}` : "");
 const STATUS_DE = { standby: "Bereit", charging: "Lädt", discharging: "Entlädt", resting: "Pause", done: "Fertig" };
 

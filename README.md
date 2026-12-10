@@ -54,7 +54,7 @@ Die Nummer auf dem Aufkleber beginnt mit dem Kürzel eines Akkutyps, zum Beispie
 
 Die Akkutypen legst du im Panel unter „Akkutypen“ selbst fest: Kürzel, Bezeichnung, Ladertyp und Kapazität als Startwert für neue Akkus. Für Eneloop und IKEA LADDA nimmst du den Ladertyp „NiMH (Eneloop-Typ)“. Mitgeliefert sind nur Beispieltypen (AA, AAP, AAA, AAAP, 18, 21), die du ändern oder löschen kannst, solange noch keine Akkus dazu angelegt sind.
 
-Die Kapazität lässt sich pro Akku ändern. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. Das gilt auch für LiFePO4.
+Die Kapazität lässt sich pro Akku ändern. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. LiFePO4 unterstützt die Integration derzeit nicht, weil sich solche Zellen an der Spannung nicht sicher von Li-Ion unterscheiden lassen.
 
 ## Wie die Ströme entstehen
 

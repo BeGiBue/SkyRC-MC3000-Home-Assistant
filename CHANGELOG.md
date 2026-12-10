@@ -1,5 +1,20 @@
 # Changelog
 
+## Unveröffentlicht
+
+Korrekturen aus einem unabhängigen Review:
+
+- Manuelle Ladeströme pro Akku dürfen den maximalen Ladestrom des Akkutyps nicht mehr überschreiten.
+- Regeln und Einstellungen werden beim Speichern auf gültige Bereiche geprüft, etwa Temperaturgrenze 20–50 °C und Kapazitätsfaktor 1,0–1,5. Leere Felder bleiben unverändert, statt als 0 gespeichert zu werden.
+- Kapazität und Nennkapazität eines Akkus müssen zwischen einem Viertel und dem Doppelten des Startwerts seines Typs liegen.
+- Scheitert ein Start mittendrin, bleibt kein „Geisterlauf“ zurück, der den Akku blockiert. Ein Lauf, der nach 2 Minuten nicht angelaufen ist, wird verworfen.
+- Ein „Fertig“ oder Fehler vom vorherigen Lauf beendet einen neuen Lauf nicht mehr und zählt nicht als erfolgreicher Start. Das verhindert falsche Kapazitätstests.
+- Starts laufen nacheinander. Ein doppelter Tipp kann denselben Akku nicht mehr in zwei Schächten starten.
+- Klappt das Stoppen nach einem fehlgeschlagenen Start nicht, steht das in der Meldung, und die Integration versucht es beim nächsten Abfragen erneut.
+- Normale Ladungen, die länger als 24 Stunden dauern würden, behalten das Zeitlimit von 24 Stunden, statt ohne Zeitlimit zu laufen.
+- Bei Li-Ion liegt der Abschaltstrom immer unter dem Ladestrom, auch bei manuell gesetztem kleinem Ladestrom.
+- LiFePO4 ist vorerst entfernt, weil sich solche Zellen an der Spannung nicht sicher von Li-Ion unterscheiden lassen.
+
 ## 0.3.2
 
 - Breite Darstellung im Panel-Tab „Lader“ (ab etwa 760 px Kartenbreite): links Schächte und Bedienung, rechts dauerhaft die Details eines Schachts mit Verlauf. Die Schachtkacheln zeigen zusätzlich Aktion, Strom, Temperatur, Innenwiderstand und Laufzeit. Schmale Displays und die Dashboard-Karte bleiben wie bisher.

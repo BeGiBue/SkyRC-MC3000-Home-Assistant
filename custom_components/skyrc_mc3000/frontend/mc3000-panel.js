@@ -27,9 +27,6 @@ const RULE_LABELS = [
     ["ni_test_c", "Test-Entladen (C)"], ["ni_charge_cut_mv", "Ladeschluss (mV)"],
     ["ni_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["ni_delta_v_mv", "−ΔV (mV, 0 = 0dV)"],
   ]],
-  ["LiFePO4 (nur ohne Nr.)", [
-    ["lfp_charge_ma", "Ladestrom (mA)"], ["lfp_test_c", "Test-Entladen (C)"], ["lfp_charge_cut_mv", "Ladeschluss (mV)"], ["lfp_discharge_cut_mv", "Entladeschluss (mV)"],
-  ]],
   ["Allgemein", [
     ["temp_cut_c", "Temperaturabschaltung (°C)"], ["capacity_cut_factor", "Kapazitätsgrenze (× Kapazität)"],
     ["time_limit_factor", "Zeitlimit (× erwartete Dauer, plus 30 min)"],
@@ -642,7 +639,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         }
         case "rules-save": {
           const rules = {};
-          this.shadowRoot.querySelectorAll("[data-r]").forEach((i) => (rules[i.dataset.r] = Number(i.value)));
+          this.shadowRoot.querySelectorAll("[data-r]").forEach((i) => i.value.trim() !== "" && (rules[i.dataset.r] = Number(i.value)));
           await this._ws("config_save", { rules });
           await this._load();
           return this._flash("ok", "Regeln gespeichert.");
@@ -650,7 +647,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "settings-save": {
           const settings = { notify_targets: [], reminder_targets: [] };
           this.shadowRoot.querySelectorAll("[data-set]").forEach((i) => i.checked && settings[i.dataset.set].push(i.value));
-          this.shadowRoot.querySelectorAll("[data-n]").forEach((i) => (settings[i.dataset.n] = Number(i.value)));
+          this.shadowRoot.querySelectorAll("[data-n]").forEach((i) => i.value.trim() !== "" && (settings[i.dataset.n] = Number(i.value)));
           await this._ws("config_save", { settings });
           await this._load();
           return this._flash("ok", "Einstellungen gespeichert.");
