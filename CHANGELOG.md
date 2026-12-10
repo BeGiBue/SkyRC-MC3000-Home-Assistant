@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.3.3
 
 Korrekturen aus einem unabhängigen Review:
 
