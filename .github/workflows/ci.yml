@@ -44,5 +44,5 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # brands: not listed in home-assistant/brands yet
-          ignore: brands topics
+          # topics are set in the GitHub repo settings; remove once they exist
+          ignore: topics
