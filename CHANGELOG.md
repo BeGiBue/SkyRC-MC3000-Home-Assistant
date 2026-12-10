@@ -1,5 +1,13 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Prognose, wann ein Lauf fertig ist, als Uhrzeit in der Kachel („ca. 18:40“, bei NiMH „bis 18:40“) und in den Schachtdetails. Neuer Sensor „Schacht N fertig um“ für Automationen.
+  - NiMH: Der Ladestand vor dem Start ist unbekannt, deshalb wird bis zur Kapazitätsgrenze (120 %) gerechnet. Die Zeit ist eine Obergrenze, meist ist der Akku früher fertig.
+  - Li-Ion: Ladestand aus der Spannung, dann die Konstantspannungsphase. Wie lange die dauert, lernt die Integration je Akku aus den letzten fünf Ladungen; bis dahin gelten 25 Minuten.
+  - Kapazitätstest: Laden, Pausen, Entladen und zweites Laden werden eingerechnet.
+- Hinweistext unter der Akkuliste entfernt.
+
 ## 0.3.3
 
 Korrekturen aus einem unabhängigen Review:

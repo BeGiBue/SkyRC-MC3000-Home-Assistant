@@ -291,7 +291,7 @@ class MC3000Panel extends HTMLElement {
           <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
           <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
       }
-      h += `</table><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus. Zeile antippen zum Bearbeiten, Kästchen für mehrere auf einmal.</p>`;
+      h += `</table><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus.</p>`;
       this._visible = list.map((c) => c.code);
     }
     return h + `</div>`;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -72,6 +73,7 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
     for slot in range(4):
         ents.extend(SlotSensor(mgr, entry, slot, d) for d in DESCRIPTIONS)
         ents.append(SlotCellSensor(mgr, entry, slot))
+        ents.append(SlotFinishSensor(mgr, entry, slot))
     async_add_entities(ents)
 
 
@@ -115,3 +117,25 @@ class SlotCellSensor(MC3000Entity, SensorEntity):
         if not sess:
             return None
         return {"action": sess.get("action"), "model": sess.get("model")}
+
+
+class SlotFinishSensor(MC3000Entity, SensorEntity):
+    """Expected end of the run; NiMH gives the latest possible time."""
+
+    _attr_translation_key = "finish"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, mgr, entry, slot: int) -> None:
+        super().__init__(mgr, entry, f"slot{slot + 1}_finish")
+        self.slot = slot
+        self._attr_translation_placeholders = {"slot": str(slot + 1)}
+
+    @property
+    def native_value(self):
+        f = self.manager.forecast(self.slot)
+        return datetime.fromtimestamp(f["ts"], UTC) if f else None
+
+    @property
+    def extra_state_attributes(self):
+        f = self.manager.forecast(self.slot)
+        return {"estimate": "latest" if f and f["kind"] == "spätestens" else "approximate"} if f else None

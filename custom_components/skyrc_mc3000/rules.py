@@ -623,3 +623,106 @@ def common_actions(model_keys: list[str]) -> list[str]:
     if not sets:
         return []
     return [a for a in sets[0] if all(a in s for s in sets[1:])]
+
+
+# ---------------------------------------------------------------- forecast
+
+# Rough open-circuit voltage of Li-Ion (NMC/NCA) vs. state of charge (%).
+LI_OCV = ((3000, 0), (3300, 3), (3500, 8), (3600, 15), (3700, 35), (3800, 55),
+          (3900, 70), (4000, 82), (4100, 92), (4200, 100))
+LI_SOC_AT_CV = 0.85  # share of the capacity charged when 4.2 V is reached
+DEFAULT_CV_TAIL_MIN = 25.0
+NI_FULL_FACTOR = 1.2  # NiMH takes up to 120 % (also the capacity cut)
+
+
+def li_soc(voltage_mv: int, current_ma: int = 0, ir_mohm: int | None = None) -> float:
+    """State of charge 0..1 from voltage, corrected by I x R while charging."""
+    v = voltage_mv - current_ma * (ir_mohm or 0) / 1000
+    if v <= LI_OCV[0][0]:
+        return 0.0
+    for (v0, s0), (v1, s1) in zip(LI_OCV, LI_OCV[1:]):
+        if v <= v1:
+            return (s0 + (s1 - s0) * (v - v0) / (v1 - v0)) / 100
+    return 1.0
+
+
+def cv_tail_min(cell: dict[str, Any] | None) -> float:
+    tails = (cell or {}).get("cv_tail_min") or []
+    return statistics.median(tails) if tails else DEFAULT_CV_TAIL_MIN
+
+
+def forecast_minutes(
+    family: str,
+    action: str,
+    params: dict[str, Any],
+    capacity_mah: int,
+    status: int,
+    voltage_mv: int,
+    current_ma: int,
+    charged_mah: int,
+    ir_mohm: int | None,
+    sess: dict[str, Any],
+    cell: dict[str, Any] | None,
+    now: float,
+) -> tuple[float, str] | None:
+    """Minutes until the run ends and how sure that is ("ca." or "spätestens").
+
+    NiMH: the charge level at the start is unknown, so the time is counted
+    from empty up to the capacity cut, an upper bound. Li-Ion: charge level
+    from the voltage, constant current up to ~85 %, then the constant
+    voltage phase as learned for this cell.
+    """
+    from .protocol import STATUS_CHARGE, STATUS_DISCHARGE, STATUS_PAUSE
+
+    cap = max(1, int(capacity_mah))
+    chg = max(1, int(params.get("charge_ma") or 1))
+    dis = max(1, int(params.get("discharge_ma") or 1))
+    rest = float(params.get("charge_rest_min") or 0)
+    tail = cv_tail_min(cell)
+    phase_min = (now - sess.get("phase_since", now)) / 60
+    kind = "spätestens" if family == FAMILY_NI else "ca."
+
+    def full_charge_from_empty() -> float:
+        if family == FAMILY_NI:
+            return cap * NI_FULL_FACTOR / chg * 60
+        return cap * LI_SOC_AT_CV / chg * 60 + tail
+
+    def charge_left() -> float:
+        if family == FAMILY_NI:
+            return max(1.0, (cap * NI_FULL_FACTOR - charged_mah) / chg * 60)
+        cut = int(params.get("charge_cut_mv") or 4200)
+        in_cv = sess.get("cv_since") or (voltage_mv >= cut - 20 and current_ma < chg * 0.9)
+        if in_cv:
+            since = sess.get("cv_since", now)
+            return max(2.0, tail - (now - since) / 60)
+        soc = li_soc(voltage_mv, current_ma, ir_mohm)
+        return max(0.0, (LI_SOC_AT_CV - soc) * cap / chg * 60) + tail
+
+    if action == ACTION_STORAGE:
+        if family != FAMILY_LI:
+            return None
+        target = li_soc(int(params.get("keep_mv") or 3800))
+        soc = li_soc(voltage_mv, current_ma if status == STATUS_CHARGE else -current_ma, ir_mohm)
+        rate = chg if soc < target else dis
+        return max(2.0, abs(target - soc) * cap / rate * 60 + 10), "ca."
+
+    if action != ACTION_TEST:
+        if status != STATUS_CHARGE:
+            return None
+        return charge_left(), kind
+
+    # capacity test: charge, rest, discharge, rest, charge
+    seen_dis = bool(sess.get("max_dis")) or status == STATUS_DISCHARGE
+    discharge_full = cap / dis * 60
+    if status == STATUS_CHARGE and not seen_dis:
+        return charge_left() + rest + discharge_full + rest + full_charge_from_empty(), kind
+    if status == STATUS_PAUSE and not seen_dis:
+        return max(0.0, rest - phase_min) + discharge_full + rest + full_charge_from_empty(), kind
+    if status == STATUS_DISCHARGE:
+        left = max(1.0, (cap - charged_mah) / dis * 60)
+        return left + rest + full_charge_from_empty(), kind
+    if status == STATUS_PAUSE:
+        return max(0.0, rest - phase_min) + full_charge_from_empty(), kind
+    if status == STATUS_CHARGE:
+        return charge_left(), kind
+    return None

@@ -302,6 +302,12 @@ class MC3000Manager:
         if st.ir_mohm:
             sess["ir"] = st.ir_mohm
         changed = last != st.status
+        if changed:
+            sess["phase_since"] = now
+            cv = sess.pop("cv_since", None)
+            if cv:  # charge phase ended: remember how long its CV part took
+                sess["cv_last_min"] = round((now - cv) / 60, 1)
+        self._mark_cv(sess, st, now)
         self._log_sample(sess, st, now, force=changed)
         sess["last_seen"] = now
         sess["last_status"] = st.status
@@ -326,6 +332,43 @@ class MC3000Manager:
         if changed or now - sess.get("saved", 0) > SESSION_SAVE_S:
             sess["saved"] = now
             self._save()
+
+    def _mark_cv(self, sess: dict[str, Any], st: p.SlotStatus, now: float) -> None:
+        """Note when a Li-Ion charge enters the constant voltage phase."""
+        m = r.MODELS.get(sess.get("model"))
+        params = sess.get("params") or {}
+        if not m or m.family != r.FAMILY_LI or st.status != p.STATUS_CHARGE or sess.get("cv_since"):
+            return
+        cut = int(params.get("charge_cut_mv") or 4200)
+        if st.voltage_mv >= cut - 20 and st.current_ma < int(params.get("charge_ma") or 0) * 0.9:
+            sess["cv_since"] = now
+
+    def forecast(self, slot: int) -> dict[str, Any] | None:
+        """Expected end of the run in a slot, rounded so it does not jump."""
+        sess = self.data["sessions"].get(slot)
+        st = self.statuses.get(slot)
+        if not sess or not st or not st.is_working or sess.get("stop_pending"):
+            return None
+        m = r.MODELS.get(sess.get("model"))
+        if not m:
+            return None
+        params = sess.get("params") or {}
+        cell = self.data["cells"].get(sess.get("cell") or "")
+        cap = int(cell["capacity_mah"]) if cell else int(
+            (params.get("capacity_mah") or m.default_mah) / self.data["rules"]["capacity_cut_factor"]
+        )
+        now = _now()
+        res = r.forecast_minutes(
+            m.family, sess["action"], params, cap, st.status, st.voltage_mv, st.current_ma,
+            st.capacity_mah, st.ir_mohm, sess, cell, now,
+        )
+        if res is None:
+            return None
+        minutes, kind = res
+        step = 5 * 60 if minutes < 60 else 15 * 60
+        ts = now + minutes * 60
+        ts = (int(ts) // step + 1) * step  # round up to 5 or 15 minutes
+        return {"ts": ts, "kind": kind}
 
     def _log_sample(self, sess: dict[str, Any], st: p.SlotStatus, now: float, *, force: bool) -> None:
         if not st.is_working and st.status != p.STATUS_DONE:
@@ -421,6 +464,13 @@ class MC3000Manager:
             if result == "done":
                 cell["cycles"] = int(cell.get("cycles", 0)) + 1
                 cell["last_charge_ts"] = now
+                # learn how long the constant voltage phase takes for this cell
+                tail = sess.get("cv_last_min")
+                if tail and action in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO):
+                    if 1 <= tail <= 240 and not sess.get("gaps"):
+                        tails = cell.setdefault("cv_tail_min", [])
+                        tails.append(tail)
+                        del tails[:-5]
                 if ir:
                     cell.setdefault("ir", []).append(ir)
                 if test_ok:
@@ -1016,6 +1066,7 @@ class MC3000Manager:
                     "action": sess["action"],
                     "action_label": r.ACTION_LABEL.get(sess["action"], sess["action"]),
                     "started": sess.get("started"),
+                    "finish": self.forecast(slot),
                     "nominal_mah": int(params.get("capacity_mah", 0) / self.data["rules"]["capacity_cut_factor"]) if params else None,
                 }
             slots.append({"slot": slot, "status": d, "session": sv})

@@ -68,6 +68,9 @@
    },
    "cell": {
     "name": "Schacht {slot} Akku"
+   },
+   "finish": {
+    "name": "Schacht {slot} fertig um"
    }
   },
   "binary_sensor": {

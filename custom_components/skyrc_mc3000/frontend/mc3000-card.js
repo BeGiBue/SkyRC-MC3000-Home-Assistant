@@ -4,6 +4,12 @@ const DOMAIN = "skyrc_mc3000";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const volt = (mv) => (mv == null ? "–" : (mv / 1000).toFixed(2).replace(".", ",") + " V");
+// "18:40" today, "Fr 07:15" on another day
+const clock = (ts) => {
+  const d = new Date(ts * 1000);
+  const t = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "")} ${t}`;
+};
 const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
 const PHASE_COLOR = { 1: "#6ccfdc", 2: "#f5a623", 3: "#a9bfcc", 4: "#6ccfdc" };
 // One small chart. rows: [t_s, mV, mA, mAh, status]; col picks the value.
@@ -338,11 +344,8 @@ class MC3000Card extends HTMLElement {
         sub = `${st.capacity_mah} mAh`;
         pct = 100;
       }
-      let rest = "";
-      if (s.session && st && st.status_text === "charging" && st.current_ma > 0 && s.session.nominal_mah) {
-        const min = Math.round(((s.session.nominal_mah - st.capacity_mah) / st.current_ma) * 60);
-        if (min > 0) rest = `~${min >= 90 ? Math.round(min / 60) + " h" : min + " min"}`;
-      }
+      const fin = s.session?.finish;
+      const rest = fin ? `${fin.kind === "spätestens" ? "bis" : "ca."} ${clock(fin.ts)}` : "";
       const border = !done && !err && fam ? `style="border-color:${FAMILY_COLOR[fam]}"` : "";
       const focus = this._wide && this._fv?.slot === s.slot ? "focus" : "";
       let more = "";
@@ -486,6 +489,7 @@ class MC3000Card extends HTMLElement {
       ["Temperatur", `${st.temp_c} °C`],
       ["Innenwiderstand", st.ir_mohm ? `${st.ir_mohm} mΩ` : "–"],
       ["Laufzeit", `${Math.floor(st.time_s / 3600)} h ${Math.floor((st.time_s % 3600) / 60)} min`],
+      ...(s.session?.finish ? [["Fertig", `${s.session.finish.kind} ${clock(s.session.finish.ts)}`]] : []),
     ];
     for (const [k, val] of rows) h += `<div class="row"><span class="m">${k}</span><span>${esc(val)}</span></div>`;
     h += this._charts(dv);

@@ -68,6 +68,9 @@
    },
    "cell": {
     "name": "Slot {slot} cell"
+   },
+   "finish": {
+    "name": "Slot {slot} finish time"
    }
   },
   "binary_sensor": {

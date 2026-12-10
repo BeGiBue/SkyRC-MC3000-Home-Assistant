@@ -84,7 +84,7 @@ Ereignisse: `skyrc_mc3000_slot_finished`, `skyrc_mc3000_slot_error`, `skyrc_mc30
 
 Dienste: `skyrc_mc3000.start` (Schächte, Aktion, Akkunummern) und `skyrc_mc3000.stop`.
 
-Entitäten je Schacht: Status, Spannung, Strom, Kapazität, Temperatur, Innenwiderstand, Akkunummer. Dazu „Verbunden“ und der Schalter „Signaltöne“, z. B. um nachts stumm zu schalten.
+Entitäten je Schacht: Status, Spannung, Strom, Kapazität, Temperatur, Innenwiderstand, Akkunummer und „fertig um“. Die Endzeit ist bei NiMH eine Obergrenze, weil der Ladestand vor dem Start unbekannt ist. Bei Li-Ion schätzt die Integration den Ladestand aus der Spannung und lernt je Akku, wie lange das Ende der Ladung dauert. Dazu „Verbunden“ und der Schalter „Signaltöne“, z. B. um nachts stumm zu schalten.
 
 ## Erster Test am Laptop
 
