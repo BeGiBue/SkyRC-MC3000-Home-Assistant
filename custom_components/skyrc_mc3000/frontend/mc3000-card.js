@@ -52,7 +52,7 @@ function slotChart(o) {
   const rdiv = col === 2 ? 1000 : 1;
   const Yv = (mv) => TOP + PH - ((mv / 1000 - vax.lo) / (vax.hi - vax.lo)) * PH;
   const Yr = (x) => TOP + PH - ((x / rdiv - rax.lo) / (rax.hi - rax.lo)) * PH;
-  const rcolor = col === 2 ? "var(--amber)" : "var(--petrol)";
+  const rcolor = col === 2 ? "var(--c-current)" : "var(--c-amount)";
   let g = "";
   // phase band
   let i = 0;
@@ -75,13 +75,13 @@ function slotChart(o) {
   for (const v of vax.ticks) {
     const y = Yv(v * 1000);
     g += `<line x1="${L}" x2="${L + PW}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/>`;
-    g += `<text x="${L - 6}" y="${(y + 3.5).toFixed(1)}" class="ax" text-anchor="end" style="fill:var(--water-text)">${de(v, vax.step < 0.1 ? 2 : 1)}</text>`;
+    g += `<text x="${L - 6}" y="${(y + 3.5).toFixed(1)}" class="ax" text-anchor="end" style="fill:var(--c-volt)">${de(v, vax.step < 0.1 ? 2 : 1)}</text>`;
   }
   for (const v of rax.ticks) {
     const y = TOP + PH - ((v - rax.lo) / (rax.hi - rax.lo)) * PH;
     g += `<text x="${L + PW + 6}" y="${(y + 3.5).toFixed(1)}" class="ax" style="fill:${rcolor}">${col === 2 ? de(v, rax.step < 1 ? 1 : 0) : Math.round(v)}</text>`;
   }
-  g += `<text x="${L - 6}" y="${TOP - 8}" class="ax" text-anchor="end" style="fill:var(--water-text)">V</text>`;
+  g += `<text x="${L - 6}" y="${TOP - 8}" class="ax" text-anchor="end" style="fill:var(--c-volt)">V</text>`;
   g += `<text x="${L + PW + 6}" y="${TOP - 8}" class="ax" style="fill:${rcolor}">${col === 2 ? "A" : "mAh"}</text>`;
   // clock ticks aligned to local time
   const off = -new Date().getTimezoneOffset() * 60;
@@ -129,7 +129,7 @@ function slotChart(o) {
     area();
   }
   g += line(col, Yr, rcolor, col === 3 ? 1.2 : 1.6);
-  g += line(1, Yv, "var(--water-text)", 2);
+  g += line(1, Yv, "var(--c-volt)", 2);
   const meta = { rows, t0, t1, L, PW, TOP, PH, W, H, Yv, Yr, col, rcolor };
   const html = `<svg data-chart="${o.id}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.label)}">${g}<g class="hov"></g></svg>`;
   return { html, meta };
@@ -140,14 +140,14 @@ function hoverMarkup(m, t) {
   for (const r of m.rows) if (Math.abs(r[0] - t) < Math.abs(best[0] - t)) best = r;
   const x = m.L + ((best[0] - m.t0) / (m.t1 - m.t0)) * m.PW;
   const lines = [
-    ["var(--water-text)", `Spannung ${volt(best[1])}`],
-    ["var(--petrol)", `Menge ${best[3]} mAh`],
-    ["var(--amber)", `Strom ${amp(best[2])}`],
+    ["var(--c-volt)", `Spannung ${volt(best[1])}`],
+    ["var(--c-amount)", `Menge ${best[3]} mAh`],
+    ["var(--c-current)", `Strom ${amp(best[2])}`],
   ];
   const bw = 150, bh = 22 + lines.length * 15;
   const bx = x + 10 + bw > m.L + m.PW ? x - 10 - bw : x + 10;
   let h = `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${m.TOP}" y2="${m.TOP + m.PH}" style="stroke:var(--ink);stroke-opacity:.6"/>`;
-  h += `<circle cx="${x.toFixed(1)}" cy="${m.Yv(best[1]).toFixed(1)}" r="3.5" style="fill:var(--water-text);stroke:var(--surface);stroke-width:1.5"/>`;
+  h += `<circle cx="${x.toFixed(1)}" cy="${m.Yv(best[1]).toFixed(1)}" r="3.5" style="fill:var(--c-volt);stroke:var(--surface);stroke-width:1.5"/>`;
   h += `<circle cx="${x.toFixed(1)}" cy="${m.Yr(best[m.col]).toFixed(1)}" r="3.5" style="fill:${m.rcolor};stroke:var(--surface);stroke-width:1.5"/>`;
   h += `<rect x="${bx.toFixed(1)}" y="${m.TOP + 4}" width="${bw}" height="${bh}" rx="6" style="fill:var(--raised);stroke:var(--line)"/>`;
   h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 20}" class="tx" style="fill:var(--muted)">${hhmm(best[0])} · ${(PHASES[best[4]] || ["–"])[0]}</text>`;
@@ -157,20 +157,20 @@ function hoverMarkup(m, t) {
   return h;
 }
 const amp = (ma) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", ",") + " A");
-// family colours from the BeGiBue brand; always shown with a label
+// family colours from the theme (info, warning); always shown with a label
 const FAMILY_COLOR = { ni: "var(--water-text)", li: "var(--amber)" };
 const CHEM_FAMILY = { 0: "li", 2: "li", 3: "ni", 4: "ni", 6: "ni" };
 const codeOf = (pre, dig) => (pre && dig ? `${pre}${/\d$/.test(pre) ? "-" : ""}${dig.padStart(2, "0")}` : "");
 const STATUS_DE = { standby: "Bereit", charging: "Lädt", discharging: "Entlädt", resting: "Pause", done: "Fertig" };
 
 const CSS = `
-/* Follows the Home Assistant theme (light/dark, card colours); the brand
-   colours (BeGiBue tokens) switch with it. */
+/* All colours come from the Home Assistant theme. */
 :host{display:block}
-.dev{--surface:var(--ha-card-background,var(--card-background-color,#ffffff));--ink:var(--primary-text-color,#14324a);--muted:var(--secondary-text-color,#4a6476);
+.dev{--surface:var(--ha-card-background,var(--card-background-color,#ffffff));--ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);
   --raised:color-mix(in srgb,var(--ink) 6%,var(--surface));--line:color-mix(in srgb,var(--ink) 38%,var(--surface));
-  --petrol:#0a6070;--on-petrol:#ffffff;--petrol-text:#095a68;--water-text:#0369a8;--amber:#f59e0b;--on-amber:#14324a;--alarm:#b3261e}
-.dev.dark{--petrol:#2a9fb0;--on-petrol:#0e1c27;--petrol-text:#6ccfdc;--water-text:#6cc4f5;--amber:#f5a623;--on-amber:#0e1c27;--alarm:#ff9e94}
+  --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#ffffff);--petrol-text:var(--primary-color,#03a9f4);
+  --water-text:var(--info-color,#039be5);--amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);
+  --c-volt:var(--graph-color-1,#4269d0);--c-amount:var(--graph-color-4,#6cc5b0);--c-current:var(--graph-color-2,#f4bd4a)}
 .dev{background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none);padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .ttl{font-weight:500;font-size:15px}.m{color:var(--muted);font-size:12px}
@@ -194,7 +194,7 @@ const CSS = `
 .btn[disabled]{opacity:.4;cursor:default}
 .disp{border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center;background:var(--raised)}
 .disp .code{font-size:28px;font-weight:500;letter-spacing:1px;min-height:36px}
-.warn{display:inline-block;background:var(--amber);color:var(--on-amber);border-radius:6px;padding:1px 6px;font-size:13px;margin-top:2px}.bad{color:var(--alarm);font-size:13px}.ok{color:var(--petrol-text)}
+.warn{display:inline-block;background:color-mix(in srgb,var(--amber) 25%,transparent);color:var(--ink);border-radius:6px;padding:1px 6px;font-size:13px;margin-top:2px}.bad{color:var(--alarm);font-size:13px}.ok{color:var(--petrol-text)}
 .ban{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:13px;background:var(--raised);border:1px solid var(--line)}
 .ban.error{border-color:var(--alarm);color:var(--alarm)}
 .ban button{margin-left:auto;background:none;border:none;color:inherit;font-size:18px;cursor:pointer;line-height:1}
@@ -391,8 +391,7 @@ class MC3000Card extends HTMLElement {
     if (this._error) body = `<div class="offline">${esc(this._error)}</div>`;
     else if (!st) body = `<div class="m">Verbinde …</div>`;
     else body = this._main(st);
-    const dark = this._hass?.themes?.darkMode;
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="dev ${this._wide ? "wide" : ""} ${dark ? "dark" : ""}">${body}</div>`;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="dev ${this._wide ? "wide" : ""}">${body}</div>`;
     // charts are drawn at their real width so text stays sharp
     const w = this.shadowRoot.querySelector(".chw")?.clientWidth;
     if (w && Math.abs(w - (this._cw || 0)) > 8 && !this._measuring) {
@@ -442,9 +441,9 @@ class MC3000Card extends HTMLElement {
 
   _chips() {
     const r = this._right || "m";
-    return `<div class="chips"><span class="chip" aria-pressed="true" style="cursor:default"><i style="background:var(--water-text)"></i>Spannung</span>
-      <button class="chip" data-a="right" data-k="m" aria-pressed="${r === "m"}"><i style="background:var(--petrol)"></i>Menge</button>
-      <button class="chip" data-a="right" data-k="a" aria-pressed="${r === "a"}"><i style="background:var(--amber)"></i>Strom</button></div>`;
+    return `<div class="chips"><span class="chip" aria-pressed="true" style="cursor:default"><i style="background:var(--c-volt)"></i>Spannung</span>
+      <button class="chip" data-a="right" data-k="m" aria-pressed="${r === "m"}"><i style="background:var(--c-amount)"></i>Menge</button>
+      <button class="chip" data-a="right" data-k="a" aria-pressed="${r === "a"}"><i style="background:var(--c-current)"></i>Strom</button></div>`;
   }
 
   // wide view: one chart per slot, stacked, each on its own time axis

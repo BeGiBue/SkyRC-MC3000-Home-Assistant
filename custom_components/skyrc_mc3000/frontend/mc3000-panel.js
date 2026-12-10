@@ -60,12 +60,14 @@ const WEAK_TEXT = {
 };
 
 const CSS = `
-:host{display:block;min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;
-  --surface:#eef6f7;--raised:#ffffff;--ink:#14324a;--muted:#4a6476;--line:#55777f;--petrol:#0a6070;--on-petrol:#ffffff;--petrol-text:#095a68;--amber:#f59e0b;--alarm:#b3261e;--water-text:#0369a8;
+:host{display:block;min-height:100vh;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif);
+  /* everything from the Home Assistant theme */
+  --surface:var(--primary-background-color,#fafafa);--raised:var(--card-background-color,var(--ha-card-background,#fff));
+  --ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);--line:var(--outline-color,var(--divider-color,rgba(0,0,0,.12)));
+  --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#fff);--petrol-text:var(--primary-color,#03a9f4);
+  --amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);--water-text:var(--info-color,#039be5);
   background:var(--surface);color:var(--ink)}
-:host([data-theme="dark"]){--surface:#0e1c27;--raised:#162b3a;--ink:#eaf3ee;--muted:#a9bfcc;--line:#5b7a8c;--petrol:#2a9fb0;--on-petrol:#0e1c27;--petrol-text:#6ccfdc;--amber:#f5a623;--alarm:#ff9e94;--water-text:#6cc4f5}
-header{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;background:var(--petrol);color:var(--on-petrol);font-size:20px}
-header img{width:32px;height:32px}
+header{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,var(--text-primary-color,#fff));border-bottom:var(--app-header-border-bottom,none);font-size:20px}
 header button{background:none;border:none;color:inherit;font-size:22px;cursor:pointer}
 .wrap{max-width:1000px;margin:0 auto;padding:16px}
 .wrap.wide{max-width:1400px}
@@ -74,7 +76,7 @@ header button{background:none;border:none;color:inherit;font-size:22px;cursor:po
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
 .tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .tabs button.on{color:var(--petrol-text);border-bottom-color:var(--petrol);font-weight:500}
-.card{background:var(--raised);border-radius:12px;border:1px solid var(--line);padding:16px;margin-bottom:16px}
+.card{background:var(--raised);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,var(--line)));box-shadow:var(--ha-card-box-shadow,none);padding:16px;margin-bottom:16px}
 h2{font-size:18px;font-weight:700;margin:0 0 12px}h3{font-size:15px;font-weight:500;margin:16px 0 8px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:20px}
@@ -92,8 +94,8 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--surface)}
 .hb i{display:block;height:6px;border-radius:999px}
 .tag{font-size:12px;padding:2px 10px;border-radius:999px;white-space:nowrap;border:1px solid currentColor}
 .t-ok{color:var(--petrol-text)}
-.due{font-weight:500;background:var(--amber);color:#14324a;border-radius:999px;padding:0 6px}
-.t-weak{color:var(--ink);background:var(--amber);border-color:var(--amber)}
+.due{font-weight:500;background:color-mix(in srgb,var(--amber) 25%,transparent);color:var(--ink);border-radius:999px;padding:0 6px}
+.t-weak{color:var(--ink);background:color-mix(in srgb,var(--amber) 25%,transparent);border-color:var(--amber)}
 .t-run{color:var(--on-petrol);background:var(--petrol);border-color:var(--petrol)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
@@ -124,7 +126,6 @@ class MC3000Panel extends HTMLElement {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
-    this.setAttribute("data-theme", h?.themes?.darkMode ? "dark" : "light");
     if (this._card) this._card.hass = h;
     if (first) this._load();
   }
@@ -191,7 +192,7 @@ class MC3000Panel extends HTMLElement {
     else body = this._settingsTab();
     const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <header>${this._narrow ? `<button data-a="menu" aria-label="Menü">☰</button>` : ""}<img src="/skyrc_mc3000_static/logo.svg" alt="">Ladegerät</header>
+      <header>${this._narrow ? `<button data-a="menu" aria-label="Menü">☰</button>` : ""}Ladegerät</header>
       <div class="wrap ${this._tab === "control" && !this._edit ? "wide" : ""}"><div class="tabs">${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div>${msg}${body}</div>`;
@@ -365,9 +366,9 @@ class MC3000Panel extends HTMLElement {
       tests.forEach((t, i) => {
         const x = tests.length === 1 ? 150 : (i / (tests.length - 1)) * 280 + 10;
         const y = 75 - Math.min(1.2, t.mah / nom) * 60;
-        h += `<circle cx="${x}" cy="${y}" r="3" fill="var(--petrol)"/>`;
+        h += `<circle cx="${x}" cy="${y}" r="3" style="fill:var(--petrol)"/>`;
       });
-      h += `<line x1="0" x2="300" y1="${75 - 60}" y2="${75 - 60}" stroke="var(--line)" stroke-dasharray="3 3"/></svg>
+      h += `<line x1="0" x2="300" y1="${75 - 60}" y2="${75 - 60}" style="stroke:var(--line)" stroke-dasharray="3 3"/></svg>
         <p class="muted">${tests.map((t) => `${date(t.ts)}: ${t.mah} mAh${t.estimated ? " (geschätzt)" : ""}`).join(" · ")} (gestrichelt: Nennkapazität)</p>`;
     }
     const hist = [...(c.history || [])].reverse();

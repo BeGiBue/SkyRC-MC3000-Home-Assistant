@@ -20,7 +20,7 @@ Status: frühe Version. Das Bluetooth-Protokoll ist am echten MC3000 (Firmware 1
 
 Die Dashboard-Karte zeigt die vier Schächte und startet Ladevorgänge: Akkunummer eintippen (z. B. EneAA07), Aktion wählen, bestätigen. Vor dem Start prüft sie die Spannung jedes Schachts. Ein 18650 mit 3,7 V wird nie mit einem Eneloop-Profil gestartet.
 
-Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) bedienst du den Lader wie mit der Karte, legst Akkus an, änderst Ströme pro Akku, siehst Kapazitätsverlauf und Innenwiderstand und stellst Benachrichtigungen ein.
+Karte und Panel übernehmen Farben, Hell/Dunkel und Rahmen aus deinem Home-Assistant-Theme. Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) bedienst du den Lader wie mit der Karte, legst Akkus an, änderst Ströme pro Akku, siehst Kapazitätsverlauf und Innenwiderstand und stellst Benachrichtigungen ein.
 
 Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt. Dazu gibt es Erinnerungen zur Akkupflege, zum Beispiel wenn ein Li-Ion-Akku sechs Monate nicht geladen wurde.
 
