@@ -322,6 +322,8 @@ class MC3000Card extends HTMLElement {
           // integration reloaded: drop this subscription and connect anew
           sub.then((u) => u && u()).catch(() => {});
           if (this._sub === sub) this._sub = null;
+          // the reloaded entry needs a moment; no immediate retry from hass updates
+          this._subFailed = Date.now() - 28000;
           setTimeout(() => this._hass && !this._sub && this.isConnected && this._subscribe(), 2000);
           return;
         }
@@ -383,7 +385,10 @@ class MC3000Card extends HTMLElement {
     // Own samples of all slots come from HA memory (cheap); the charger's
     // voltage curve goes over Bluetooth, so only fetch it as a fallback.
     dv.active = true;
+    // one chain per view: an older chain ends as soon as a newer one starts
+    const gen = (dv.gen = (dv.gen || 0) + 1);
     const load = async () => {
+      if (dv.gen !== gen) return;
       try {
         dv.logs = (await this._ws("logs")).slots || {};
       } catch (err) {
@@ -398,6 +403,7 @@ class MC3000Card extends HTMLElement {
           dv.curve = null;
         }
       }
+      if (dv.gen !== gen) return;
       if (!shown() || !this.isConnected) {
         dv.active = false;
         return;

@@ -343,3 +343,36 @@ async def test_subscribers_learn_about_unload(hass, setup, hass_ws_client):
             seen_closed = True
             break
     assert seen_closed
+
+
+async def test_service_stop_tries_every_slot(hass, setup):
+    from homeassistant.exceptions import HomeAssistantError
+
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.save_cell("AA01", {})
+    mgr.save_cell("AA02", {})
+    fake.slots[2].voltage_mv, fake.slots[2].chem = 1280, 6
+    await _poll(hass, setup)
+    res = await mgr.start([{"slot": 0, "cell": "AA01"}, {"slot": 2, "cell": "AA02"}], "charge")
+    assert all(x["ok"] for x in res)
+    orig = fake.stop
+
+    async def lose_first(mask):
+        if mask == 1:
+            return None  # slot 1: lost
+        return await orig(mask)
+
+    fake.stop = lose_first
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "stop", {"slots": [1, 3]}, blocking=True)
+    assert fake.slots[2].status == p.STATUS_STANDBY and 2 not in mgr.data["sessions"]
+
+
+async def test_slot_with_pending_stop_cannot_be_started(hass, setup):
+    mgr = setup.runtime_data
+    mgr.save_cell("AA01", {})
+    await _poll(hass, setup)
+    mgr.data["sessions"][0] = {"cell": None, "model": "AA", "action": "charge", "started": 0, "stop_pending": True, "seen_working": True}
+    plans = mgr.plan([{"slot": 0, "cell": "AA01"}], "charge")
+    assert not plans[0].ok and "gestoppt" in plans[0].reason

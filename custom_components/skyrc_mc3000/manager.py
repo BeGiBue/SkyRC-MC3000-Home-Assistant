@@ -284,12 +284,13 @@ class MC3000Manager:
         return False
 
     async def poll_once(self) -> None:
-        if not self._start_lock.locked():
-            for slot, sess in list(self.data["sessions"].items()):
-                if sess.get("stop_pending") and await self._stop_slot(slot):
-                    self.data["sessions"].pop(slot, None)
-                    _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
-                    self._save()
+        for slot, sess in list(self.data["sessions"].items()):
+            if not sess.get("stop_pending") or self._start_lock.locked():
+                continue
+            if await self._stop_slot(slot) and self.data["sessions"].get(slot) is sess:
+                self.data["sessions"].pop(slot, None)
+                _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
+                self._save()
         for slot in SLOTS:
             st = await self.client.get_status(slot)
             prev = self.statuses.get(slot)
@@ -642,7 +643,7 @@ class MC3000Manager:
             )
             for x in requests
         ]
-        return r.plan_start(
+        plans = r.plan_start(
             reqs,
             action,
             self.statuses,
@@ -650,6 +651,18 @@ class MC3000Manager:
             self.active_cells(),
             self.data["rules"],
         )
+        # a slot with a session (running, or a stop still pending) is busy
+        for pl in plans:
+            sess = self.data["sessions"].get(pl.slot)
+            if pl.ok and sess is not None:
+                pl.ok = False
+                pl.params = None
+                pl.reason = (
+                    f"Schacht {pl.slot + 1} wird noch gestoppt"
+                    if sess.get("stop_pending")
+                    else f"Schacht {pl.slot + 1} läuft noch"
+                )
+        return plans
 
     async def start(
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None = None
@@ -852,6 +865,13 @@ class MC3000Manager:
                 "bitte im Zweifel am Lader stoppen."
             )
         sess = self.data["sessions"].pop(slot, None)
+        if sess and not sess.get("seen_working") and self._start_lock.locked():
+            # stopped before it ever ran (start still in progress): no history
+            if not sess.get("cell") and self.data["unlabeled"]:
+                self.data["unlabeled"].pop()
+            self._save()
+            self._wake.set()
+            return
         self._keep_log(slot, sess)
         if sess and sess.get("cell"):
             cell = self.data["cells"].get(sess["cell"])

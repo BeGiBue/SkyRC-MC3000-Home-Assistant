@@ -15,6 +15,8 @@ Korrekturen aus dem zweiten unabhängigen Review:
 - Mit falscher Ladegerät-Auswahl versucht die Karte nur noch alle 30 Sekunden eine Verbindung.
 - Die Diagramme aktualisieren sich nach Drehen des Tablets oder Tabwechsel im Panel weiter.
 - Benachrichtigungsempfänger, deren App gerade abgemeldet ist, bleiben beim Speichern erhalten.
+- Der Dienst `skyrc_mc3000.stop` stoppt alle genannten Schächte, auch wenn einer das Stoppen nicht bestätigt.
+- Ein Schacht, dessen Stopp noch nicht bestätigt ist, lässt sich nicht neu starten; die Wiederholung des Stopps trifft keinen neuen Lauf mehr.
 - Panel heißt in der Seitenleiste „SkyRC Ladegerät“ und hat keine Kopfzeile mehr; auf dem Handy sitzt der Menüknopf in der Tab-Leiste.
 
 ## 0.4.7

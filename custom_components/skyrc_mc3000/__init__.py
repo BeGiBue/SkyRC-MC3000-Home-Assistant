@@ -164,8 +164,17 @@ def _register_services(hass: HomeAssistant) -> None:
 
     async def stop(call: ServiceCall) -> None:
         mgr = get_manager(hass, call.data.get("entry_id"))
+        # stop every slot, even if one of them does not confirm
+        failed = []
         for s in call.data["slots"]:
-            await mgr.stop(s - 1)
+            try:
+                await mgr.stop(s - 1)
+            except HomeAssistantError:
+                failed.append(str(s))
+        if failed:
+            raise HomeAssistantError(
+                f"Schacht {', '.join(failed)} hat das Stoppen nicht bestätigt. Die Integration versucht es weiter."
+            )
 
     from homeassistant.core import SupportsResponse
 
