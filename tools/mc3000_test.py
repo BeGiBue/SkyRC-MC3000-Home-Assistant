@@ -10,6 +10,7 @@ Aufruf:
     python tools/mc3000_test.py --beep aus    # Signaltöne aus (oder: an), prüft die übrigen Einstellungen
     python tools/mc3000_test.py --profiles 1  # alle Profile für den Akku in Schacht 1 schreiben, nichts starten
     python tools/mc3000_test.py --kurztest 1  # Kapazitätstest 10 s laufen lassen und stoppen
+    python tools/mc3000_test.py --watch       # 90 s lang alle Schächte beobachten
 
 Vorher die SkyRC-App schließen und Home Assistant nicht mit dem Lader verbinden:
 der MC3000 nimmt nur eine Bluetooth-Verbindung an.
@@ -90,6 +91,12 @@ class Conn:
         await self.c.write_gatt_char(CHAR, frame, response=False)
 
 
+def confirm_voltage(st) -> bool:
+    shown = f"{st.voltage_mv / 1000:.2f}".replace(".", ",")
+    ans = input(f"Bluetooth meldet für Schacht {st.slot + 1}: {shown} V. Zeigt das Display des Laders denselben Wert (±0,05 V)? [j/N] ")
+    return ans.strip().lower() == "j"
+
+
 def show(st) -> str:
     return (
         f"Schacht {st.slot + 1}: {st.status_text:<12} {st.voltage_mv / 1000:5.2f} V "
@@ -136,6 +143,7 @@ async def main() -> None:
     ap.add_argument("--scan", action="store_true", help="nur alle BLE-Geräte auflisten")
     ap.add_argument("--beep", choices=["an", "aus"], help="Signaltöne schalten und prüfen")
     ap.add_argument("--profiles", type=int, choices=[1, 2, 3, 4], help="alle Profile für den Akku im Schacht schreiben und prüfen, ohne zu starten")
+    ap.add_argument("--watch", type=int, nargs="?", const=90, help="alle Schächte alle 2 s auslesen (Sekunden, Standard 90)")
     ap.add_argument("--kurztest", type=int, choices=[1, 2, 3, 4], help="Kapazitätstest-Profil schreiben, 10 s laufen lassen, stoppen")
     ap.add_argument("--probe", type=int, nargs="?", const=15, help="namenlose Geräte auf den MC3000-Dienst prüfen")
     args = ap.parse_args()
@@ -174,11 +182,25 @@ async def main() -> None:
             else:
                 print(f"ACHTUNG: geänderte Felder {sorted(changed)}. Bitte melden.")
 
+        if args.watch:
+            print(f"Lese {args.watch} s lang alle 2 s. Jetzt Akkus herausnehmen und wieder einlegen.")
+            loop = asyncio.get_running_loop()
+            end = loop.time() + args.watch
+            while loop.time() < end:
+                parts = []
+                for s_ in range(4):
+                    st = p.parse_status(await conn.ask(p.cmd_status(s_), p.Op.STATUS, s_))
+                    parts.append(f"S{s_ + 1} {st.status_text[:6]:<6} {st.voltage_mv / 1000:4.2f}V {st.capacity_mah:4d}mAh")
+                print(f"{int(end - loop.time()):3d}s  " + " | ".join(parts))
+                await asyncio.sleep(2)
+
         if args.profiles:
             slot = args.profiles - 1
             st = p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))
             if st.is_working:
                 sys.exit("Abbruch: Schacht läuft.")
+            if not confirm_voltage(st):
+                sys.exit("Abbruch: Bluetooth-Wert stimmt nicht mit dem Display überein.")
             fam = next((f for f, (lo, hi) in rules.VOLTAGE_WINDOW.items() if lo <= st.voltage_mv <= hi), None)
             model = {"ni": "AA", "li": "18"}.get(fam)
             if model is None:
@@ -234,6 +256,8 @@ async def main() -> None:
             print("Vorher:      ", show(st))
             if st.is_working:
                 sys.exit("Abbruch: Schacht läuft.")
+            if not confirm_voltage(st):
+                sys.exit("Abbruch: Bluetooth-Wert stimmt nicht mit dem Display überein.")
             fam = next((f for f, (lo, hi) in rules.VOLTAGE_WINDOW.items() if lo <= st.voltage_mv <= hi), None)
             model = {"ni": "AA", "li": "18"}.get(fam)
             if model is None:
@@ -270,6 +294,8 @@ async def main() -> None:
                 sys.exit(f"Abbruch: {st.voltage_mv / 1000:.2f} V ist kein NiMH-Akku. Bitte eine Eneloop AA einlegen.")
             if st.is_working:
                 sys.exit("Abbruch: Schacht läuft schon.")
+            if not confirm_voltage(st):
+                sys.exit("Abbruch: Bluetooth-Wert stimmt nicht mit dem Display überein.")
             params = p.ProfileParams(
                 chem=p.Chem.ENELOOP, mode=p.Mode.CHARGE, capacity_mah=2280,
                 charge_ma=500, discharge_ma=400, charge_cut_mv=1650, discharge_cut_mv=1000,
