@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.4.1
 
 - Karte und Laderansicht folgen dem Home-Assistant-Theme: hell oder dunkel, Kartenhintergrund, Rahmen und Schrift aus dem Theme, die Markenfarben passen sich an.
 - Neue Diagramme im Stil des Home-Assistant-Verlaufs: Achsen mit Beschriftung, Uhrzeit unten, Phasen (Laden, Pause, Entladen, Fertig) als Band oben, Prognose hell hinterlegt bis zum erwarteten Ende. Antippen oder Überfahren zeigt alle Werte zu diesem Zeitpunkt.
