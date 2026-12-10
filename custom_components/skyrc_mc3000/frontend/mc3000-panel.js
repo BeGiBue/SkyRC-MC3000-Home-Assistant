@@ -39,44 +39,51 @@ const RULE_LABELS = [
 ];
 
 const CSS = `
-:host{display:block;background:var(--primary-background-color);min-height:100vh;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif)}
-header{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff);font-size:20px}
+:host{display:block;min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+  --surface:#eef6f7;--raised:#ffffff;--ink:#14324a;--muted:#4a6476;--line:#55777f;--petrol:#0a6070;--on-petrol:#ffffff;--petrol-text:#095a68;--amber:#f59e0b;--alarm:#b3261e;--water-text:#0369a8;
+  background:var(--surface);color:var(--ink)}
+:host([data-theme="dark"]){--surface:#0e1c27;--raised:#162b3a;--ink:#eaf3ee;--muted:#a9bfcc;--line:#5b7a8c;--petrol:#2a9fb0;--on-petrol:#0e1c27;--petrol-text:#6ccfdc;--amber:#f5a623;--alarm:#ff9e94;--water-text:#6cc4f5}
+header{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;background:var(--petrol);color:var(--on-petrol);font-size:20px}
+header img{width:32px;height:32px}
 header button{background:none;border:none;color:inherit;font-size:22px;cursor:pointer}
 .wrap{max-width:1000px;margin:0 auto;padding:16px}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--divider-color);margin-bottom:16px;overflow-x:auto}
-.tabs button{background:none;border:none;border-bottom:2px solid transparent;padding:10px 14px;color:var(--secondary-text-color);font-size:15px;cursor:pointer;white-space:nowrap}
-.tabs button.on{color:var(--primary-color);border-bottom-color:var(--primary-color)}
-.card{background:var(--card-background-color);border-radius:var(--ha-card-border-radius,12px);border:1px solid var(--divider-color);padding:16px;margin-bottom:16px}
-h2{font-size:18px;font-weight:500;margin:0 0 12px}h3{font-size:15px;font-weight:500;margin:16px 0 8px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+.tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.tabs button.on{color:var(--petrol-text);border-bottom-color:var(--petrol);font-weight:500}
+.card{background:var(--raised);border-radius:12px;border:1px solid var(--line);padding:16px;margin-bottom:16px}
+h2{font-size:18px;font-weight:700;margin:0 0 12px}h3{font-size:15px;font-weight:500;margin:16px 0 8px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-input,select,textarea{font:inherit;color:var(--primary-text-color);background:var(--input-fill-color,var(--secondary-background-color));border:1px solid var(--divider-color);border-radius:8px;padding:8px 10px;min-height:20px}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:20px}
+input:focus,select:focus{outline:2px solid var(--petrol);outline-offset:1px}
 input[type=number]{width:110px}
-button.b{font:inherit;cursor:pointer;border-radius:8px;padding:8px 14px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color)}
-button.p{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:var(--primary-color)}
-button.d{color:var(--error-color);border-color:var(--error-color)}
+input[type=checkbox]{accent-color:var(--petrol);width:18px;height:18px;min-height:0;padding:0}
+button.b{font:inherit;cursor:pointer;border-radius:12px;padding:8px 14px;border:1px solid var(--line);background:var(--raised);color:var(--ink)}
+button.p{background:var(--petrol);color:var(--on-petrol);border-color:var(--petrol);font-weight:500}
+button.d{color:var(--alarm);border-color:var(--alarm)}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th{text-align:left;font-weight:500;color:var(--secondary-text-color);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--divider-color)}
-td{padding:8px;border-bottom:1px solid var(--divider-color);vertical-align:middle}
-tr.click{cursor:pointer}tr.click:hover{background:var(--secondary-background-color)}
-tr.ret{color:var(--disabled-text-color)}
-.hb{height:6px;border-radius:3px;background:var(--divider-color);width:90px;display:inline-block;vertical-align:middle;margin-right:6px}
-.hb i{display:block;height:6px;border-radius:3px}
-.tag{font-size:12px;padding:2px 8px;border-radius:10px;white-space:nowrap}
-.t-ok{background:rgba(67,160,71,.15);color:var(--success-color,#43a047)}
-.t-weak{background:rgba(255,160,0,.18);color:var(--warning-color,#ffa000)}
-.t-ret{background:rgba(219,68,55,.15);color:var(--error-color)}
-.t-run{background:rgba(3,169,244,.15);color:var(--info-color,#039be5)}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--surface);vertical-align:middle}
+tr.click{cursor:pointer}tr.click:hover{background:var(--surface)}
+tr.ret{color:var(--muted)}
+.hb{height:6px;border-radius:999px;background:var(--surface);width:90px;display:inline-block;vertical-align:middle;margin-right:6px;border:1px solid var(--line)}
+.hb i{display:block;height:6px;border-radius:999px}
+.tag{font-size:12px;padding:2px 10px;border-radius:999px;white-space:nowrap;border:1px solid currentColor}
+.t-ok{color:var(--petrol-text)}
+.t-weak{color:var(--ink);background:var(--amber);border-color:var(--amber)}
+.t-ret{color:var(--alarm)}
+.t-run{color:var(--on-petrol);background:var(--petrol);border-color:var(--petrol)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--secondary-text-color)}
-.msg{padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:14px}
-.msg.err{background:rgba(219,68,55,.12);color:var(--error-color)}
-.msg.ok{background:rgba(67,160,71,.12);color:var(--success-color,#43a047)}
-.msg.warn{background:rgba(255,160,0,.15)}
-.muted{color:var(--secondary-text-color);font-size:13px}
-.rule{font-size:12px;color:var(--secondary-text-color)}
-.man{font-size:12px;color:var(--primary-color)}
-.rem{padding:10px 0;border-bottom:1px solid var(--divider-color)}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.msg{padding:10px 12px;border-radius:12px;margin-bottom:12px;font-size:14px;border:1px solid var(--line);background:var(--raised)}
+.msg.err{color:var(--alarm);border-color:var(--alarm)}
+.msg.ok{color:var(--petrol-text);border-color:var(--petrol)}
+.msg.warn{border-color:var(--amber)}
+.muted{color:var(--muted);font-size:13px}
+.rule{font-size:12px;color:var(--muted)}
+.man{font-size:12px;color:var(--petrol-text);font-weight:500}
+.rem{padding:10px 0;border-bottom:1px solid var(--surface)}
 .chk{display:flex;gap:8px;align-items:center;padding:4px 0}
+code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;font-size:14px}
 @media(max-width:700px){.hide-s{display:none}}
 `;
 
@@ -94,6 +101,7 @@ class MC3000Panel extends HTMLElement {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
+    this.setAttribute("data-theme", h?.themes?.darkMode ? "dark" : "light");
     if (this._card) this._card.hass = h;
     if (first) this._load();
   }
@@ -160,7 +168,7 @@ class MC3000Panel extends HTMLElement {
     else body = this._settingsTab();
     const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <header>${this._narrow ? `<button data-a="menu" aria-label="Menü">☰</button>` : ""}Ladegerät</header>
+      <header>${this._narrow ? `<button data-a="menu" aria-label="Menü">☰</button>` : ""}<img src="/skyrc_mc3000_static/logo.svg" alt="">Ladegerät</header>
       <div class="wrap"><div class="tabs">${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div>${msg}${body}</div>`;
@@ -248,7 +256,7 @@ class MC3000Panel extends HTMLElement {
       h += `<table><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Status</th></tr>`;
       for (const c of list) {
         const pct = c.health_pct;
-        const col = pct == null ? "" : c.weak ? "var(--warning-color,#ffa000)" : "var(--success-color,#43a047)";
+        const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
         const running = c.code in (this._active || {});
         const tag = c.retired
           ? `<span class="tag t-ret">ausgemustert</span>`
@@ -279,7 +287,7 @@ class MC3000Panel extends HTMLElement {
     const next = used.length ? Math.max(...used) + 1 : 1;
     if (!s.startTouched) s.start = next;
     const last = Number(s.start) + Number(s.count) - 1;
-    return `<div class="card" style="background:var(--secondary-background-color)"><h3 style="margin-top:0">Neue Serie</h3>
+    return `<div class="card" style="background:var(--surface)"><h3 style="margin-top:0">Neue Serie</h3>
       <div class="grid">
         <label class="f">Typ<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`).join("")}</select></label>
         <label class="f">Anzahl<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>
@@ -334,9 +342,9 @@ class MC3000Panel extends HTMLElement {
       tests.forEach((t, i) => {
         const x = tests.length === 1 ? 150 : (i / (tests.length - 1)) * 280 + 10;
         const y = 75 - Math.min(1.2, t.mah / nom) * 60;
-        h += `<circle cx="${x}" cy="${y}" r="3" fill="var(--primary-color)"/>`;
+        h += `<circle cx="${x}" cy="${y}" r="3" fill="var(--petrol)"/>`;
       });
-      h += `<line x1="0" x2="300" y1="${75 - 60}" y2="${75 - 60}" stroke="var(--divider-color)" stroke-dasharray="3 3"/></svg>
+      h += `<line x1="0" x2="300" y1="${75 - 60}" y2="${75 - 60}" stroke="var(--line)" stroke-dasharray="3 3"/></svg>
         <p class="muted">${tests.map((t) => `${date(t.ts)}: ${t.mah} mAh`).join(" · ")} (gestrichelt: Nennkapazität)</p>`;
     }
     const hist = [...(c.history || [])].reverse();
@@ -437,7 +445,7 @@ class MC3000Panel extends HTMLElement {
       <p class="muted">Den Schalter gibt es auch als Entität, z. B. für eine Automation, die nachts stumm schaltet.</p></div>
       <div class="card"><h2>Dashboard-Karte</h2>
       <p class="muted">Karte im Dashboard hinzufügen (Typ <code>custom:mc3000-card</code>). Für das Küchen-Display <code>reset_after: 15</code> setzen, dann springt die Karte nach 15 Sekunden ohne Berührung zurück.</p>
-      <pre style="background:var(--secondary-background-color);padding:10px;border-radius:8px;overflow:auto">type: custom:mc3000-card
+      <pre style="background:var(--surface);padding:10px;border-radius:6px;overflow:auto">type: custom:mc3000-card
 title: Ladegerät
 reset_after: 15   # nur auf dem TouchKio</pre></div>`;
   }

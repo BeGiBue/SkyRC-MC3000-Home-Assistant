@@ -20,6 +20,9 @@ class FakeClient:
         self.basic_writes = 0
         self.live_voltage: dict[int, int] = {}  # real voltage, shown once a slot runs
         self.accept_modes = True
+        # program the charger runs when it ignores our profile: (chem, mode, mA)
+        self.stored: dict[int, tuple[int, int, int]] = {}
+        self.ignore_write: set[int] = set()
         FakeClient.instances.append(self)
 
     async def connect(self):
@@ -45,7 +48,10 @@ class FakeClient:
         return {"slot": slot, "interval_s": 60, "points_mv": [1200, 1300, 1400]}
 
     async def write_profile(self, slot, params):
+        if slot in self.ignore_write:
+            return None
         self.written[slot] = params
+        self.stored[slot] = (int(params.chem), int(params.mode), params.charge_ma)
         return True
 
     async def start(self, mask):
@@ -57,8 +63,8 @@ class FakeClient:
                 st.capacity_mah = 0
                 if s in self.live_voltage:
                     st.voltage_mv = self.live_voltage[s]
-                if self.accept_modes and s in self.written:
-                    st.chem, st.mode = int(self.written[s].chem), int(self.written[s].mode)
+                if s in self.stored and (self.accept_modes or s in self.ignore_write):
+                    st.chem, st.mode, st.current_ma = self.stored[s]
 
     async def stop(self, mask):
         for s in range(4):

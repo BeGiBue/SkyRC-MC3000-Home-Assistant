@@ -31,6 +31,11 @@ _LOGGER = logging.getLogger(__name__)
 
 HISTORY_MAX = 200
 VERIFY_INTERVAL_S = 2.0
+VERIFY_TRIES = 7  # about 14 s
+# Typical cell voltage while charging, for the power estimate (V).
+RUNNING_V = {"ni": 1.5, "li": 4.1, "lfp": 3.5}
+# Above this total the MC3000 may lower currents on its own.
+POWER_LIMIT_W = 40.0
 # Longest gap between two readings that still counts as "watched the whole
 # time". Longer gaps happen while HA restarts or the charger is out of reach.
 MAX_GAP_S = 90
@@ -49,6 +54,20 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 def _now() -> float:
     """Wall clock; a function so tests can move time forward."""
     return time.time()
+
+
+def _current_verdict(family: str, st: p.SlotStatus, want_ma: int, power_limited: bool) -> str:
+    """'ok', 'wait' (still ramping), 'high' or 'low' for the live current."""
+    have = st.current_ma
+    if have > want_ma * 1.15 + 50:
+        return "high"
+    if have >= want_ma * 0.85 - 30:
+        return "ok"
+    if power_limited:
+        return "ok"
+    if family == "li" and st.status == p.STATUS_CHARGE and st.voltage_mv >= 4000:
+        return "ok"  # constant-voltage phase, current falls on purpose
+    return "wait"  # still ramping up; too low if it stays like this
 
 
 def _fmt_mah(v: int | None) -> str:
@@ -444,13 +463,23 @@ class MC3000Manager:
     ) -> None:
         """Check live values in the first seconds and stop on any mismatch.
 
-        In standby the charger may report the previous run's values, so the
-        real voltage, battery type and mode are only visible once it runs.
+        In standby the charger may report the previous run's values, and it
+        can ignore a profile and run the program stored in the slot. So the
+        real voltage, battery type, mode and current are checked once it runs.
+        The current ramps up over about 6 s (seen on firmware 1.25).
         """
         by_slot = {pl.slot: (pl, res) for pl, res in zip(plans, results)}
         pending = {s for s in SLOTS if mask & (1 << s)}
-        for _ in range(4):
+        # The charger lowers all currents when its total power is exceeded;
+        # then a low current is no sign of an ignored profile.
+        total_w = sum(
+            by_slot[s][0].params.charge_ma * RUNNING_V[r.MODELS[by_slot[s][0].model].family] / 1000
+            for s in pending
+        )
+        power_limited = total_w > POWER_LIMIT_W
+        for attempt in range(VERIFY_TRIES):
             await asyncio.sleep(VERIFY_INTERVAL_S)
+            last_try = attempt == VERIFY_TRIES - 1
             for slot in list(pending):
                 pl, res = by_slot[slot]
                 try:
@@ -458,27 +487,47 @@ class MC3000Manager:
                 except (ChargerNotConnected, TimeoutError):
                     continue
                 self.statuses[slot] = st
+                model = r.MODELS[pl.model]
                 reason = None
                 if st.is_error:
                     reason = p.ERROR_TEXT_DE.get(st.status_text, p.ERROR_TEXT_DE["error"])
-                elif st.is_working or st.status == p.STATUS_DONE:
-                    lo, hi = r.RUNNING_WINDOW[r.MODELS[pl.model].family]
+                elif st.status == p.STATUS_DONE:
+                    reason = None  # battery was already full
+                elif st.is_working:
+                    lo, hi = r.RUNNING_WINDOW[model.family]
                     if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
                         reason = "Lader hat das Profil nicht übernommen"
                     elif not lo <= st.voltage_mv <= hi:
-                        reason = f"{r._v(st.voltage_mv)} passt nicht zu {r.MODELS[pl.model].label}"
+                        reason = f"{r._v(st.voltage_mv)} passt nicht zu {model.label}"
                     else:
-                        pending.discard(slot)
-                        sess = self.data["sessions"].get(slot)
-                        if sess is not None:
-                            sess["seen_working"] = True
-                            sess["last_seen"] = time.time()
-                            sess["last_status"] = st.status
-                        continue
+                        want = (
+                            pl.params.discharge_ma
+                            if st.status == p.STATUS_DISCHARGE
+                            else pl.params.charge_ma
+                        )
+                        verdict = _current_verdict(model.family, st, want, power_limited)
+                        if verdict == "wait" and not last_try:
+                            continue
+                        if verdict != "ok":
+                            reason = (
+                                f"Lader hat das Profil nicht übernommen: "
+                                f"{st.current_ma} mA statt {want} mA"
+                            )
                 else:
-                    continue  # not running yet, look again
+                    if not last_try:
+                        continue  # not running yet, look again
+                    reason = "Schacht ist nicht angelaufen"
                 pending.discard(slot)
-                await self._abort_start(slot, res, reason)
+                if reason:
+                    await self._abort_start(slot, res, reason)
+                    continue
+                sess = self.data["sessions"].get(slot)
+                if sess is not None:
+                    sess["seen_working"] = True
+                    sess["last_seen"] = _now()
+                    sess["last_status"] = st.status
+            if not pending:
+                break
         for slot in pending:
             _pl, res = by_slot[slot]
             await self._abort_start(slot, res, "Schacht ist nicht angelaufen")

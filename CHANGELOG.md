@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+- Die Prüfung nach dem Start vergleicht jetzt auch den Strom. Hat der Lader das Profil ignoriert und läuft mit seinem gespeicherten Programm (am Gerät beobachtet: 950 statt 1250 mA), stoppt die Integration den Schacht.
+- Gestaltung nach der BeGiBue-Marke: Logo, Icon in Home Assistant, Farben in Karte und Panel, README-Kopf.
 - Neustart von Home Assistant während eines Ladevorgangs: Zähler werden regelmäßig gespeichert, und ein Lauf, der während des Neustarts fertig wird, schließt danach sauber ab.
 - Ein Kapazitätstest zählt nur, wenn Home Assistant das Ende der Entladung mitbekommen hat. Sonst steht im Verlauf „nicht sicher gemessen“, und die Meldung bittet um Wiederholung.
 

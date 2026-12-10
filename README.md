@@ -1,8 +1,20 @@
-# SkyRC MC3000 für Home Assistant
+<img src="docs/assets/logo-160.png" alt="" width="160">
 
-Steuert das Ladegerät SkyRC MC3000 per Bluetooth aus Home Assistant. Die Akkus bekommen Nummern, die Integration wählt Strom und Spannung passend zum Akku, verfolgt die Kapazität jeder Zelle und meldet, wenn ein Akku fertig ist.
+# SkyRC MC3000
 
-Status: frühe Version. Das Bluetooth-Protokoll ist am echten MC3000 (Firmware 1.25) getestet, die Integration in Home Assistant bisher mit simuliertem Lader. Den ersten Ladevorgang bitte beaufsichtigen.
+[![HACS](https://img.shields.io/badge/HACS-Custom-0a6070.svg)](https://hacs.xyz/docs/faq/custom_repositories)
+[![Validierung](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/BeGiBue/SkyRC-MC3000-Home-Assistant?color=0a6070)](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/releases)
+
+Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit Akkuverwaltung.
+
+<img src="docs/assets/screenshot-card.png" alt="Dashboard-Karte mit vier Schächten" width="420">
+
+Die Integration steuert den Lader per Bluetooth aus Home Assistant. Die Akkus bekommen Nummern, die Integration wählt Strom und Spannung passend zum Akku, verfolgt die Kapazität jeder Zelle und meldet, wenn ein Akku fertig ist.
+
+Unabhängiges Community-Projekt, nicht von SkyRC.
+
+Status: frühe Version. Das Bluetooth-Protokoll ist am echten MC3000 (Firmware 1.25) getestet. Den ersten Ladevorgang bitte beaufsichtigen.
 
 ## Was es kann
 

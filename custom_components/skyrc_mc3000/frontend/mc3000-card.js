@@ -5,45 +5,46 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const volt = (mv) => (mv == null ? "–" : (mv / 1000).toFixed(2).replace(".", ",") + " V");
 const amp = (ma) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", ",") + " A");
-const FAMILY_COLOR = { ni: "#639922", li: "#378ADD", lfp: "#D85A30" };
+// family colours from the BeGiBue brand (dark theme); always shown with a label
+const FAMILY_COLOR = { ni: "#6cc4f5", li: "#f5a623", lfp: "#a9bfcc" };
 const CHEM_FAMILY = { 0: "li", 1: "lfp", 2: "li", 3: "ni", 4: "ni", 6: "ni" };
 const codeOf = (pre, dig) => (pre && dig ? `${pre}${/\d$/.test(pre) ? "-" : ""}${dig.padStart(2, "0")}` : "");
 const STATUS_DE = { standby: "Bereit", charging: "Lädt", discharging: "Entlädt", resting: "Pause", done: "Fertig" };
 
 const CSS = `
-:host{display:block}
-.dev{background:#121212;color:#F1EFE8;border-radius:16px;padding:14px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif)}
+:host{display:block;--surface:#0e1c27;--raised:#162b3a;--ink:#eaf3ee;--muted:#a9bfcc;--line:#5b7a8c;--petrol:#2a9fb0;--on-petrol:#0e1c27;--petrol-text:#6ccfdc;--water:#29a8e8;--amber:#f5a623;--alarm:#ff9e94}
+.dev{background:var(--surface);color:var(--ink);border-radius:12px;padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
-.ttl{font-weight:500;font-size:15px}.m{color:#B4B2A9;font-size:12px}
+.ttl{font-weight:500;font-size:15px}.m{color:var(--muted);font-size:12px}
 .slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.s{border:1.5px solid #444441;border-radius:10px;padding:8px 5px;text-align:center;cursor:pointer;min-height:118px;display:flex;flex-direction:column;gap:2px}
-.s.done{border-color:#F1EFE8;background:#2C2C2A}
-.s.err{border-color:#E24B4A}
+.s{border:1.5px solid var(--line);border-radius:12px;padding:8px 5px;text-align:center;cursor:pointer;min-height:118px;display:flex;flex-direction:column;gap:2px;background:var(--surface)}
+.s.done{border-color:var(--ink);background:var(--raised)}
+.s.err{border-color:var(--alarm)}
 .s .v{font-size:19px;font-weight:500}
-.s .st{font-size:12px}.s .c{font-size:11px;color:#B4B2A9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar{height:5px;border-radius:3px;background:#2C2C2A;margin:4px 2px 2px}.bar i{display:block;height:5px;border-radius:3px;background:#97C459}
-.h{font-size:12px;color:#B4B2A9;margin:14px 0 6px}
+.s .st{font-size:12px}.s .c{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:5px;border-radius:999px;background:var(--raised);margin:4px 2px 2px}.bar i{display:block;height:5px;border-radius:999px;background:var(--petrol)}
+.h{font-size:12px;color:var(--muted);margin:14px 0 6px}
 .g{display:grid;gap:6px}
-.k{background:#1F1F1F;border:1px solid #444441;color:#F1EFE8;border-radius:10px;padding:0 4px;min-height:46px;font-size:15px;cursor:pointer;font-family:inherit}
-.k:active{background:#2C2C2A}
-.k.on{border-color:#85B7EB;color:#B5D4F4}
+.k{background:var(--raised);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:0 4px;min-height:46px;font-size:15px;cursor:pointer;font-family:inherit}
+.k:active{border-color:var(--petrol)}
+.k.on{border:2px solid var(--petrol);color:var(--petrol-text)}
 .k.off{opacity:.35;cursor:default}
 .k.tile{text-align:left;padding:10px 12px}
-.k .sub{display:block;font-size:12px;color:#B4B2A9;margin-top:2px}
-.btn{background:#F1EFE8;color:#121212;border:none;border-radius:10px;min-height:48px;font-size:15px;cursor:pointer;width:100%;font-family:inherit;font-weight:500}
-.btn.ghost{background:transparent;color:#F1EFE8;border:1px solid #5F5E5A;font-weight:400}
+.k .sub{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.btn{background:var(--petrol);color:var(--on-petrol);border:none;border-radius:12px;min-height:48px;font-size:15px;cursor:pointer;width:100%;font-family:inherit;font-weight:500}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:400}
 .btn[disabled]{opacity:.4;cursor:default}
-.disp{border:1px solid #444441;border-radius:10px;padding:8px;text-align:center}
+.disp{border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center;background:var(--raised)}
 .disp .code{font-size:28px;font-weight:500;letter-spacing:1px;min-height:36px}
-.warn{color:#FAC775;font-size:13px}.bad{color:#F09595;font-size:13px}.ok{color:#97C459}
-.ban{display:flex;gap:8px;align-items:flex-start;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px;background:#2C2C2A}
-.ban.error{background:#501313;color:#F7C1C1}
+.warn{color:var(--amber);font-size:13px}.bad{color:var(--alarm);font-size:13px}.ok{color:var(--petrol-text)}
+.ban{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:13px;background:var(--raised);border:1px solid var(--line)}
+.ban.error{border-color:var(--alarm);color:var(--alarm)}
 .ban button{margin-left:auto;background:none;border:none;color:inherit;font-size:18px;cursor:pointer;line-height:1}
-.ov{margin-top:12px;border-top:1px solid #444441;padding-top:10px}
-.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2C2C2A;font-size:14px}
-.pl{border-top:1px solid #444441;padding:8px 0}
+.ov{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--raised);font-size:14px}
+.pl{border-top:1px solid var(--line);padding:8px 0}
 svg{display:block;width:100%;height:120px}
-.offline{border:1px dashed #5F5E5A;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px;color:#D3D1C7}
+.offline{border:1px dashed var(--line);border-radius:12px;padding:10px;margin-bottom:10px;font-size:13px;color:var(--muted)}
 `;
 
 class MC3000Card extends HTMLElement {
@@ -287,7 +288,7 @@ class MC3000Card extends HTMLElement {
     if (!v.plans) return `<p class="m" style="margin-top:14px">Prüfe …</p>`;
     const label = v.plans[0]?.action_label || "";
     let any = false;
-    let h = `<div style="border:1px solid #888780;border-radius:12px;padding:12px;margin-top:14px">
+    let h = `<div style="border:1px solid var(--line);background:var(--raised);border-radius:12px;padding:12px;margin-top:14px">
       <p style="margin:0 0 6px;font-size:16px;font-weight:500">${esc(label)} starten?</p>`;
     for (const p of v.plans) {
       if (p.ok) any = true;
@@ -337,13 +338,13 @@ class MC3000Card extends HTMLElement {
         hi = Math.max(...pts),
         span = Math.max(1, hi - lo);
       const path = pts.map((p, i) => `${(i / Math.max(1, pts.length - 1)) * 300},${110 - ((p - lo) / span) * 100}`).join(" ");
-      h += `<svg viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label="Spannungskurve"><polyline points="${path}" fill="none" stroke="#85B7EB" stroke-width="2"/></svg>
+      h += `<svg viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label="Spannungskurve"><polyline points="${path}" fill="none" stroke="#29a8e8" stroke-width="2"/></svg>
         <div class="m" style="display:flex;justify-content:space-between"><span>${volt(lo)}</span><span>${volt(hi)}</span></div>`;
     }
     if (st.is_working || s.session) {
       h += this._view.confirmStop
-        ? `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:14px"><button class="btn" style="background:#E24B4A;color:#fff" data-a="stopyes">Wirklich stoppen</button><button class="btn ghost" data-a="stopno">Nein</button></div>`
-        : `<button class="btn ghost" style="margin-top:14px;border-color:#E24B4A" data-a="stop">Stoppen</button>`;
+        ? `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:14px"><button class="btn" style="background:var(--alarm);color:var(--on-petrol)" data-a="stopyes">Wirklich stoppen</button><button class="btn ghost" data-a="stopno">Nein</button></div>`
+        : `<button class="btn ghost" style="margin-top:14px;border-color:var(--alarm);color:var(--alarm)" data-a="stop">Stoppen</button>`;
     }
     return h + `</div>`;
   }

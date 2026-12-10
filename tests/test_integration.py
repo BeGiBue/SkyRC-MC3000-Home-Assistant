@@ -359,3 +359,34 @@ async def test_run_finished_while_ha_was_off(hass: HomeAssistant, setup):
     mgr = entry.runtime_data
     assert 0 not in mgr.data["sessions"]
     assert mgr.data["cells"]["AA01"]["cycles"] == 1
+
+
+async def test_ignored_profile_detected_by_current(hass: HomeAssistant, setup):
+    """Seen live: slot 1 kept its old 950 mA program, same type and mode."""
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    mgr.create_series("AAP", 2, 1, 2500)
+    fake.slots[1] = p.SlotStatus(1, 6, 0, 0, 0, 0, 1300, 0, 0, 24, None, 0)
+    fake.stored[0] = (int(p.Chem.ENELOOP), 0, 950)
+    fake.ignore_write.add(0)
+    await _poll(hass, setup)
+    res = await mgr.start([{"slot": 0, "cell": "AAP01"}, {"slot": 1, "cell": "AAP02"}], "charge")
+    assert not res[0]["ok"] and "950 mA statt 1250 mA" in res[0]["reason"], res[0]
+    assert res[1]["ok"], res[1]
+    assert fake.slots[0].status == p.STATUS_STANDBY
+    assert fake.slots[1].current_ma == 1250
+
+
+def test_current_verdict():
+    from custom_components.skyrc_mc3000.manager import _current_verdict
+
+    st = p.SlotStatus(0, 6, 0, 0, p.STATUS_CHARGE, 0, 1430, 949, 1, 27, None, 0)
+    assert _current_verdict("ni", st, 950, False) == "ok"
+    st.current_ma = 219
+    assert _current_verdict("ni", st, 950, False) == "wait"
+    st.current_ma = 1500
+    assert _current_verdict("ni", st, 950, False) == "high"
+    li = p.SlotStatus(0, 0, 0, 0, p.STATUS_CHARGE, 0, 4150, 300, 1, 27, None, 0)
+    assert _current_verdict("li", li, 1500, False) == "ok"  # CV phase
+    st.current_ma = 600
+    assert _current_verdict("ni", st, 1250, True) == "ok"  # power limited
