@@ -9,6 +9,7 @@ Aufruf:
     python tools/mc3000_test.py --probe       # namenlose Geräte auf den MC3000-Dienst prüfen
     python tools/mc3000_test.py --beep aus    # Signaltöne aus (oder: an), prüft die übrigen Einstellungen
     python tools/mc3000_test.py --profiles 1  # alle Profile für den Akku in Schacht 1 schreiben, nichts starten
+    python tools/mc3000_test.py --kurztest 1  # Kapazitätstest 10 s laufen lassen und stoppen
 
 Vorher die SkyRC-App schließen und Home Assistant nicht mit dem Lader verbinden:
 der MC3000 nimmt nur eine Bluetooth-Verbindung an.
@@ -135,6 +136,7 @@ async def main() -> None:
     ap.add_argument("--scan", action="store_true", help="nur alle BLE-Geräte auflisten")
     ap.add_argument("--beep", choices=["an", "aus"], help="Signaltöne schalten und prüfen")
     ap.add_argument("--profiles", type=int, choices=[1, 2, 3, 4], help="alle Profile für den Akku im Schacht schreiben und prüfen, ohne zu starten")
+    ap.add_argument("--kurztest", type=int, choices=[1, 2, 3, 4], help="Kapazitätstest-Profil schreiben, 10 s laufen lassen, stoppen")
     ap.add_argument("--probe", type=int, nargs="?", const=15, help="namenlose Geräte auf den MC3000-Dienst prüfen")
     args = ap.parse_args()
     if args.probe:
@@ -224,6 +226,38 @@ async def main() -> None:
                     print(f"  {label:<42} Typ {st.chem} Modus {st.mode}  {'OK' if good else 'nein'}")
             print("Alle Profile übernommen." if ok else "Bitte die ganze Ausgabe schicken.")
             print("Gestartet wurde nichts. Am Lader steht das zuletzt geschriebene Profil.")
+
+        if args.kurztest:
+            slot = args.kurztest - 1
+            mask = 1 << slot
+            st = p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))
+            print("Vorher:      ", show(st))
+            if st.is_working:
+                sys.exit("Abbruch: Schacht läuft.")
+            fam = next((f for f, (lo, hi) in rules.VOLTAGE_WINDOW.items() if lo <= st.voltage_mv <= hi), None)
+            model = {"ni": "AA", "li": "18"}.get(fam)
+            if model is None:
+                sys.exit("Kein passender Akku erkannt.")
+            m = rules.MODELS[model]
+            prm = rules.compute_params(m, m.default_mah, rules.ACTION_TEST)
+            if input(f"{m.label}: Kapazitätstest-Profil schreiben, 10 s laufen lassen, dann stoppen? [j/N] ").lower() != "j":
+                return
+            first, second = p.split_profile(p.build_profile(mask, prm))
+            await conn.send(p.cmd_stop(mask))
+            await asyncio.sleep(0.5)
+            await conn.send(first)
+            await asyncio.sleep(0.05)
+            await conn.send(second)
+            await asyncio.sleep(1.0)
+            print("Geschrieben: ", show(p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))))
+            await conn.send(p.cmd_start(mask))
+            for i in range(5):
+                await asyncio.sleep(2)
+                print(f"Läuft {2 * (i + 1):2d} s:  ", show(p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))))
+            await conn.send(p.cmd_stop(mask))
+            await asyncio.sleep(1.0)
+            print("Gestoppt:    ", show(p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))))
+            print(f"Erwartet: Typ {p.CHEM_NAMES[prm.chem]}, Modus {int(prm.mode)}, erst {prm.charge_ma} mA laden.")
 
         if args.stop:
             await conn.send(p.cmd_stop(1 << (args.stop - 1)))
