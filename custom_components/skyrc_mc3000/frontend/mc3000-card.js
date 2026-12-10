@@ -4,6 +4,38 @@ const DOMAIN = "skyrc_mc3000";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const volt = (mv) => (mv == null ? "–" : (mv / 1000).toFixed(2).replace(".", ",") + " V");
+const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
+const PHASE_COLOR = { 1: "#6ccfdc", 2: "#f5a623", 3: "#a9bfcc", 4: "#6ccfdc" };
+// One small chart. rows: [t_s, mV, mA, mAh, status]; col picks the value.
+// Lines break at phase changes so charge and discharge don't get joined.
+function chart(rows, col, label, fmt, color, ref) {
+  const W = 300, H = 64, pad = 4;
+  const t0 = rows[0][0], t1 = Math.max(t0 + 1, rows[rows.length - 1][0]);
+  const vals = rows.map((r) => r[col]).filter((v) => v != null);
+  if (!vals.length) return "";
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (col !== 1) lo = 0;
+  if (ref) hi = Math.max(hi, ref);
+  if (hi - lo < 1) hi = lo + 1;
+  const x = (t) => ((t - t0) / (t1 - t0)) * W;
+  const y = (v) => H - pad - ((v - lo) / (hi - lo)) * (H - 2 * pad);
+  let segs = [], cur = null;
+  for (const r of rows) {
+    if (r[col] == null) continue;
+    if (!cur || cur.st !== r[4]) {
+      cur = { st: r[4], pts: [] };
+      segs.push(cur);
+    }
+    cur.pts.push(`${x(r[0]).toFixed(1)},${y(r[col]).toFixed(1)}`);
+  }
+  let svg = "";
+  if (ref) svg += `<line x1="0" x2="${W}" y1="${y(ref)}" y2="${y(ref)}" stroke="var(--muted)" stroke-dasharray="4 4" stroke-width="1"/>`;
+  for (const sg of segs)
+    svg += `<polyline points="${sg.pts.join(" ")}" fill="none" stroke="${color || PHASE_COLOR[sg.st] || "#6ccfdc"}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  const last = vals[vals.length - 1];
+  return `<div class="chh"><span class="m">${label} <span style="font-size:11px">(${fmt(lo)} bis ${fmt(hi)})</span></span><b>${fmt(last)}</b></div>
+    <svg class="ch" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label}">${svg}</svg>`;
+}
 const amp = (ma) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", ",") + " A");
 // family colours from the BeGiBue brand (dark theme); always shown with a label
 const FAMILY_COLOR = { ni: "#6cc4f5", li: "#f5a623", lfp: "#a9bfcc" };
@@ -44,6 +76,11 @@ const CSS = `
 .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--raised);font-size:14px}
 .pl{border-top:1px solid var(--line);padding:8px 0}
 svg{display:block;width:100%;height:120px}
+svg.ch{height:64px}
+.chh{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;margin-top:8px}
+.chh b{font-weight:500;font-size:13px}
+.leg{display:flex;gap:12px;font-size:12px;margin-top:6px}
+.leg i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
 .offline{border:1px dashed var(--line);border-radius:12px;padding:10px;margin-bottom:10px;font-size:13px;color:var(--muted)}
 `;
 
@@ -72,6 +109,7 @@ class MC3000Card extends HTMLElement {
       this._sub = null;
     }
     clearTimeout(this._timer);
+    clearTimeout(this._view?.refresh);
   }
   _subscribe() {
     const msg = { type: `${DOMAIN}/subscribe` };
@@ -109,6 +147,7 @@ class MC3000Card extends HTMLElement {
     return s.status && s.status.is_working ? CHEM_FAMILY[s.status.chem] : null;
   }
   _go(view) {
+    clearTimeout(this._view?.refresh);
     this._view = view;
     this._kick();
     this._render();
@@ -118,6 +157,7 @@ class MC3000Card extends HTMLElement {
     const sec = Number(this._config.reset_after) || 0;
     if (sec > 0 && this._view.name !== "home") {
       this._timer = setTimeout(() => {
+        clearTimeout(this._view?.refresh);
         this._view = { name: "home" };
         this._sel = null;
         this._render();
@@ -328,25 +368,40 @@ class MC3000Card extends HTMLElement {
       ["Laufzeit", `${Math.floor(st.time_s / 3600)} h ${Math.floor((st.time_s % 3600) / 60)} min`],
     ];
     for (const [k, val] of rows) h += `<div class="row"><span class="m">${k}</span><span>${esc(val)}</span></div>`;
-    h += `<p class="h">Spannungsverlauf</p>`;
-    const c = this._view.curve;
-    if (c === undefined) h += `<p class="m">Lade …</p>`;
-    else if (!c || !c.points_mv?.length) h += `<p class="m">Noch kein Verlauf.</p>`;
-    else {
-      const pts = c.points_mv,
-        lo = Math.min(...pts),
-        hi = Math.max(...pts),
-        span = Math.max(1, hi - lo);
-      const path = pts.map((p, i) => `${(i / Math.max(1, pts.length - 1)) * 300},${110 - ((p - lo) / span) * 100}`).join(" ");
-      h += `<svg viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label="Spannungskurve"><polyline points="${path}" fill="none" stroke="#29a8e8" stroke-width="2"/></svg>
-        <div class="m" style="display:flex;justify-content:space-between"><span>${volt(lo)}</span><span>${volt(hi)}</span></div>`;
-    }
+    h += this._charts();
     if (st.is_working || s.session) {
       h += this._view.confirmStop
         ? `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:14px"><button class="btn" style="background:var(--alarm);color:var(--on-petrol)" data-a="stopyes">Wirklich stoppen</button><button class="btn ghost" data-a="stopno">Nein</button></div>`
         : `<button class="btn ghost" style="margin-top:14px;border-color:var(--alarm);color:var(--alarm)" data-a="stop">Stoppen</button>`;
     }
     return h + `</div>`;
+  }
+
+  _charts() {
+    const c = this._view.curve;
+    if (c === undefined) return `<p class="h">Verlauf</p><p class="m">Lade …</p>`;
+    const log = c?.log || [];
+    if (log.length < 2) {
+      // no own samples yet: device voltage curve only
+      const pts = c?.points_mv || [];
+      if (!pts.length) return `<p class="h">Verlauf</p><p class="m">Noch kein Verlauf.</p>`;
+      const step = c.interval_s || 1;
+      const rows = pts.map((v, i) => [i * step, v, null, null, 1]);
+      return `<p class="h">Verlauf</p>` + chart(rows, 1, "Spannung", volt, "#29a8e8");
+    }
+    const end = log[log.length - 1][0];
+    const phases = new Set(log.map((r) => r[4]));
+    let h = `<p class="h">Verlauf · ${esc(c.action_label || "")}</p>`;
+    h += chart(log, 1, "Spannung", volt, "#29a8e8");
+    h += chart(log, 2, "Strom", amp, null);
+    h += chart(log, 3, phases.has(2) ? "Menge (Phase)" : "Geladen", (v) => `${v} mAh`, null, c.capacity_mah);
+    h += `<div class="leg m">`;
+    if (phases.has(1)) h += `<span><i style="background:${PHASE_COLOR[1]}"></i>Laden</span>`;
+    if (phases.has(2)) h += `<span><i style="background:${PHASE_COLOR[2]}"></i>Entladen</span>`;
+    if (phases.has(3)) h += `<span><i style="background:${PHASE_COLOR[3]}"></i>Pause</span>`;
+    if (c.capacity_mah) h += `<span><i style="height:0;border-top:2px dashed var(--muted);border-radius:0"></i>Kapazität ${c.capacity_mah} mAh</span>`;
+    h += `<span style="margin-left:auto">${dur(end)}</span></div>`;
+    return h;
   }
 
   /* ----------------------------------------------------------- events */
@@ -461,12 +516,17 @@ class MC3000Card extends HTMLElement {
         const slot = Number(el.dataset.slot);
         const view = { name: "detail", slot, curve: undefined };
         this._go(view);
-        try {
-          view.curve = await this._ws("curve", { slot });
-        } catch (err) {
-          view.curve = null;
-        }
-        if (this._view === view) this._render();
+        const load = async () => {
+          try {
+            view.curve = await this._ws("curve", { slot });
+          } catch (err) {
+            if (view.curve === undefined) view.curve = null;
+          }
+          if (this._view !== view || !this.isConnected) return;
+          this._render();
+          view.refresh = setTimeout(load, 30000);
+        };
+        load();
         return;
       }
       case "stop":

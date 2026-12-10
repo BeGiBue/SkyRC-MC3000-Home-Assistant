@@ -40,6 +40,9 @@ POWER_LIMIT_W = 40.0
 # time". Longer gaps happen while HA restarts or the charger is out of reach.
 MAX_GAP_S = 90
 SESSION_SAVE_S = 300
+# chart samples kept per run; halved when full, so long runs stay small
+LOG_EVERY_S = 30
+LOG_MAX = 400
 DAY = 86400
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -94,6 +97,8 @@ class MC3000Manager:
         self.basic: p.BasicSettings | None = None
         self.version: dict[str, str] = {}
         self.banners: list[dict[str, Any]] = []
+        # chart of the last finished run per slot (memory only)
+        self.last_logs: dict[int, dict[str, Any]] = {}
         self.last_error: str | None = None
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
@@ -265,6 +270,7 @@ class MC3000Manager:
         if st.ir_mohm:
             sess["ir"] = st.ir_mohm
         changed = last != st.status
+        self._log_sample(sess, st, now, force=changed)
         sess["last_seen"] = now
         sess["last_status"] = st.status
         if st.is_error:
@@ -289,6 +295,33 @@ class MC3000Manager:
             sess["saved"] = now
             self._save()
 
+    def _log_sample(self, sess: dict[str, Any], st: p.SlotStatus, now: float, *, force: bool) -> None:
+        if not st.is_working and st.status != p.STATUS_DONE:
+            return
+        log = sess.setdefault("log", [])
+        step = LOG_EVERY_S * sess.get("log_scale", 1)
+        if log and not force and now - sess.get("log_ts", 0) < step:
+            return
+        sess["log_ts"] = now
+        t = max(0, round(now - sess.get("started", now)))
+        log.append([t, st.voltage_mv, abs(st.current_ma), st.capacity_mah, st.status])
+        if len(log) > LOG_MAX:
+            sess["log"] = log[::2] if len(log) % 2 else log[::2] + [log[-1]]
+            sess["log_scale"] = sess.get("log_scale", 1) * 2
+
+    def _keep_log(self, slot: int, sess: dict[str, Any] | None) -> None:
+        if sess and sess.get("log"):
+            self.last_logs[slot] = self._log_view(sess)
+
+    def _log_view(self, sess: dict[str, Any]) -> dict[str, Any]:
+        params = sess.get("params", {})
+        cap = params.get("capacity_mah")
+        return {
+            "log": sess.get("log", []),
+            "capacity_mah": int(cap / self.data["rules"]["capacity_cut_factor"]) if cap else None,
+            "action_label": r.ACTION_LABEL.get(sess["action"], sess["action"]),
+        }
+
     def _finish(
         self,
         slot: int,
@@ -299,6 +332,8 @@ class MC3000Manager:
         aborted: bool = False,
     ) -> None:
         self.data["sessions"].pop(slot, None)
+        self._log_sample(sess, st, _now(), force=True)
+        self._keep_log(slot, sess)
         now = time.time()
         action = sess["action"]
         code = sess.get("cell")
@@ -574,6 +609,7 @@ class MC3000Manager:
     async def stop(self, slot: int) -> None:
         await self.client.stop(1 << slot)
         sess = self.data["sessions"].pop(slot, None)
+        self._keep_log(slot, sess)
         if sess and sess.get("cell"):
             cell = self.data["cells"].get(sess["cell"])
             if cell is not None:
@@ -600,7 +636,16 @@ class MC3000Manager:
         self._notify_listeners()
 
     async def curve(self, slot: int) -> dict[str, Any]:
-        return await self.client.get_curve(slot)
+        """Device voltage curve plus our own samples (current, amount)."""
+        sess = self.data["sessions"].get(slot)
+        own = self._log_view(sess) if sess else self.last_logs.get(slot)
+        try:
+            res = await self.client.get_curve(slot)
+        except (ChargerNotConnected, TimeoutError, ValueError):
+            if not own:
+                raise
+            res = {"slot": slot, "interval_s": 0, "points_mv": []}
+        return {**res, **(own or {"log": []})}
 
     # ------------------------------------------------------------ cells
 

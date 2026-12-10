@@ -131,13 +131,24 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     await _poll(hass, entry)
     assert mgr.data["cells"]["AAP03"]["tests"][-1]["mah"] == 1800
 
-    await ws.send_json({"id": 9, "type": f"{DOMAIN}/cells"})
+    # chart: own samples with current and amount survive the end of the run
+    await ws.send_json({"id": 9, "type": f"{DOMAIN}/curve", "slot": 0})
+    cv = await ws.receive_json()
+    assert cv["success"], cv
+    cv = cv["result"]
+    assert cv["points_mv"] and cv["capacity_mah"] == 2500
+    phases = [row[4] for row in cv["log"]]
+    assert p.STATUS_DISCHARGE in phases and phases[-1] == p.STATUS_DONE
+    assert [row[3] for row in cv["log"] if row[4] == p.STATUS_DISCHARGE] == [1800]
+
+    await ws.send_json({"id": 10, "type": f"{DOMAIN}/cells"})
     res = await ws.receive_json()
+    assert res.get("success"), res
     c = [x for x in res["result"]["cells"] if x["code"] == "AAP03"][0]
     assert c["health_pct"] == 72 and c["weak"] and c["suggest_capacity"] == 1800
 
     # weak warning in plan
-    await ws.send_json({"id": 10, "type": f"{DOMAIN}/plan", "action": "charge",
+    await ws.send_json({"id": 11, "type": f"{DOMAIN}/plan", "action": "charge",
                         "requests": [{"slot": 0, "cell": "AAP03"}]})
     pl = (await ws.receive_json())["result"]["plans"][0]
     assert pl["warnings"] and "schwach" in pl["warnings"][0]
@@ -148,12 +159,12 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     assert fake.basic.beep is False and fake.basic.fan == 3
 
     # subscribe pushes state
-    await ws.send_json({"id": 11, "type": f"{DOMAIN}/subscribe"})
+    await ws.send_json({"id": 12, "type": f"{DOMAIN}/subscribe"})
     assert (await ws.receive_json())["success"]
     ev = await ws.receive_json()
     assert ev["event"]["connected"] is True and len(ev["event"]["slots"]) == 4
 
-    await ws.send_json({"id": 12, "type": f"{DOMAIN}/reminders"})
+    await ws.send_json({"id": 13, "type": f"{DOMAIN}/reminders"})
     rem = (await ws.receive_json())["result"]["reminders"]
     assert any(x["kind"] == "weak" for x in rem)
 
