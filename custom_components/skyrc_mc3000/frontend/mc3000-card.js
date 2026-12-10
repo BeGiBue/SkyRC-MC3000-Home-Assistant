@@ -281,8 +281,7 @@ class MC3000Card extends HTMLElement {
     if (!v.err && cell) {
       const m = this._model(cell.model);
       info = esc(m?.label || cell.model);
-      if (cell.retired) info = `<span class="bad">${esc(code)} ist ausgemustert</span>`;
-      else if (cell.weak) info += ` · <span class="warn">schwach</span>`;
+      if (cell.weak) info += ` · <span class="warn">schwach</span>`;
     }
     const prefixes = (this._state.models || []).filter((m) => m.numbered);
     let h = `<p class="h">Schacht ${slot + 1}${st && !st.stale ? " (" + volt(st.voltage_mv) + ")" : ""} · Akku ${v.i + 1} von ${v.queue.length}</p>
@@ -456,10 +455,6 @@ class MC3000Card extends HTMLElement {
           const cell = this._state.cells?.[code];
           if (!cell) {
             v.err = code ? `${code} ist nicht angelegt` : "Kürzel und Nummer eingeben";
-            return this._render();
-          }
-          if (cell.retired) {
-            v.err = `${code} ist ausgemustert`;
             return this._render();
           }
           if (v.requests.some((r) => r.cell === code)) {

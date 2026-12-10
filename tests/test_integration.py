@@ -268,9 +268,6 @@ async def test_delete_cell(hass: HomeAssistant, setup, hass_ws_client):
     assert sorted(mgr.data["cells"]) == ["AA01", "AA03"]
 
     mgr.create_series("18", 3, 1, 3000)
-    await ws.send_json({"id": 2, "type": f"{DOMAIN}/cell_retire", "codes": ["18-01", "18-02"], "retired": True})
-    assert (await ws.receive_json())["success"]
-    assert mgr.data["cells"]["18-01"]["retired"] and not mgr.data["cells"]["18-03"].get("retired")
 
     # running cells are refused, unknown codes reported, nothing deleted then
     mgr.data["sessions"][0] = {"cell": "AA01", "model": "AA", "action": "charge", "started": 0}

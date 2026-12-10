@@ -434,8 +434,6 @@ def type_ir_median(peers: list[dict[str, Any]]) -> float | None:
     """
     vals = []
     for c in peers:
-        if c.get("retired"):
-            continue
         irs = [x for x in c.get("ir", []) if x]
         if irs:
             vals.append(statistics.median(irs[-3:]))
@@ -544,9 +542,6 @@ def plan_start(
         st = statuses.get(req.slot)
         if req.cell and cell is None:
             plan.reason = f"Akku {req.cell} ist nicht angelegt"
-            continue
-        if cell and cell.get("retired"):
-            plan.reason = f"{req.cell} ist ausgemustert"
             continue
         if req.cell:
             code = req.cell

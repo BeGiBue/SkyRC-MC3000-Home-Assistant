@@ -76,7 +76,7 @@ Das MC3000-Handbuch nennt für den Akkutyp Eneloop keine eigenen Voreinstellunge
 
 ## Zustand der Akkus
 
-Die Kapazität stammt nur aus Kapazitätstests, weil eine normale Ladung von Ladestand abhängt. Innenwiderstand und Zyklen zählt jede abgeschlossene Ladung. Als schwach gilt ein Li-Ion-Akku unter 80 % und ein NiMH-Akku unter 75 % der Nennkapazität, oder ein Akku, dessen Innenwiderstand mehr als 50 % über den ersten Messungen liegt. Damit auch ein Akku auffällt, der schon schlecht angelegt wird, vergleicht die Integration den Innenwiderstand zusätzlich mit den anderen Akkus desselben Typs: Liegen zwei der letzten drei Messungen mehr als 50 % über deren Median, gilt er als schwach. Eine einzelne Ausreißer-Messung reicht nicht. Der Vergleich braucht mindestens drei andere Akkus des Typs mit Messwerten. Schwache Akkus lassen sich weiter laden, die Karte weist aber darauf hin. Ausgemusterte Akkus lassen sich nicht mehr starten.
+Die Kapazität stammt nur aus Kapazitätstests, weil eine normale Ladung von Ladestand abhängt. Innenwiderstand und Zyklen zählt jede abgeschlossene Ladung. Als schwach gilt ein Li-Ion-Akku unter 80 % und ein NiMH-Akku unter 75 % der Nennkapazität, oder ein Akku, dessen Innenwiderstand mehr als 50 % über den ersten Messungen liegt. Damit auch ein Akku auffällt, der schon schlecht angelegt wird, vergleicht die Integration den Innenwiderstand zusätzlich mit den anderen Akkus desselben Typs: Liegen zwei der letzten drei Messungen mehr als 50 % über deren Median, gilt er als schwach. Eine einzelne Ausreißer-Messung reicht nicht. Der Vergleich braucht mindestens drei andere Akkus des Typs mit Messwerten. Schwache Akkus lassen sich weiter laden, die Karte weist aber darauf hin.
 
 ## Automationen
 

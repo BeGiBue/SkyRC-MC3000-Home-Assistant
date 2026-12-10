@@ -73,13 +73,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font-weight:500;color:var(--muted);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
 td{padding:8px;border-bottom:1px solid var(--surface);vertical-align:middle}
 tr.click{cursor:pointer}tr.click:hover{background:var(--surface)}
-tr.ret{color:var(--muted)}
 .hb{height:6px;border-radius:999px;background:var(--surface);width:90px;display:inline-block;vertical-align:middle;margin-right:6px;border:1px solid var(--line)}
 .hb i{display:block;height:6px;border-radius:999px}
 .tag{font-size:12px;padding:2px 10px;border-radius:999px;white-space:nowrap;border:1px solid currentColor}
 .t-ok{color:var(--petrol-text)}
 .t-weak{color:var(--ink);background:var(--amber);border-color:var(--amber)}
-.t-ret{color:var(--alarm)}
 .t-run{color:var(--on-petrol);background:var(--petrol);border-color:var(--petrol)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
@@ -221,7 +219,7 @@ class MC3000Panel extends HTMLElement {
         <td><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
           .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(l)}</option>`)
           .join("")}</select></td>
-        <td><input type="number" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
+        <td><input type="number" step="10" min="0" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
         <td><input type="number" data-t="${i}.max_ma" value="${t.max_ma ?? ""}" placeholder="3000" style="width:80px"></td>
         <td><input type="number" data-t="${i}.test_cut_mv" value="${t.test_cut_mv ?? ""}" placeholder="Regel" style="width:80px"></td>
         <td>${t.used || 0}${t.numbered === false ? ` <span class="muted">(nur ohne Nr.)</span>` : ""}</td>
@@ -257,9 +255,7 @@ class MC3000Panel extends HTMLElement {
         const n = this._picked.size;
         h += `<div class="msg warn" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <b style="font-weight:500">${n} ausgewählt</b><span style="flex:1"></span>
-          <button class="b" data-a="bulk-retire" data-on="1">Ausmustern</button>
-          <button class="b" data-a="bulk-retire" data-on="0">Reaktivieren</button>
-          ${this._bulkConfirm ? `<button class="b d" data-a="bulk-del-yes">${n} Akkus wirklich löschen</button>` : `<button class="b d" data-a="bulk-del">Löschen</button>`}
+          ${this._bulkConfirm ? `<span>Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="bulk-del-yes">${n} Akkus wirklich löschen</button>` : `<button class="b d" data-a="bulk-del">Löschen</button>`}
           <button class="b" data-a="bulk-clear">Auswahl aufheben</button></div>`;
       }
       h += `<table><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Status</th></tr>`;
@@ -267,14 +263,12 @@ class MC3000Panel extends HTMLElement {
         const pct = c.health_pct;
         const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
         const running = c.code in (this._active || {});
-        const tag = c.retired
-          ? `<span class="tag t-ret">ausgemustert</span>`
-          : running
+        const tag = running
           ? `<span class="tag t-run">Schacht ${this._active[c.code] + 1}</span>`
           : c.weak
           ? `<span class="tag t-weak">schwach</span>`
           : `<span class="tag t-ok">ok</span>`;
-        h += `<tr class="click ${c.retired ? "ret" : ""}" data-a="edit" data-k="${esc(c.code)}">
+        h += `<tr class="click" data-a="edit" data-k="${esc(c.code)}">
           <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}></td>
           <td><b style="font-weight:500">${esc(c.code)}</b></td><td>${esc(c.model_label)}</td>
           <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} %${c.last_test?.estimated ? " (geschätzt)" : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
@@ -301,7 +295,7 @@ class MC3000Panel extends HTMLElement {
         <label class="f">Typ<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`).join("")}</select></label>
         <label class="f">Anzahl<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>
         <label class="f">Erste Nummer<input type="number" min="1" max="99" data-s="start" value="${s.start}"></label>
-        <label class="f">Nennkapazität (mAh)<input type="number" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
+        <label class="f">Nennkapazität (mAh)<input type="number" step="10" min="0" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
         <label class="f">Notiz (optional)<input data-s="note" value="${esc(s.note || "")}" placeholder="z. B. gekauft 2023"></label>
       </div>
       <p class="muted">Legt ${esc(codeOf(m.key, s.start))} bis ${esc(codeOf(m.key, last))} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
@@ -321,10 +315,9 @@ class MC3000Panel extends HTMLElement {
       h += `<div class="msg warn">Der letzte Test ergab ${c.last_test.mah} mAh. Ströme auf ${c.suggest_capacity} mAh anpassen?
         <button class="b" data-a="apply-suggest" style="margin-left:8px">Anpassen</button> <button class="b" data-a="no-suggest">Nein</button></div>`;
     h += `<div class="grid">
-      <label class="f">Nennkapazität laut Hersteller (mAh)<input type="number" data-e="nominal_mah" value="${e.nominal_mah}"></label>
+      <label class="f">Nennkapazität laut Hersteller (mAh)<input type="number" step="10" min="0" data-e="nominal_mah" value="${e.nominal_mah}"></label>
       <label class="f">Kapazität für die Berechnung (mAh)<input type="number" data-e="capacity_mah" value="${e.capacity_mah}"></label>
       <label class="f">Notiz<input data-e="note" value="${esc(e.note)}"></label>
-      <label class="chk" style="margin-top:20px"><input type="checkbox" data-e="retired" ${e.retired ? "checked" : ""}>ausgemustert (kann nicht mehr gestartet werden)</label>
     </div>`;
     h += `<h3>Werte je Aktion</h3><p class="muted">Leeres Feld: Wert aus der Regel. Eingetragener Wert: bleibt fest, auch wenn sich die Kapazität ändert.</p>`;
     if (e.previewError) h += `<div class="msg err">${esc(e.previewError)}</div>`;
@@ -343,7 +336,7 @@ class MC3000Panel extends HTMLElement {
     }
     h += `<div class="bar" style="margin-top:16px"><button class="b p" data-a="save">Speichern</button>
       <button class="b" data-a="back">Abbrechen</button><span style="flex:1"></span>
-      ${e.confirmDelete ? `<button class="b d" data-a="del-yes">Wirklich löschen</button>` : `<button class="b d" data-a="del">Löschen</button>`}</div></div>`;
+      ${e.confirmDelete ? `<span class="muted">Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="del-yes">Wirklich löschen</button>` : `<button class="b d" data-a="del">Löschen</button>`}</div></div>`;
 
     h += `<div class="card"><h2>Verlauf</h2>`;
     const tests = c.tests || [];
@@ -377,7 +370,6 @@ class MC3000Panel extends HTMLElement {
       nominal_mah: c.nominal_mah,
       capacity_mah: c.capacity_mah,
       note: c.note || "",
-      retired: c.retired,
       overrides: JSON.parse(JSON.stringify(c.overrides || {})),
     };
     await this._refreshPreview();
@@ -569,13 +561,6 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           await this._load();
           return this._flash("ok", `Gelöscht: ${res.deleted.join(", ")}`);
         }
-        case "bulk-retire": {
-          const on = el.dataset.on === "1";
-          const res = await this._ws("cell_retire", { codes: [...this._picked], retired: on });
-          this._picked.clear();
-          await this._load();
-          return this._flash("ok", `${on ? "Ausgemustert" : "Reaktiviert"}: ${res.codes.join(", ")}`);
-        }
         case "edit":
           return this._openEditor(el.dataset.k);
         case "back":
@@ -595,7 +580,6 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
             nominal_mah: Number(ed.nominal_mah),
             capacity_mah: Number(ed.capacity_mah),
             note: ed.note,
-            retired: !!ed.retired,
             overrides: this._cleanOverrides(),
           });
           const code = ed.cell.code;

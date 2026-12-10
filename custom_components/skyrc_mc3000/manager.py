@@ -121,6 +121,8 @@ class MC3000Manager:
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
         }
         r.set_models(self.data["types"])
+        for c in self.data["cells"].values():
+            c.pop("retired", None)  # feature removed
 
     def _save(self) -> None:
         data = dict(self.data)
@@ -670,7 +672,6 @@ class MC3000Manager:
             "family": model.family,
             "nominal_mah": cell.get("nominal_mah"),
             "capacity_mah": cell["capacity_mah"],
-            "retired": bool(cell.get("retired")),
             "note": cell.get("note", ""),
             "overrides": cell.get("overrides", {}),
             "weak": self._is_weak(code, cell),
@@ -688,7 +689,6 @@ class MC3000Manager:
             h = r.cell_health(c)
             out[code] = {
                 "model": c["model"],
-                "retired": bool(c.get("retired")),
                 "weak": self._is_weak(code, c),
                 "health_pct": h["health_pct"],
             }
@@ -718,7 +718,6 @@ class MC3000Manager:
             capacity_mah=cap,
             overrides=clean,
             note=str(payload.get("note", cell.get("note", "")))[:200],
-            retired=bool(payload.get("retired", cell.get("retired", False))),
         )
         self.data["cells"][code] = cell
         self._save()
@@ -750,17 +749,6 @@ class MC3000Manager:
             raise ValueError("Läuft gerade, erst stoppen: " + ", ".join(busy))
         for c in wanted:
             self.data["cells"].pop(c)
-        self._save()
-        self._notify_listeners()
-        return wanted
-
-    def set_retired(self, codes: list[str], retired: bool) -> list[str]:
-        wanted = [c if c in self.data["cells"] else r.canonical(c) for c in codes]
-        missing = [c for c in wanted if c not in self.data["cells"]]
-        if missing:
-            raise ValueError("Nicht gefunden: " + ", ".join(missing))
-        for c in wanted:
-            self.data["cells"][c]["retired"] = retired
         self._save()
         self._notify_listeners()
         return wanted
@@ -858,7 +846,7 @@ class MC3000Manager:
         out: list[dict[str, Any]] = []
         active = self.active_cells()
         for code, c in sorted(self.data["cells"].items()):
-            if c.get("retired") or code in active:
+            if code in active:
                 continue
             fam = r.MODELS[c["model"]].family
             last_charge = c.get("last_charge_ts") or c.get("created") or now

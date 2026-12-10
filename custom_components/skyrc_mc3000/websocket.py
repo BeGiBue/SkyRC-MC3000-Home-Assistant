@@ -38,7 +38,6 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_cell_save,
         ws_cell_series,
         ws_cell_delete,
-        ws_cell_retire,
         ws_cell_preview,
         ws_config_get,
         ws_config_save,
@@ -172,14 +171,13 @@ def ws_cells(hass, connection, msg):
         vol.Optional("nominal_mah"): vol.Any(None, int),
         vol.Optional("capacity_mah"): vol.Any(None, int),
         vol.Optional("note"): str,
-        vol.Optional("retired"): bool,
         vol.Optional("overrides"): dict,
     }
 )
 @websocket_api.require_admin
 @callback
 def ws_cell_save(hass, connection, msg):
-    payload = {k: msg[k] for k in ("nominal_mah", "capacity_mah", "note", "retired", "overrides") if k in msg}
+    payload = {k: msg[k] for k in ("nominal_mah", "capacity_mah", "note", "overrides") if k in msg}
     try:
         res = _mgr(hass, msg).save_cell(msg["code"], payload)
     except ValueError as err:
@@ -230,25 +228,6 @@ def ws_cell_delete(hass, connection, msg):
         _err(connection, msg, err)
         return
     connection.send_result(msg["id"], {"deleted": deleted})
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): f"{DOMAIN}/cell_retire",
-        ENTRY: str,
-        vol.Required("codes"): [str],
-        vol.Required("retired"): bool,
-    }
-)
-@websocket_api.require_admin
-@callback
-def ws_cell_retire(hass, connection, msg):
-    try:
-        done = _mgr(hass, msg).set_retired(msg["codes"], msg["retired"])
-    except ValueError as err:
-        _err(connection, msg, err)
-        return
-    connection.send_result(msg["id"], {"codes": done})
 
 
 @websocket_api.websocket_command(

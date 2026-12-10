@@ -11,6 +11,8 @@
 - Kapazitätstest nach Handbuch V1.20: Refresh für NiMH, Zyklus für Li-Ion, je 60 Minuten Pause, Li-Ion-Testende 3,00 V (pro Akkutyp änderbar). Erinnerung „Test fällig“ nach 10 Ladungen.
 - Innenwiderstand im Vergleich zum Akkutyp: Liegen zwei der letzten drei Messungen mehr als 50 % über dem Median der anderen Akkus desselben Typs, gilt der Akku als schwach. So fallen auch Akkus auf, die schon schlecht angelegt werden. Der Akku-Editor nennt den Grund.
 - Verlauf in der Schacht-Ansicht: Spannung, Strom und Lade- bzw. Entlademenge mit der Kapazität als Linie, Laden und Entladen farblich getrennt. Wird alle 30 Sekunden aktualisiert und bleibt nach dem Ende sichtbar, bis Home Assistant neu startet.
+- „Ausmustern“ entfällt. Wer einen Akku nicht mehr nutzt, löscht ihn. Die Löschbestätigung weist darauf hin, dass Tests und Verlauf dabei verloren gehen. Schon ausgemusterte Akkus sind nach dem Update wieder normal startbar.
+- Nennkapazität lässt sich in 10-mAh-Schritten einstellen.
 - Lizenz AGPL-3.0-only wie die übrigen BeGiBue-Projekte. Der Apache-2.0-Hinweis für das Protokoll bleibt in NOTICE.
 
 ## 0.2.3

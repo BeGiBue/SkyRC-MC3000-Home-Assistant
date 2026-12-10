@@ -3,10 +3,9 @@
 from custom_components.skyrc_mc3000 import rules as r
 
 
-def cell(ir=(), tests=(), model="AA", nominal=2000, retired=False):
+def cell(ir=(), tests=(), model="AA", nominal=2000):
     return {"model": model, "nominal_mah": nominal, "capacity_mah": nominal,
-            "ir": list(ir), "tests": [{"mah": m, "ts": 0} for m in tests],
-            "retired": retired}
+            "ir": list(ir), "tests": [{"mah": m, "ts": 0} for m in tests]}
 
 
 PEERS = [cell(ir=[40, 41, 39]), cell(ir=[42]), cell(ir=[38, 40])]
@@ -26,7 +25,7 @@ def test_ir_against_type_needs_two_of_last_three():
 
 
 def test_ir_type_needs_three_peers_with_readings():
-    few = PEERS[:2] + [cell(), cell(ir=[100], retired=True)]
+    few = PEERS[:2] + [cell()]
     assert r.type_ir_median(few) is None
     assert not r.is_weak(cell(ir=[95, 97, 99]), peers=few)
 
