@@ -84,7 +84,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-Der Workflow testet, prüft mit hassfest und der HACS-Prüfung, baut `skyrc_mc3000.zip` und legt das GitHub-Release mit den Notizen aus dem Changelog an.
+Alternativ auf GitHub unter Actions → Release → „Run workflow“ die Version eingeben, dann legt der Workflow den Tag selbst an. Der Workflow testet, prüft mit hassfest und der HACS-Prüfung, baut `skyrc_mc3000.zip` und legt das GitHub-Release mit den Notizen aus dem Changelog an.
 
 ## Protokoll
 
