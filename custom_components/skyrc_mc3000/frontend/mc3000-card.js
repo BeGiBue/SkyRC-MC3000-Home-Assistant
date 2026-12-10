@@ -174,7 +174,7 @@ const STATUS_DE = { standby: "Bereit", charging: "Lädt", discharging: "Entlädt
 
 const CSS = `
 /* All colours come from the Home Assistant theme. */
-:host{display:block}
+:host{display:block;height:100%}
 .dev{--surface:var(--ha-card-background,var(--card-background-color,#ffffff));--ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);
   --raised:color-mix(in srgb,var(--ink) 6%,transparent);--line:color-mix(in srgb,var(--ink) 38%,transparent);
   --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#ffffff);--petrol-text:var(--primary-color,#03a9f4);
@@ -183,7 +183,7 @@ const CSS = `
 /* The card surface is a real <ha-card>, so themes, card-mod rules and glass
    effects reach it like any other card. Only where ha-card is missing (card
    outside Home Assistant) a plain div copies its look from the variables. */
-.dev{padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
+.dev{box-sizing:border-box;height:100%;padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:auto;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
 div.dev{isolation:isolate;background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none)}
 div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
@@ -255,6 +255,14 @@ class MC3000Card extends HTMLElement {
   }
   getCardSize() {
     return 9;
+  }
+  // Sections view: suggested size half a section, resizable up to the full
+  // width; the height follows the content unless the user sets rows.
+  getGridOptions() {
+    return { columns: 6, min_columns: 6, max_columns: 12, rows: "auto", min_rows: 4 };
+  }
+  getLayoutOptions() {
+    return { grid_columns: 2, grid_min_columns: 2, grid_rows: "auto" };
   }
   set hass(hass) {
     this._hass = hass;

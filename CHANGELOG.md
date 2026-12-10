@@ -2,6 +2,7 @@
 
 ## Unveröffentlicht
 
+- Dashboard-Karte in der Abschnittsansicht: Vorschlag halbe Breite, frei vergrößerbar bis zur vollen Breite; die Karte füllt die eingestellte Fläche. Ab etwa 760 px Breite erscheint die breite Ansicht mit Diagrammen je Schacht.
 - Diagramme: Achsenzahlen in normaler Textfarbe (im dunklen Theme besser lesbar), nur die Einheiten farbig. Die Prognose nimmt höchstens ein Drittel der bisherigen Laufzeit ein; liegt das Ende weiter weg, steht „Ende 00:30 →“ am Rand. Diagramme füllen immer die volle Breite, auch nach Größenänderungen.
 
 ## 0.4.5
