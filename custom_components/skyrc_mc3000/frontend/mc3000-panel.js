@@ -41,6 +41,21 @@ const RULE_LABELS = [
   ]],
 ];
 
+// "Fällig" column: Li-Ion recharge after idle time, capacity test by date
+// or (NiMH) after a number of charges, whichever comes first.
+function dueText(d) {
+  if (!d) return "–";
+  const now = Date.now() / 1000;
+  const when = (ts) => (ts <= now ? `<b class="due">jetzt</b>` : date(ts));
+  const parts = [];
+  if (d.charge_ts) parts.push(`Nachladen ${when(d.charge_ts)}`);
+  let t = `Test ${when(d.test_ts)}`;
+  if (d.test_charges_left === 0) t = `Test <b class="due">jetzt</b>`;
+  else if (d.test_charges_left != null && d.test_ts > now) t += ` <span class="muted">oder nach ${d.test_charges_left} ${d.test_charges_left === 1 ? "Ladung" : "Ladungen"}</span>`;
+  parts.push(t);
+  return parts.join("<br>");
+}
+
 const WEAK_TEXT = {
   capacity: (c) => `Kapazität bei ${c.health_pct} % der Nennkapazität`,
   ir_rise: (c) => `Innenwiderstand von ${c.ir_base_mohm} auf ${c.ir_mohm} mΩ gestiegen`,
@@ -77,6 +92,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--surface)}
 .hb i{display:block;height:6px;border-radius:999px}
 .tag{font-size:12px;padding:2px 10px;border-radius:999px;white-space:nowrap;border:1px solid currentColor}
 .t-ok{color:var(--petrol-text)}
+.due{font-weight:500;background:var(--amber);color:#14324a;border-radius:999px;padding:0 6px}
 .t-weak{color:var(--ink);background:var(--amber);border-color:var(--amber)}
 .t-run{color:var(--on-petrol);background:var(--petrol);border-color:var(--petrol)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
@@ -258,7 +274,7 @@ class MC3000Panel extends HTMLElement {
           ${this._bulkConfirm ? `<span>Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="bulk-del-yes">${n} Akkus wirklich löschen</button>` : `<button class="b d" data-a="bulk-del">Löschen</button>`}
           <button class="b" data-a="bulk-clear">Auswahl aufheben</button></div>`;
       }
-      h += `<table><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Status</th></tr>`;
+      h += `<table><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
       for (const c of list) {
         const pct = c.health_pct;
         const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
@@ -273,7 +289,7 @@ class MC3000Panel extends HTMLElement {
           <td><b style="font-weight:500">${esc(c.code)}</b></td><td>${esc(c.model_label)}</td>
           <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} %${c.last_test?.estimated ? " (geschätzt)" : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
           <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
-          <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${tag}</td></tr>`;
+          <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
       }
       h += `</table><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus. Zeile antippen zum Bearbeiten, Kästchen für mehrere auf einmal.</p>`;
       this._visible = list.map((c) => c.code);

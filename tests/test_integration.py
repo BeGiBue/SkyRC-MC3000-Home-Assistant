@@ -146,6 +146,10 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     assert res.get("success"), res
     c = [x for x in res["result"]["cells"] if x["code"] == "AAP03"][0]
     assert c["health_pct"] == 72 and c["weak"] and c["suggest_capacity"] == 1800
+    # NiMH: no recharge date, test by date or after 10 charges (counter reset by the test)
+    assert c["due"]["charge_ts"] is None and c["due"]["test_charges_left"] == 10
+    li = [x for x in res["result"]["cells"] if x["code"] == "18-02"][0]
+    assert li["due"]["charge_ts"] > li["due"]["test_ts"] - 365 * 86400
 
     # weak warning in plan
     await ws.send_json({"id": 11, "type": f"{DOMAIN}/plan", "action": "charge",

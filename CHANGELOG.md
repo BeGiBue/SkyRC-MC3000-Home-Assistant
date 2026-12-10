@@ -13,6 +13,7 @@
 - Verlauf in der Schacht-Ansicht: Spannung, Strom und Lade- bzw. Entlademenge mit der Kapazität als Linie, Laden und Entladen farblich getrennt. Wird alle 30 Sekunden aktualisiert und bleibt nach dem Ende sichtbar, bis Home Assistant neu startet.
 - „Ausmustern“ entfällt. Wer einen Akku nicht mehr nutzt, löscht ihn. Die Löschbestätigung weist darauf hin, dass Tests und Verlauf dabei verloren gehen. Schon ausgemusterte Akkus sind nach dem Update wieder normal startbar.
 - Nennkapazität lässt sich in 10-mAh-Schritten einstellen.
+- Spalte „Fällig“ in der Akkuliste: wann ein Li-Ion-Akku nachgeladen werden sollte und wann der nächste Kapazitätstest ansteht (bei NiMH auch nach wie vielen Ladungen).
 - Lizenz AGPL-3.0-only wie die übrigen BeGiBue-Projekte. Der Apache-2.0-Hinweis für das Protokoll bleibt in NOTICE.
 
 ## 0.2.3

@@ -675,6 +675,7 @@ class MC3000Manager:
             "note": cell.get("note", ""),
             "overrides": cell.get("overrides", {}),
             "weak": self._is_weak(code, cell),
+            "due": self.next_due(cell),
             "weak_reasons": r.weak_reasons(cell, self.data["rules"], self._peers(code, cell)),
             "ir_type_mohm": (round(m) if (m := r.type_ir_median(self._peers(code, cell))) else None),
             "suggest_capacity": suggestion,
@@ -839,6 +840,22 @@ class MC3000Manager:
         self._notify_listeners()
 
     # ------------------------------------------------------------ reminders
+
+    def next_due(self, cell: dict[str, Any]) -> dict[str, Any]:
+        """When the next recharge (Li-Ion idle) and capacity test are due."""
+        s = self.data["settings"]
+        now = time.time()
+        fam = r.MODELS[cell["model"]].family
+        out: dict[str, Any] = {"charge_ts": None, "test_ts": None, "test_charges_left": None}
+        if fam == r.FAMILY_LI:
+            last_charge = cell.get("last_charge_ts") or cell.get("created") or now
+            out["charge_ts"] = int(last_charge + s["li_idle_days"] * DAY)
+        tests = cell.get("tests", [])
+        last_test = tests[-1]["ts"] if tests else (cell.get("created") or now)
+        out["test_ts"] = int(last_test + s["test_due_days"] * DAY)
+        if fam == r.FAMILY_NI:
+            out["test_charges_left"] = max(0, int(s["ni_refresh_after"]) - int(cell.get("charges_since_test", 0)))
+        return out
 
     def reminders(self) -> list[dict[str, Any]]:
         now = time.time()
