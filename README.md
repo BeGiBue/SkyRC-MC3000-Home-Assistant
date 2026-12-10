@@ -2,7 +2,7 @@
 
 Steuert das Ladegerät SkyRC MC3000 per Bluetooth aus Home Assistant. Die Akkus bekommen Nummern, die Integration wählt Strom und Spannung passend zum Akku, verfolgt die Kapazität jeder Zelle und meldet, wenn ein Akku fertig ist.
 
-Status: frühe Version, mit simuliertem Lader getestet, noch nicht am echten Gerät. Den ersten Ladevorgang bitte beaufsichtigen.
+Status: frühe Version. Das Bluetooth-Protokoll ist am echten MC3000 (Firmware 1.25) getestet, die Integration in Home Assistant bisher mit simuliertem Lader. Den ersten Ladevorgang bitte beaufsichtigen.
 
 ## Was es kann
 
@@ -14,7 +14,9 @@ Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt. Da
 
 ## Voraussetzungen
 
-Home Assistant 2025.6 oder neuer mit Bluetooth. Steht der Lader weit vom HA-Rechner entfernt, reicht ein ESPHome-Bluetooth-Proxy in der Nähe. Der Proxy muss aktive Verbindungen erlauben (`bluetooth_proxy: active: true`). Proxys von Shelly-Geräten funktionieren nicht, weil sie nur mithören.
+Home Assistant 2025.6 oder neuer mit Bluetooth. Steht der Lader weit vom HA-Rechner entfernt, reicht ein ESPHome-Bluetooth-Proxy in der Nähe. Der Proxy muss aktive Verbindungen erlauben (`bluetooth_proxy: active: true`, bei ESP32 voreingestellt). Proxys von Shelly-Geräten funktionieren nicht, weil sie nur mithören.
+
+Den Scan-Modus der Proxys kannst du auf „Auto“ lassen. Ab Home Assistant 2026.6 fordert die Integration für den Lader selbst aktives Scannen an, andere Geräte bleiben davon unberührt. Findet die Einrichtung den Lader trotzdem nicht, gibst du seine Bluetooth-Adresse von Hand ein. `tools/mc3000_test.py --scan` zeigt sie an.
 
 Der MC3000 nimmt nur eine Bluetooth-Verbindung gleichzeitig an. Solange Home Assistant verbunden ist, kommt die SkyRC-App nicht auf den Lader.
 

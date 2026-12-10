@@ -1,21 +1,28 @@
-"""Config flow: Bluetooth discovery or manual pick from seen devices."""
+"""Config flow: Bluetooth discovery, pick from seen devices, or enter the address."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
 )
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
-from .const import CONF_ADDRESS, DEVICE_NAMES, DOMAIN, NAME
+from .const import CONF_ADDRESS, DEVICE_NAMES, DOMAIN, NAME, SERVICE_UUID
+
+MANUAL = "manual"
+ADDRESS_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 
 
 def _is_mc3000(info: BluetoothServiceInfoBleak) -> bool:
-    return bool(info.name) and any(n in info.name for n in DEVICE_NAMES)
+    if info.name and any(n in info.name for n in DEVICE_NAMES):
+        return True
+    return SERVICE_UUID in [u.lower() for u in info.service_uuids]
 
 
 class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -26,12 +33,12 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
         self._address: str | None = None
 
     async def async_step_bluetooth(self, discovery_info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
-        await self.async_set_unique_id(discovery_info.address)
+        await self.async_set_unique_id(discovery_info.address.upper())
         self._abort_if_unique_id_configured()
         if not _is_mc3000(discovery_info):
             return self.async_abort(reason="not_supported")
-        self._address = discovery_info.address
-        self.context["title_placeholders"] = {"name": f"{NAME} ({discovery_info.address[-5:]})"}
+        self._address = discovery_info.address.upper()
+        self.context["title_placeholders"] = {"name": f"{NAME} ({self._address[-5:]})"}
         return await self.async_step_confirm()
 
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -45,19 +52,44 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            address = user_input[CONF_ADDRESS]
-            await self.async_set_unique_id(address, raise_on_progress=False)
-            self._abort_if_unique_id_configured()
-            return self.async_create_entry(title=NAME, data={CONF_ADDRESS: address})
+            if user_input[CONF_ADDRESS] == MANUAL:
+                return await self.async_step_manual()
+            return await self._create(user_input[CONF_ADDRESS])
+
+        # The charger may send its name only on request. Ask the proxies for
+        # a short active sweep first (Home Assistant 2026.6 and newer).
+        if hasattr(bluetooth, "async_request_active_scan"):
+            await bluetooth.async_request_active_scan(self.hass, 10)
 
         current = self._async_current_ids(include_ignore=False)
         for info in async_discovered_service_info(self.hass, connectable=True):
-            if info.address in current or not _is_mc3000(info):
+            addr = info.address.upper()
+            if addr in current or not _is_mc3000(info):
                 continue
-            self._discovered[info.address] = f"{info.name} ({info.address}, {info.rssi} dBm)"
+            self._discovered[addr] = f"{info.name or 'ohne Namen'} ({addr}, {info.rssi} dBm)"
         if not self._discovered:
-            return self.async_abort(reason="no_devices_found")
+            return await self.async_step_manual()
+        options = {**self._discovered, MANUAL: "Adresse selbst eingeben"}
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): vol.In(self._discovered)}),
+            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): vol.In(options)}),
         )
+
+    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            address = user_input[CONF_ADDRESS].strip().upper().replace("-", ":")
+            if not ADDRESS_RE.match(address):
+                errors[CONF_ADDRESS] = "invalid_address"
+            else:
+                return await self._create(address)
+        return self.async_show_form(
+            step_id="manual",
+            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): str}),
+            errors=errors,
+        )
+
+    async def _create(self, address: str) -> ConfigFlowResult:
+        await self.async_set_unique_id(address, raise_on_progress=False)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(title=NAME, data={CONF_ADDRESS: address})

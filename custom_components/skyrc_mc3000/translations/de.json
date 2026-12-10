@@ -10,12 +10,21 @@
     "data": {
      "address": "Gerät"
     }
+   },
+   "manual": {
+    "title": "Adresse eingeben",
+    "description": "Bluetooth-Adresse des Laders, z. B. E0:E5:CF:5B:B6:F6. Das Testskript im Repo zeigt sie an.",
+    "data": {
+     "address": "Bluetooth-Adresse"
+    }
    }
   },
   "abort": {
    "already_configured": "Dieses Ladegerät ist schon eingerichtet.",
-   "no_devices_found": "Kein MC3000 in Bluetooth-Reichweite gefunden. Ist der Lader eingeschaltet und die SkyRC-App getrennt?",
    "not_supported": "Das Gerät ist kein MC3000."
+  },
+  "error": {
+   "invalid_address": "Ungültige Adresse. Format: AA:BB:CC:DD:EE:FF"
   }
  },
  "entity": {

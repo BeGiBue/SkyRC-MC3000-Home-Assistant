@@ -16,6 +16,14 @@ def _custom(enable_custom_integrations):
     yield
 
 
+REGISTERED = []
+
+
+def _fake_register(hass, cb, matcher, mode, *a, **kw):
+    REGISTERED.append(cb)
+    return lambda: None
+
+
 @pytest.fixture
 async def setup(hass: HomeAssistant):
     FakeClient.instances.clear()
@@ -25,9 +33,13 @@ async def setup(hass: HomeAssistant):
     with patch("custom_components.skyrc_mc3000.MC3000Client", FakeClient), \
          patch("custom_components.skyrc_mc3000.manager.POLL_INTERVAL_S", 0.05), \
          patch("homeassistant.components.bluetooth.async_setup", return_value=True), \
+         patch("homeassistant.components.bluetooth.async_register_callback", side_effect=_fake_register) as reg, \
          patch("homeassistant.components.bluetooth_adapters.async_setup", return_value=True, create=True):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
+        args = reg.call_args.args
+        assert args[2] == {"address": "AA:BB:CC:DD:EE:FF", "connectable": True}
+        assert args[3].name == "ACTIVE"
         yield entry
         await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()

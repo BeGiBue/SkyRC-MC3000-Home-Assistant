@@ -60,6 +60,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
     manager = MC3000Manager(hass, entry.entry_id, factory, entry.title)
     await manager.async_load()
     entry.runtime_data = manager
+
+    # Ask for active scanning for this one device. Since HA 2026.6, proxies in
+    # "Auto" mode then scan actively for it now and then. Every advertisement
+    # also wakes the reconnect loop.
+    def _seen(_info, _change) -> None:
+        manager.wake()
+
+    entry.async_on_unload(
+        bluetooth.async_register_callback(
+            hass,
+            _seen,
+            {"address": address.upper(), "connectable": True},
+            bluetooth.BluetoothScanningMode.ACTIVE,
+        )
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await manager.async_start()
 

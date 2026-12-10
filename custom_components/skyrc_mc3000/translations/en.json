@@ -10,12 +10,21 @@
     "data": {
      "address": "Device"
     }
+   },
+   "manual": {
+    "title": "Enter address",
+    "description": "Bluetooth address of the charger, e.g. E0:E5:CF:5B:B6:F6. The test script in the repo shows it.",
+    "data": {
+     "address": "Bluetooth address"
+    }
    }
   },
   "abort": {
    "already_configured": "This charger is already set up.",
-   "no_devices_found": "No MC3000 in Bluetooth range. Is it switched on and disconnected from the SkyRC app?",
    "not_supported": "This device is not an MC3000."
+  },
+  "error": {
+   "invalid_address": "Invalid address. Format: AA:BB:CC:DD:EE:FF"
   }
  },
  "entity": {

@@ -116,6 +116,12 @@ class MC3000Manager:
         })
 
     @callback
+    def wake(self) -> None:
+        """Advertisement seen: reconnect right away if we are not connected."""
+        if not self.client.connected:
+            self._wake.set()
+
+    @callback
     def _on_disconnect(self) -> None:
         self._wake.set()
         self._notify_listeners()
