@@ -120,6 +120,10 @@ class MC3000Manager:
             "reminder_sent": stored.get("reminder_sent", {}),
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
         }
+        for t in self.data["types"]:
+            # old start value for generic 18650 (taken from the Samsung 30Q)
+            if t.get("key") == "18" and t.get("label") == "18650 Li-Ion" and t.get("max_ma") == 3000:
+                t["max_ma"] = 1500
         r.set_models(self.data["types"])
         for c in self.data["cells"].values():
             c.pop("retired", None)  # feature removed

@@ -106,7 +106,9 @@ DEFAULT_TYPES: list[dict[str, Any]] = [
     {"key": "AAP", "label": "NiMH AA hohe Kapazität", "chem": "eneloop", "mah": 2450},
     {"key": "AAA", "label": "NiMH AAA", "chem": "eneloop", "mah": 750},
     {"key": "AAAP", "label": "NiMH AAA hohe Kapazität", "chem": "eneloop", "mah": 900},
-    {"key": "18", "label": "18650 Li-Ion", "chem": "liion", "mah": 3000, "max_ma": 3000},
+    # 1.5 A: below the max charge current of common high-capacity cells
+    # (Panasonic NCR18650B 1.625 A, Molicel M35A 1.7 A, Samsung 35E 2 A)
+    {"key": "18", "label": "18650 Li-Ion", "chem": "liion", "mah": 3000, "max_ma": 1500},
     {"key": "21", "label": "21700 Li-Ion", "chem": "liion", "mah": 5000, "max_ma": 3000},
     {"key": "LFP", "label": "LiFePO4", "chem": "lifepo4", "mah": 1500, "numbered": False},
 ]
@@ -295,8 +297,11 @@ def compute_params(
         p.charge_rest_min = int(r["test_rest_min"])
         p.discharge_rest_min = int(r["test_rest_min"])
         # The SkyRC app sets the charge stop current to the charge current
-        # in refresh and cycle mode.
-        p.charge_term_ma = p.charge_ma
+        # in refresh and cycle mode. For NiMH it is unused (the end is found
+        # by voltage); Li-Ion keeps the normal 10 % so the cell gets full and
+        # the measured capacity is not ~10 % short.
+        if model.family == FAMILY_NI:
+            p.charge_term_ma = p.charge_ma
 
     for k, v in (overrides or {}).items():
         if k in EDITABLE_FIELDS and v is not None:

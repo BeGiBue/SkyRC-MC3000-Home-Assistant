@@ -49,12 +49,13 @@ def test_rules_li():
     assert (c.charge_ma, c.charge_cut_mv) == (900, 4200)
     assert c.charge_term_ma == 100  # 10 % of 900 is below the 100 mA floor
     assert r.compute_params(m, 3000, "fast").charge_term_ma == 150
-    assert r.compute_params(m, 3000, "turbo").charge_term_ma == 300
     f = r.compute_params(m, 3000, "fast")
     assert f.charge_ma == 1500
     t3 = r.compute_params(m, 3000, "turbo")
-    assert t3.charge_ma == 3000
+    assert t3.charge_ma == 1500  # generic 18650: capped at 1.5 A
     t = r.compute_params(m, 3000, "test")
+    assert t.charge_term_ma == 100  # charged full, not stopped at CV start
+    assert r.compute_params(r.MODELS["AA"], 1900, "test").charge_term_ma == 950
     assert t.mode == p.Mode.CYCLE and t.discharge_ma == 600 and t.discharge_cut_mv == 3000
     assert (t.charge_rest_min, t.discharge_rest_min) == (60, 60)
     assert r.compute_params(r.MODELS["AA"], 1900, "test").mode == p.Mode.REFRESH
@@ -179,7 +180,7 @@ def test_cutoffs_and_no_trickle():
     big = r.compute_params(r.MODELS["21"], 5000, "test", overrides={"discharge_ma": 300})
     assert big.time_limit_min == 0  # would exceed one day: timer off
     q = r.compute_params(li, 3000, "turbo")
-    assert q.time_limit_min == 120  # 60 min x 1.5 + 30
+    assert q.time_limit_min == 210  # 120 min at 1.5 A x 1.5 + 30
     assert r.compute_params(r.MODELS["AA"], 1900, "test").trickle_ma == 0
 
 
