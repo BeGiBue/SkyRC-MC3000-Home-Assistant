@@ -6,6 +6,7 @@ Aufruf:
     python tools/mc3000_test.py --start 1     # Schacht 1: Eneloop-AA-Profil, 0,5 A laden
     python tools/mc3000_test.py --stop 1      # Schacht 1 stoppen
     python tools/mc3000_test.py --scan        # alle Bluetooth-LE-Geräte auflisten
+    python tools/mc3000_test.py --probe       # namenlose Geräte auf den MC3000-Dienst prüfen
 
 Vorher die SkyRC-App schließen und Home Assistant nicht mit dem Lader verbinden:
 der MC3000 nimmt nur eine Bluetooth-Verbindung an.
@@ -90,13 +91,47 @@ def show(st) -> str:
     )
 
 
+async def probe(limit: int) -> None:
+    """Connect briefly to unnamed devices and look for the MC3000 service FFE0."""
+    print("Suche Bluetooth-LE-Geräte (15 s) …")
+    found = await BleakScanner.discover(timeout=15, return_adv=True)
+    cands = sorted(
+        ((adv.rssi, dev) for dev, adv in found.values() if not (adv.local_name or dev.name) and adv.rssi > -90),
+        key=lambda x: x[0],
+        reverse=True,
+    )[:limit]
+    print(f"Prüfe {len(cands)} namenlose Geräte, je bis zu 10 s …")
+    hits = []
+    for rssi, dev in cands:
+        try:
+            async with asyncio.timeout(10):
+                async with BleakClient(dev) as c:
+                    uuids = {s.uuid.lower() for s in c.services}
+                    chars = {ch.uuid.lower() for s in c.services for ch in s.characteristics}
+                    ok = SERVICE in uuids and CHAR in chars
+                    print(f"  {dev.address} ({rssi} dBm): {'MC3000-Dienst gefunden' if ok else 'nein'}")
+                    if ok:
+                        hits.append(dev.address)
+        except Exception as err:  # noqa: BLE001
+            print(f"  {dev.address} ({rssi} dBm): keine Verbindung ({err.__class__.__name__})")
+    if hits:
+        print("\nKandidat(en):", ", ".join(hits))
+        print(f"Weiter mit: python tools/mc3000_test.py --address {hits[0]}")
+    else:
+        print("\nKein Gerät mit MC3000-Dienst. Ist der Lader noch mit dem Handy verbunden?")
+
+
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--address")
     ap.add_argument("--start", type=int, choices=[1, 2, 3, 4])
     ap.add_argument("--stop", type=int, choices=[1, 2, 3, 4])
     ap.add_argument("--scan", action="store_true", help="nur alle BLE-Geräte auflisten")
+    ap.add_argument("--probe", type=int, nargs="?", const=15, help="namenlose Geräte auf den MC3000-Dienst prüfen")
     args = ap.parse_args()
+    if args.probe:
+        await probe(args.probe)
+        return
     if args.scan:
         await find(show_all=True)
         return
