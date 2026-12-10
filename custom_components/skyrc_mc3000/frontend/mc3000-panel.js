@@ -1,4 +1,5 @@
 /* SkyRC MC3000 admin panel (sidebar). Uses Home Assistant theme variables. */
+(() => {
 const D = "skyrc_mc3000";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -82,7 +83,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--se
 class MC3000Panel extends HTMLElement {
   constructor() {
     super();
-    this._tab = "cells";
+    this._tab = "control";
     this._filter = { q: "", model: "", weak: false };
     this._picked = new Set();
     this.attachShadow({ mode: "open" });
@@ -93,6 +94,7 @@ class MC3000Panel extends HTMLElement {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
+    if (this._card) this._card.hass = h;
     if (first) this._load();
   }
   set panel(p) {
@@ -139,6 +141,7 @@ class MC3000Panel extends HTMLElement {
 
   _render() {
     const tabs = [
+      ["control", "Lader"],
       ["cells", "Akkus"],
       ["types", "Akkutypen"],
       ["rules", "Profile & Regeln"],
@@ -148,6 +151,7 @@ class MC3000Panel extends HTMLElement {
     let body = "";
     if (this._err) body = `<div class="msg err">${esc(this._err)}</div>`;
     else if (!this._cells) body = `<p class="muted">Lade …</p>`;
+    else if (this._tab === "control" && !this._edit) body = `<div id="ctl" style="max-width:520px"></div>`;
     else if (this._edit) body = this._editor();
     else if (this._tab === "cells") body = this._cellsTab();
     else if (this._tab === "types") body = this._typesTab();
@@ -160,6 +164,23 @@ class MC3000Panel extends HTMLElement {
       <div class="wrap"><div class="tabs">${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div>${msg}${body}</div>`;
+    this._mountCard();
+  }
+
+  _mountCard() {
+    const slot = this.shadowRoot.getElementById("ctl");
+    if (!slot) return;
+    if (!customElements.get("mc3000-card")) {
+      slot.innerHTML = `<p class="muted">Die Ladersteuerung lädt noch. Falls sie nicht erscheint, Seite neu laden.</p>`;
+      customElements.whenDefined("mc3000-card").then(() => this._render());
+      return;
+    }
+    if (!this._card) {
+      this._card = document.createElement("mc3000-card");
+      this._card.setConfig({ title: "Ladegerät", ...(this._entry ? { entry_id: this._entry } : {}) });
+    }
+    slot.appendChild(this._card);
+    this._card.hass = this._hass;
   }
 
   _models() {
@@ -619,3 +640,4 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
 }
 
 if (!customElements.get("mc3000-panel")) customElements.define("mc3000-panel", MC3000Panel);
+})();

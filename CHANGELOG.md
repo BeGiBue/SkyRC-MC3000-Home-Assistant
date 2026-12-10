@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Das Panel „Ladegerät“ zeigt als ersten Reiter die Ladersteuerung, dieselbe wie die Dashboard-Karte.
+- Karte und Panel laufen in eigenen Gültigkeitsbereichen und stören sich nicht, falls sie in einer Seite zusammen geladen werden.
+
 ## 0.2.1
 
 - Mehrfachauswahl in der Akkuliste: mehrere Akkus auf einmal löschen, ausmustern oder reaktivieren.

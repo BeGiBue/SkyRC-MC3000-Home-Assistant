@@ -1,4 +1,5 @@
 /* SkyRC MC3000 dashboard card. No external dependencies. */
+(() => {
 const DOMAIN = "skyrc_mc3000";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -493,3 +494,4 @@ if (!customElements.get("mc3000-card")) {
     description: "Ladegerät bedienen: Akkunummern eingeben, Profil wählen, starten.",
   });
 }
+})();
