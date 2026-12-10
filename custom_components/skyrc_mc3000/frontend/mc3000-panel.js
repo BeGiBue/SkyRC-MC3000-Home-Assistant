@@ -37,8 +37,15 @@ const RULE_LABELS = [
   ]],
   ["Grenze für „schwach“", [
     ["weak_li_pct", "Li-Ion unter (%)"], ["weak_ni_pct", "NiMH unter (%)"], ["weak_ir_rise_pct", "Innenwiderstand-Anstieg über (%)"],
+    ["weak_ir_type_pct", "Innenwiderstand über Typ-Median (%)"], ["weak_ir_type_hits", "… bei wie vielen der letzten 3 Messungen"],
   ]],
 ];
+
+const WEAK_TEXT = {
+  capacity: (c) => `Kapazität bei ${c.health_pct} % der Nennkapazität`,
+  ir_rise: (c) => `Innenwiderstand von ${c.ir_base_mohm} auf ${c.ir_mohm} mΩ gestiegen`,
+  ir_type: (c) => `Innenwiderstand ${c.ir_mohm} mΩ, andere ${c.model_label} liegen bei ${c.ir_type_mohm} mΩ`,
+};
 
 const CSS = `
 :host{display:block;min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;
@@ -308,6 +315,8 @@ class MC3000Panel extends HTMLElement {
     const pv = e.preview || {};
     let h = `<div class="bar"><button class="b" data-a="back">← Zurück</button></div>
       <div class="card"><h2>${esc(c.code)} · ${esc(c.model_label)}</h2>`;
+    const why = (c.weak_reasons || []).map((k) => WEAK_TEXT[k]?.(c)).filter(Boolean);
+    if (why.length) h += `<div class="msg warn">Schwach: ${esc(why.join("; "))}.</div>`;
     if (c.suggest_capacity && !e.dismissSuggest)
       h += `<div class="msg warn">Der letzte Test ergab ${c.last_test.mah} mAh. Ströme auf ${c.suggest_capacity} mAh anpassen?
         <button class="b" data-a="apply-suggest" style="margin-left:8px">Anpassen</button> <button class="b" data-a="no-suggest">Nein</button></div>`;

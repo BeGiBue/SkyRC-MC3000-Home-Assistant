@@ -379,7 +379,7 @@ class MC3000Manager:
                     h = r.cell_health(cell)
                     if h["health_pct"] is not None:
                         extra += f", {h['health_pct']} %"
-                    if r.is_weak(cell, self.data["rules"]):
+                    if self._is_weak(code, cell):
                         extra += ", schwach"
             else:
                 extra = "Kapazität nicht sicher gemessen, Home Assistant war am Ende der Entladung offline. Bitte Test wiederholen"
@@ -604,6 +604,13 @@ class MC3000Manager:
 
     # ------------------------------------------------------------ cells
 
+    def _peers(self, code: str, cell: dict[str, Any]) -> list[dict[str, Any]]:
+        return [c for k, c in self.data["cells"].items()
+                if k != code and c["model"] == cell["model"]]
+
+    def _is_weak(self, code: str, cell: dict[str, Any]) -> bool:
+        return r.is_weak(cell, self.data["rules"], self._peers(code, cell))
+
     def cell_view(self, code: str, cell: dict[str, Any]) -> dict[str, Any]:
         h = r.cell_health(cell)
         model = r.MODELS[cell["model"]]
@@ -621,7 +628,9 @@ class MC3000Manager:
             "retired": bool(cell.get("retired")),
             "note": cell.get("note", ""),
             "overrides": cell.get("overrides", {}),
-            "weak": r.is_weak(cell, self.data["rules"]),
+            "weak": self._is_weak(code, cell),
+            "weak_reasons": r.weak_reasons(cell, self.data["rules"], self._peers(code, cell)),
+            "ir_type_mohm": (round(m) if (m := r.type_ir_median(self._peers(code, cell))) else None),
             "suggest_capacity": suggestion,
             "last_charge_ts": cell.get("last_charge_ts"),
             "created": cell.get("created"),
@@ -635,7 +644,7 @@ class MC3000Manager:
             out[code] = {
                 "model": c["model"],
                 "retired": bool(c.get("retired")),
-                "weak": r.is_weak(c, self.data["rules"]),
+                "weak": self._is_weak(code, c),
                 "health_pct": h["health_pct"],
             }
         return out
@@ -819,7 +828,7 @@ class MC3000Manager:
             if fam == r.FAMILY_NI and int(c.get("charges_since_test", 0)) >= s["ni_refresh_after"]:
                 out.append({"key": f"refresh:{code}", "cell": code, "kind": "refresh",
                             "text": f"{code}: {c.get('charges_since_test')} Ladungen seit dem letzten Test. Ein Kapazitätstest frischt den Akku auf."})
-            if r.is_weak(c, self.data["rules"]):
+            if self._is_weak(code, c):
                 h = r.cell_health(c)
                 pct = f" ({h['health_pct']} %)" if h["health_pct"] is not None else ""
                 out.append({"key": f"weak:{code}", "cell": code, "kind": "weak",

@@ -202,6 +202,8 @@ DEFAULT_RULES: dict[str, Any] = {
     "weak_li_pct": 80,
     "weak_ni_pct": 75,
     "weak_ir_rise_pct": 50,
+    "weak_ir_type_pct": 50,
+    "weak_ir_type_hits": 2,
 }
 
 
@@ -424,17 +426,54 @@ def cell_health(cell: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def is_weak(cell: dict[str, Any], rules: dict[str, Any] | None = None) -> bool:
+def type_ir_median(peers: list[dict[str, Any]]) -> float | None:
+    """Median IR of other cells of the same type (each cell's current value).
+
+    Needs at least three cells with readings, otherwise there is nothing
+    sensible to compare against.
+    """
+    vals = []
+    for c in peers:
+        if c.get("retired"):
+            continue
+        irs = [x for x in c.get("ir", []) if x]
+        if irs:
+            vals.append(statistics.median(irs[-3:]))
+    return statistics.median(vals) if len(vals) >= 3 else None
+
+
+def weak_reasons(
+    cell: dict[str, Any],
+    rules: dict[str, Any] | None = None,
+    peers: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    """Why a cell counts as weak; empty list if it does not."""
     r = {**DEFAULT_RULES, **(rules or {})}
     h = cell_health(cell)
     fam = MODELS[cell["model"]].family
+    out = []
     limit = r["weak_ni_pct"] if fam == FAMILY_NI else r["weak_li_pct"]
     if h["health_pct"] is not None and h["health_pct"] < limit:
-        return True
-    if h["ir_mohm"] and h["ir_base_mohm"] and len(cell.get("ir", [])) >= 6:
+        out.append("capacity")
+    irs = [x for x in cell.get("ir", []) if x]
+    if h["ir_mohm"] and h["ir_base_mohm"] and len(irs) >= 6:
         if h["ir_mohm"] > h["ir_base_mohm"] * (1 + r["weak_ir_rise_pct"] / 100):
-            return True
-    return False
+            out.append("ir_rise")
+    med = type_ir_median(peers or [])
+    if med and irs:
+        cap = med * (1 + r["weak_ir_type_pct"] / 100)
+        hits = sum(1 for x in irs[-3:] if x > cap)
+        if hits >= min(3, max(1, int(r["weak_ir_type_hits"]))):
+            out.append("ir_type")
+    return out
+
+
+def is_weak(
+    cell: dict[str, Any],
+    rules: dict[str, Any] | None = None,
+    peers: list[dict[str, Any]] | None = None,
+) -> bool:
+    return bool(weak_reasons(cell, rules, peers))
 
 
 # ---------------------------------------------------------------- planner

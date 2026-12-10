@@ -9,6 +9,7 @@
 - Kapazitätstest Li-Ion: Hat Home Assistant das Ende der Entladung verpasst, wird die Kapazität aus der letzten Ladung geschätzt und als „geschätzt“ markiert. Bei NiMH bleibt es bei „nicht sicher gemessen“, weil die Lademenge dort deutlich über der Kapazität liegt.
 - Neues Logo: der Lader in der Draufsicht.
 - Kapazitätstest nach Handbuch V1.20: Refresh für NiMH, Zyklus für Li-Ion, je 60 Minuten Pause, Li-Ion-Testende 3,00 V (pro Akkutyp änderbar). Erinnerung „Test fällig“ nach 10 Ladungen.
+- Innenwiderstand im Vergleich zum Akkutyp: Liegen zwei der letzten drei Messungen mehr als 50 % über dem Median der anderen Akkus desselben Typs, gilt der Akku als schwach. So fallen auch Akkus auf, die schon schlecht angelegt werden. Der Akku-Editor nennt den Grund.
 - Lizenz AGPL-3.0-only wie die übrigen BeGiBue-Projekte. Der Apache-2.0-Hinweis für das Protokoll bleibt in NOTICE.
 
 ## 0.2.3
