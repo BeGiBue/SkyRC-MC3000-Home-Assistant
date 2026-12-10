@@ -22,7 +22,7 @@ Der MC3000 nimmt nur eine Bluetooth-Verbindung gleichzeitig an. Solange Home Ass
 
 ## Installation
 
-1. In HACS unter „Benutzerdefinierte Repositories“ diese Adresse als Typ „Integration“ eintragen, dann „SkyRC MC3000“ installieren. Ohne HACS den Ordner `custom_components/skyrc_mc3000` nach `config/custom_components/` kopieren.
+1. In HACS unter „Benutzerdefinierte Repositories“ diese Adresse als Typ „Integration“ eintragen, dann „SkyRC MC3000“ installieren. Ohne HACS `skyrc_mc3000.zip` aus dem neuesten Release nach `config/custom_components/skyrc_mc3000/` entpacken.
 2. Home Assistant neu starten.
 3. Lader einschalten, SkyRC-App schließen. HA findet den Lader meist selbst. Sonst unter Einstellungen → Geräte & Dienste → Integration hinzufügen → „SkyRC MC3000“.
 4. Im Panel „Ladegerät“ unter Einstellungen die iPhones für Benachrichtigungen auswählen.
@@ -74,6 +74,17 @@ Entitäten je Schacht: Status, Spannung, Strom, Kapazität, Temperatur, Innenwid
 ## Erster Test am Laptop
 
 `tools/mc3000_test.py` findet den Lader ohne Home Assistant, liest alle Schächte und kann einen Schacht mit 0,5 A NiMH-Laden starten. Anleitung steht oben im Skript.
+
+## Release erstellen
+
+Version in `custom_components/skyrc_mc3000/manifest.json` und einen Abschnitt in `CHANGELOG.md` eintragen, committen, dann einen Tag pushen:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Der Workflow testet, prüft mit hassfest und der HACS-Prüfung, baut `skyrc_mc3000.zip` und legt das GitHub-Release mit den Notizen aus dem Changelog an.
 
 ## Protokoll
 

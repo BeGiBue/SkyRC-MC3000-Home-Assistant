@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -35,7 +36,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 type MC3000ConfigEntry = ConfigEntry[MC3000Manager]
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
-VERSION_TAG = "0.1.0"
+# cache-busting for the frontend files, taken from manifest.json
+VERSION_TAG = json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:

@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0
+
+Erste Version.
+
+- Steuert den SkyRC MC3000 per Bluetooth, direkt oder über einen ESPHome-Proxy. Für den Lader fordert die Integration aktives Scannen an (ab Home Assistant 2026.6). Die Adresse lässt sich auch von Hand eingeben.
+- Akkuverwaltung mit selbst festgelegten Akkutypen und Kürzeln. Ströme werden pro Akku aus der Kapazität berechnet und lassen sich einzeln ändern.
+- Aktionen: Laden, Schnell laden, Lagerspannung und Kapazitätstest. NiMH-Akkus wie Eneloop und LADDA laufen mit dem Ladertyp „Eneloop“.
+- Nach dem Start prüft die Integration einige Sekunden lang Spannung, Akkutyp und Modus und stoppt den Schacht, wenn etwas nicht passt. Das ist nötig, weil der Lader im Standby veraltete Werte meldet.
+- Dashboard-Karte im Geräte-Look mit Nummernblock und Bestätigung vor dem Start. Verwaltungs-Panel in der Seitenleiste für Akkus, Akkutypen, Regeln, Erinnerungen und Einstellungen.
+- Benachrichtigungen bei „fertig“ und Fehlern, Erinnerungen zur Akkupflege, Schalter für die Signaltöne.
+- Testskript für den Laptop (`tools/mc3000_test.py`).
+
+Am echten Gerät (Firmware 1.25) getestet: Verbinden, Auslesen, Signaltöne, Laden und Kapazitätstest für NiMH, Starten und Stoppen. Noch nicht am Gerät getestet: Schnell laden und Lagerspannung für Li-Ion, die Integration selbst in Home Assistant.
