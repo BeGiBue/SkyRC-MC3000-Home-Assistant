@@ -40,7 +40,7 @@ const RULE_LABELS = [
 
 // "Fällig" column: Li-Ion recharge after idle time, capacity test by date
 // or (NiMH) after a number of charges, whichever comes first.
-function dueText(d) {
+function dueText(d, short = false) {
   if (!d) return "–";
   const now = Date.now() / 1000;
   const when = (ts) => (ts <= now ? `<b class="due">jetzt</b>` : date(ts));
@@ -48,9 +48,10 @@ function dueText(d) {
   if (d.charge_ts) parts.push(`Nachladen ${when(d.charge_ts)}`);
   let t = `Test ${when(d.test_ts)}`;
   if (d.test_charges_left === 0) t = `Test <b class="due">jetzt</b>`;
-  else if (d.test_charges_left != null && d.test_ts > now) t += ` <span class="muted">oder nach ${d.test_charges_left} ${d.test_charges_left === 1 ? "Ladung" : "Ladungen"}</span>`;
+  else if (d.test_charges_left != null && d.test_ts > now)
+    t += short ? ` <span class="muted">/ ${d.test_charges_left} Lad.</span>` : ` <span class="muted">oder nach ${d.test_charges_left} ${d.test_charges_left === 1 ? "Ladung" : "Ladungen"}</span>`;
   parts.push(t);
-  return parts.join("<br>");
+  return parts.join(short ? " · " : "<br>");
 }
 
 const WEAK_TEXT = {
@@ -116,6 +117,29 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mu
 .chk{display:flex;gap:8px;align-items:center;padding:4px 0}
 code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;font-size:14px}
 @media(max-width:700px){.hide-s{display:none}}
+.fbar input[data-f="q"]{width:200px}
+.fbar .sp{flex:1}
+.lst{display:none}
+.ci{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.ci-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.ci-d{font-size:13px}
+@media(max-width:700px){
+  .tbl{display:none}.lst{display:block}
+  .fbar input[data-f="q"]{flex:1 1 100%;width:auto}
+  .fbar select{flex:1 1 auto;min-width:0}
+  .fbar .sp{display:none}
+  .fbar .chk{flex:1 1 100%}
+  .fbar button{flex:1 1 40%}
+  .wrap{padding:12px}
+  /* editable and history tables become one box per row */
+  table.stack,table.stack tbody{display:block}
+  table.stack tr:first-child{display:none}
+  table.stack tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+  table.stack td{display:block;border:none;padding:0;min-width:0}
+  table.stack td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+  table.stack td.act,table.stack td.full{grid-column:1/-1}
+  table.stack input,table.stack select{width:100% !important;box-sizing:border-box}
+}
 `;
 
 class MC3000Panel extends HTMLElement {
@@ -246,20 +270,20 @@ class MC3000Panel extends HTMLElement {
       <p class="muted">Das Kürzel steht auf dem Aufkleber vor der Nummer, z. B. EneAA07. Endet es auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Die Kapazität ist der Startwert für neue Akkus dieses Typs. Typen, zu denen es schon Akkus gibt, lassen sich umbenennen, aber nicht löschen und nicht im Kürzel oder Ladertyp ändern.</p>
       <p class="muted">„NiMH (Eneloop-Typ)“ ist für Akkus mit geringer Selbstentladung wie Eneloop und LADDA, „NiMH“ für herkömmliche NiMH-Akkus.</p>
       <p class="muted">Max. Ladestrom aus dem Datenblatt begrenzt alle Ladestufen (der MC3000 schafft höchstens 3000 mA). Testende ist die Spannung, bis zu der der Kapazitätstest entlädt. Leer lassen heißt: Wert aus „Profile &amp; Regeln“.</p>
-      <table><tr><th>Kürzel</th><th>Bezeichnung</th><th>Ladertyp</th><th>Kapazität (mAh)</th><th>Max. Ladestrom (mA)</th><th>Testende (mV)</th><th>Akkus</th><th></th></tr>`;
+      <table class="stack"><tr><th>Kürzel</th><th>Bezeichnung</th><th>Ladertyp</th><th>Kapazität (mAh)</th><th>Max. Ladestrom (mA)</th><th>Testende (mV)</th><th>Akkus</th><th></th></tr>`;
     this._types.forEach((t, i) => {
       const used = t.used > 0;
       h += `<tr>
-        <td><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
-        <td><input data-t="${i}.label" value="${esc(t.label)}" style="width:150px"></td>
-        <td><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
+        <td data-label="Kürzel"><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
+        <td data-label="Bezeichnung"><input data-t="${i}.label" value="${esc(t.label)}" style="width:150px"></td>
+        <td data-label="Ladertyp" class="full"><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
           .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(l)}</option>`)
           .join("")}</select></td>
-        <td><input type="number" step="10" min="0" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
-        <td><input type="number" data-t="${i}.max_ma" value="${t.max_ma ?? ""}" placeholder="3000" style="width:80px"></td>
-        <td><input type="number" data-t="${i}.test_cut_mv" value="${t.test_cut_mv ?? ""}" placeholder="Regel" style="width:80px"></td>
-        <td>${t.used || 0}${t.numbered === false ? ` <span class="muted">(nur ohne Nr.)</span>` : ""}</td>
-        <td>${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
+        <td data-label="Kapazität (mAh)"><input type="number" step="10" min="0" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
+        <td data-label="Max. Ladestrom (mA)"><input type="number" data-t="${i}.max_ma" value="${t.max_ma ?? ""}" placeholder="3000" style="width:80px"></td>
+        <td data-label="Testende (mV)"><input type="number" data-t="${i}.test_cut_mv" value="${t.test_cut_mv ?? ""}" placeholder="Regel" style="width:80px"></td>
+        <td data-label="Akkus">${t.used || 0}${t.numbered === false ? ` <span class="muted">(nur ohne Nr.)</span>` : ""}</td>
+        <td class="act">${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
     });
     h += `</table><div class="bar" style="margin-top:12px"><button class="b" data-a="type-add">Typ hinzufügen</button>
       <span style="flex:1"></span><button class="b" data-a="types-reset">Verwerfen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
@@ -275,13 +299,13 @@ class MC3000Panel extends HTMLElement {
         (!f.model || c.model === f.model) &&
         (!f.weak || c.weak)
     );
-    let h = `<div class="card"><div class="bar">
-      <input data-f="q" placeholder="Suchen: AAP, 18, Notiz …" value="${esc(f.q)}" style="width:200px">
+    let h = `<div class="card"><div class="bar fbar">
+      <input data-f="q" placeholder="Suchen: AAP, 18, Notiz …" value="${esc(f.q)}">
       <select data-f="model"><option value="">Alle Typen</option>${this._models().map(
         (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`
       ).join("")}</select>
       <label class="chk"><input type="checkbox" data-f="weak" ${f.weak ? "checked" : ""}>nur schwache</label>
-      <span style="flex:1"></span><button class="b" data-a="single">Akku anlegen</button><button class="b p" data-a="series">Serie anlegen</button></div>`;
+      <span class="sp"></span><button class="b" data-a="single">Akku anlegen</button><button class="b p" data-a="series">Serie anlegen</button></div>`;
     if (this._series) h += this._seriesForm();
     if (!this._cells.length)
       h += `<p class="muted">Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an.</p>`;
@@ -294,7 +318,7 @@ class MC3000Panel extends HTMLElement {
           ${this._bulkConfirm ? `<span>Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="bulk-del-yes">${n} Akkus wirklich löschen</button>` : `<button class="b d" data-a="bulk-del">Löschen</button>`}
           <button class="b" data-a="bulk-clear">Auswahl aufheben</button></div>`;
       }
-      h += `<table><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
+      h += `<table class="tbl"><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
       for (const c of list) {
         const pct = c.health_pct;
         const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
@@ -311,7 +335,25 @@ class MC3000Panel extends HTMLElement {
           <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
           <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
       }
-      h += `</table><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus.</p>`;
+      h += `</table>`;
+      // phone: one compact row per battery instead of the wide table
+      h += `<div class="lst"><label class="chk" style="padding:6px 0"><input type="checkbox" data-a="pick-all" ${allPicked ? "checked" : ""}>alle auswählen</label>`;
+      for (const c of list) {
+        const pct = c.health_pct;
+        const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
+        const running = c.code in (this._active || {});
+        const tag = running
+          ? `<span class="tag t-run">Schacht ${this._active[c.code] + 1}</span>`
+          : c.weak
+          ? `<span class="tag t-weak">schwach</span>`
+          : `<span class="tag t-ok">ok</span>`;
+        h += `<div class="ci click" data-a="edit" data-k="${esc(c.code)}">
+          <input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}>
+          <div class="ci-m"><div><b style="font-weight:500">${esc(c.code)}</b> <span class="muted">${esc(c.model_label)}</span></div>
+          <div class="muted">${pct == null ? "kein Test" : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} %`}</div>
+          <div class="ci-d">${dueText(c.due, true)}</div></div>${tag}</div>`;
+      }
+      h += `</div><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus.</p>`;
       this._visible = list.map((c) => c.code);
     }
     return h + `</div>`;
@@ -393,10 +435,10 @@ class MC3000Panel extends HTMLElement {
     const hist = [...(c.history || [])].reverse();
     if (!hist.length) h += `<p class="muted">Noch keine Ladevorgänge.</p>`;
     else {
-      h += `<table><tr><th>Datum</th><th>Aktion</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th></tr>`;
+      h += `<table class="stack"><tr><th>Datum</th><th>Aktion</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th></tr>`;
       for (const x of hist)
-        h += `<tr><td>${dt(x.ts)}</td><td>${ACTION_DE[x.action] || x.action}</td><td>${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
-          <td>${x.charged_mah ?? "–"} mAh</td><td class="hide-s">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td class="hide-s">${x.ir ? x.ir + " mΩ" : "–"}</td></tr>`;
+        h += `<tr><td data-label="Datum">${dt(x.ts)}</td><td data-label="Aktion">${ACTION_DE[x.action] || x.action}</td><td data-label="Ergebnis">${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
+          <td data-label="Geladen">${x.charged_mah ?? "–"} mAh</td><td data-label="Entladen">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td data-label="Innenwiderstand">${x.ir ? x.ir + " mΩ" : "–"}</td></tr>`;
       h += `</table>`;
     }
     return h + `</div>`;

@@ -2,6 +2,7 @@
 
 ## Unveröffentlicht
 
+- Panel auf dem Handy: Die Akkuliste zeigt eine kompakte Zeile je Akku statt der breiten Tabelle; Akkutypen und Verlauf eines Akkus werden zu einem Kasten je Zeile. Suche und Knöpfe brechen sauber um.
 - Die Dashboard-Karte lässt sich im Karteneditor einstellen: Titel, Ladegerät (bei mehreren) und Rücksprung zur Übersicht nach Sekunden. In der Kartenauswahl erscheint eine Vorschau.
 
 ## 0.4.4
