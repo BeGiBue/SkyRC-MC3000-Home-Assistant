@@ -1,59 +1,96 @@
 name: Release
 
+# Creates tag and GitHub release automatically when manifest.json on main
+# carries a version that has no release yet. Also works by tag push (v*) or
+# by hand (Actions -> Release -> Run workflow).
+
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version ohne v, z. B. 0.1.0 (muss in manifest.json stehen)"
+        description: "Version ohne v, z. B. 0.2.0 (muss in manifest.json stehen)"
         required: true
 
 permissions:
   contents: write
 
-jobs:
-  checks:
-    uses: ./.github/workflows/ci.yml
+concurrency:
+  group: release
+  cancel-in-progress: false
 
-  release:
-    needs: checks
+jobs:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      new: ${{ steps.v.outputs.new }}
     steps:
       - uses: actions/checkout@v4
-      - name: Version from tag
-        id: version
+      - id: v
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ -n "$INPUT_VERSION" ]; then version="${INPUT_VERSION#v}"; else version="${GITHUB_REF_NAME#v}"; fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
           manifest_version=$(python3 -c "import json;print(json.load(open('custom_components/skyrc_mc3000/manifest.json'))['version'])")
+          if [ -n "$INPUT_VERSION" ]; then
+            version="${INPUT_VERSION#v}"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$manifest_version"
+          fi
           if [ "$manifest_version" != "$version" ]; then
             echo "::error::Version $version passt nicht zu manifest.json ($manifest_version)"
             exit 1
           fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            new=false
+            echo "Release v$version gibt es schon, nichts zu tun."
+          else
+            new=true
+            echo "Neue Version v$version wird veröffentlicht."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: [version, checks]
+    if: needs.version.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Build zip
         run: |
           cd custom_components/skyrc_mc3000
           zip -r "$GITHUB_WORKSPACE/skyrc_mc3000.zip" . -x "__pycache__/*" "*/__pycache__/*"
       - name: Release notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           python3 - <<'PY'
           import os, re
           version = os.environ["VERSION"]
           text = open("CHANGELOG.md", encoding="utf-8").read()
           m = re.search(rf"^## {re.escape(version)}\b.*?$\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-          open("notes.md", "w", encoding="utf-8").write(m.group(1).strip() if m else "")
+          if not m:
+              raise SystemExit(f"CHANGELOG.md hat keinen Abschnitt '## {version}'")
+          open("notes.md", "w", encoding="utf-8").write(m.group(1).strip())
           PY
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-      - name: Create release
+      - name: Create tag and release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" skyrc_mc3000.zip \
+          gh release create "${{ needs.version.outputs.tag }}" skyrc_mc3000.zip \
             --target "$GITHUB_SHA" \
-            --title "${{ steps.version.outputs.version }}" \
+            --title "${{ needs.version.outputs.version }}" \
             --notes-file notes.md

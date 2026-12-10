@@ -80,14 +80,9 @@ Entitäten je Schacht: Status, Spannung, Strom, Kapazität, Temperatur, Innenwid
 
 ## Release erstellen
 
-Version in `custom_components/skyrc_mc3000/manifest.json` und einen Abschnitt in `CHANGELOG.md` eintragen, committen, dann einen Tag pushen:
+Neue Version in `custom_components/skyrc_mc3000/manifest.json` eintragen, in `CHANGELOG.md` einen Abschnitt `## <Version>` ergänzen und auf `main` pushen. Der Release-Workflow merkt, dass es zu dieser Version noch kein Release gibt. Er testet, prüft mit hassfest und der HACS-Prüfung, legt den Tag `v<Version>` an und veröffentlicht das Release mit `skyrc_mc3000.zip` und den Notizen aus dem Changelog. Pushes ohne neue Version lösen kein Release aus.
 
-```bash
-git tag v0.2.0
-git push origin v0.2.0
-```
-
-Alternativ auf GitHub unter Actions → Release → „Run workflow“ die Version eingeben, dann legt der Workflow den Tag selbst an. Der Workflow testet, prüft mit hassfest und der HACS-Prüfung, baut `skyrc_mc3000.zip` und legt das GitHub-Release mit den Notizen aus dem Changelog an.
+Von Hand geht es auch: Actions → Release → „Run workflow“.
 
 ## Protokoll
 
