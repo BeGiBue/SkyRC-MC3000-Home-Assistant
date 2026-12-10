@@ -85,7 +85,9 @@ class MC3000Manager:
             "sessions": {int(k): v for k, v in stored.get("sessions", {}).items()},
             "unlabeled": stored.get("unlabeled", []),
             "reminder_sent": stored.get("reminder_sent", {}),
+            "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
         }
+        r.set_models(self.data["types"])
 
     def _save(self) -> None:
         data = dict(self.data)
@@ -380,7 +382,7 @@ class MC3000Manager:
                 continue
             started_mask |= 1 << pl.slot
             self.data["sessions"][pl.slot] = {
-                "cell": pl.cell.upper() if pl.cell else None,
+                "cell": pl.cell or None,
                 "model": pl.model,
                 "action": action,
                 "started": time.time(),
@@ -518,8 +520,8 @@ class MC3000Manager:
         return out
 
     def save_cell(self, code: str, payload: dict[str, Any]) -> dict[str, Any]:
-        code = code.strip().upper()
-        model_key, _num = r.parse_code(code)
+        model_key, num = r.parse_code(code)
+        code = r.make_code(model_key, num)
         model = r.MODELS[model_key]
         cell = self.data["cells"].get(code, {"created": time.time()})
         cell["model"] = model_key
@@ -562,7 +564,7 @@ class MC3000Manager:
         return codes
 
     def delete_cell(self, code: str) -> None:
-        self.data["cells"].pop(code.upper(), None)
+        self.data["cells"].pop(r.canonical(code), None)
         self._save()
         self._notify_listeners()
 
@@ -585,6 +587,37 @@ class MC3000Manager:
                 "error": err,
             }
         return out
+
+    def save_types(self, types: list[dict[str, Any]]) -> None:
+        clean = []
+        for t in types:
+            item = {
+                "key": str(t.get("key", "")).strip(),
+                "label": str(t.get("label", "")).strip(),
+                "chem": t.get("chem"),
+                "mah": int(t.get("mah") or 0),
+            }
+            if t.get("numbered") is False:
+                item["numbered"] = False
+            clean.append(item)
+        r.validate_types(clean)
+        new = {t["key"]: t for t in clean}
+        for code, c in self.data["cells"].items():
+            t = new.get(c["model"])
+            if t is None:
+                raise ValueError(f"Typ {c['model']} wird noch von {code} benutzt")
+            if r.CHEM_BY_NAME[t["chem"]][0] != r.MODELS[c["model"]].family:
+                raise ValueError(f"{c['model']}: Akkufamilie kann nicht geändert werden, {code} existiert")
+        self.data["types"] = clean
+        r.set_models(clean)
+        self._save()
+        self._notify_listeners()
+
+    def types_view(self) -> list[dict[str, Any]]:
+        used: dict[str, int] = {}
+        for c in self.data["cells"].values():
+            used[c["model"]] = used.get(c["model"], 0) + 1
+        return [{**t, "numbered": t.get("numbered", True), "used": used.get(t["key"], 0)} for t in self.data["types"]]
 
     def save_config(self, rules: dict[str, Any] | None, settings: dict[str, Any] | None) -> None:
         if rules:

@@ -6,7 +6,7 @@ Status: frühe Version. Das Bluetooth-Protokoll ist am echten MC3000 (Firmware 1
 
 ## Was es kann
 
-Die Dashboard-Karte zeigt die vier Schächte und startet Ladevorgänge: Akkunummer eintippen (z. B. AAP07), Aktion wählen, bestätigen. Vor dem Start prüft sie die Spannung jedes Schachts. Ein 18650 mit 3,7 V wird nie mit einem Eneloop-Profil gestartet.
+Die Dashboard-Karte zeigt die vier Schächte und startet Ladevorgänge: Akkunummer eintippen (z. B. EneAA07), Aktion wählen, bestätigen. Vor dem Start prüft sie die Spannung jedes Schachts. Ein 18650 mit 3,7 V wird nie mit einem Eneloop-Profil gestartet.
 
 Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) legst du Akkus an, änderst Ströme pro Akku, siehst Kapazitätsverlauf und Innenwiderstand und stellst Benachrichtigungen ein.
 
@@ -38,16 +38,9 @@ Auf einem Wanddisplay wie TouchKio zusätzlich `reset_after: 15` setzen. Dann sp
 
 ## Akkunummern
 
-Die Nummer beginnt mit dem Kürzel der Bauform:
+Die Nummer auf dem Aufkleber beginnt mit dem Kürzel eines Akkutyps, zum Beispiel EneAA07 oder LaddaAA2450-07. Endet das Kürzel auf eine Ziffer, steht ein Bindestrich vor der Nummer. Groß- und Kleinschreibung spielt bei der Eingabe keine Rolle.
 
-| Kürzel | Akku | Rechenbasis |
-|---|---|---|
-| AA | Eneloop AA | 1900 mAh |
-| AAP | Eneloop Pro AA | 2500 mAh |
-| AAA | Eneloop AAA | 750 mAh |
-| AAAP | Eneloop Pro AAA | 930 mAh |
-| 18 | 18650 Li-Ion | 3000 mAh |
-| 21 | 21700 Li-Ion | 5000 mAh |
+Die Akkutypen legst du im Panel unter „Akkutypen“ selbst fest: Kürzel, Bezeichnung, Ladertyp und Kapazität als Startwert für neue Akkus. Für Eneloop und IKEA LADDA nimmst du den Ladertyp „NiMH (Eneloop-Typ)“. Mitgeliefert sind nur Beispieltypen (AA, AAP, AAA, AAAP, 18, 21), die du ändern oder löschen kannst, solange noch keine Akkus dazu angelegt sind.
 
 Die Kapazität lässt sich pro Akku ändern. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. Das gilt auch für LiFePO4.
 
@@ -55,7 +48,7 @@ Die Kapazität lässt sich pro Akku ändern. Unbeschriftete Akkus lädst du übe
 
 Beim Anlegen rechnet die Integration aus der Kapazität des Akkus:
 
-| | Li-Ion | Eneloop |
+| | Li-Ion | NiMH (LADDA) |
 |---|---|---|
 | Laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V, −ΔV 3 mV |
 | Schnell laden | 0,6 C, höchstens 3 A | – |
@@ -64,11 +57,11 @@ Beim Anlegen rechnet die Integration aus der Kapazität des Akkus:
 
 Abschaltung bei 45 °C und bei 120 % der Kapazität. Jeden Wert kannst du pro Akku überschreiben. Überschriebene Werte bleiben fest, auch wenn du später die Kapazität änderst. Die Regeln selbst stehen im Panel unter „Profile & Regeln“.
 
-Das MC3000-Handbuch nennt für Eneloops keine eigenen Voreinstellungen, nur die Standardladung mit 0,5 C. Daher stammen die Eneloop-Werte.
+Das MC3000-Handbuch nennt für den Akkutyp Eneloop keine eigenen Voreinstellungen, nur die Standardladung mit 0,5 C. Daher stammen die NiMH-Werte.
 
 ## Zustand der Akkus
 
-Die Kapazität stammt nur aus Kapazitätstests, weil eine normale Ladung von Ladestand abhängt. Innenwiderstand und Zyklen zählt jede abgeschlossene Ladung. Als schwach gilt ein Li-Ion-Akku unter 80 % und eine Eneloop unter 75 % der Nennkapazität, oder ein Akku, dessen Innenwiderstand mehr als 50 % über den ersten Messungen liegt. Schwache Akkus lassen sich weiter laden, die Karte weist aber darauf hin. Ausgemusterte Akkus lassen sich nicht mehr starten.
+Die Kapazität stammt nur aus Kapazitätstests, weil eine normale Ladung von Ladestand abhängt. Innenwiderstand und Zyklen zählt jede abgeschlossene Ladung. Als schwach gilt ein Li-Ion-Akku unter 80 % und ein NiMH-Akku unter 75 % der Nennkapazität, oder ein Akku, dessen Innenwiderstand mehr als 50 % über den ersten Messungen liegt. Schwache Akkus lassen sich weiter laden, die Karte weist aber darauf hin. Ausgemusterte Akkus lassen sich nicht mehr starten.
 
 ## Automationen
 
@@ -80,7 +73,7 @@ Entitäten je Schacht: Status, Spannung, Strom, Kapazität, Temperatur, Innenwid
 
 ## Erster Test am Laptop
 
-`tools/mc3000_test.py` findet den Lader ohne Home Assistant, liest alle Schächte und kann einen Schacht mit 0,5 A Eneloop-Laden starten. Anleitung steht oben im Skript.
+`tools/mc3000_test.py` findet den Lader ohne Home Assistant, liest alle Schächte und kann einen Schacht mit 0,5 A NiMH-Laden starten. Anleitung steht oben im Skript.
 
 ## Protokoll
 

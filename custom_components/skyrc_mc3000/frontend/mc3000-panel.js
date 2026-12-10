@@ -14,20 +14,13 @@ const FIELD_LABEL = {
 };
 const RESULT_DE = { done: "fertig", error: "Fehler", aborted: "abgebrochen", stopped: "gestoppt" };
 const ACTION_DE = { charge: "Laden", fast: "Schnell laden", storage: "Lagerspannung", test: "Kapazitätstest" };
-const MODELS = [
-  ["AA", "Eneloop AA", 1900],
-  ["AAP", "Eneloop Pro AA", 2500],
-  ["AAA", "Eneloop AAA", 750],
-  ["AAAP", "Eneloop Pro AAA", 930],
-  ["18", "18650 Li-Ion", 3000],
-  ["21", "21700 Li-Ion", 5000],
-];
+const codeOf = (key, n) => `${key}${/\d$/.test(key) ? "-" : ""}${String(n).padStart(2, "0")}`;
 const RULE_LABELS = [
   ["Li-Ion (18650, 21700)", [
     ["li_charge_c", "Laden (C)"], ["li_fast_c", "Schnell laden (C)"], ["li_test_c", "Test-Entladen (C)"],
     ["li_charge_cut_mv", "Ladeschluss (mV)"], ["li_discharge_cut_mv", "Entladeschluss (mV)"], ["li_storage_mv", "Lagerspannung (mV)"],
   ]],
-  ["Eneloop", [
+  ["NiMH (Ladertyp Eneloop oder NiMH)", [
     ["ni_charge_c", "Laden (C)"], ["ni_test_c", "Test-Entladen (C)"], ["ni_charge_cut_mv", "Ladeschluss (mV)"],
     ["ni_discharge_cut_mv", "Entladeschluss (mV)"], ["ni_delta_v_mv", "−ΔV (mV)"],
   ]],
@@ -38,7 +31,7 @@ const RULE_LABELS = [
     ["temp_cut_c", "Temperaturabschaltung (°C)"], ["capacity_cut_factor", "Kapazitätsgrenze (× Kapazität)"],
   ]],
   ["Grenze für „schwach“", [
-    ["weak_li_pct", "Li-Ion unter (%)"], ["weak_ni_pct", "Eneloop unter (%)"], ["weak_ir_rise_pct", "Innenwiderstand-Anstieg über (%)"],
+    ["weak_li_pct", "Li-Ion unter (%)"], ["weak_ni_pct", "NiMH unter (%)"], ["weak_ir_rise_pct", "Innenwiderstand-Anstieg über (%)"],
   ]],
 ];
 
@@ -142,6 +135,7 @@ class MC3000Panel extends HTMLElement {
   _render() {
     const tabs = [
       ["cells", "Akkus"],
+      ["types", "Akkutypen"],
       ["rules", "Profile & Regeln"],
       ["rem", `Erinnerungen${this._rem?.length ? " (" + this._rem.length + ")" : ""}`],
       ["settings", "Einstellungen"],
@@ -151,6 +145,7 @@ class MC3000Panel extends HTMLElement {
     else if (!this._cells) body = `<p class="muted">Lade …</p>`;
     else if (this._edit) body = this._editor();
     else if (this._tab === "cells") body = this._cellsTab();
+    else if (this._tab === "types") body = this._typesTab();
     else if (this._tab === "rules") body = this._rulesTab();
     else if (this._tab === "rem") body = this._remTab();
     else body = this._settingsTab();
@@ -162,25 +157,54 @@ class MC3000Panel extends HTMLElement {
         .join("")}</div>${msg}${body}</div>`;
   }
 
+  _models() {
+    return (this._cfg?.types || []).filter((t) => t.numbered !== false);
+  }
+
+  /* ------------------------------------------------------------- types */
+  _typesTab() {
+    if (!this._types) this._types = JSON.parse(JSON.stringify(this._cfg.types));
+    const chems = this._cfg.chem_labels || {};
+    let h = `<div class="card"><h2>Akkutypen</h2>
+      <p class="muted">Das Kürzel steht auf dem Aufkleber vor der Nummer, z. B. EneAA07. Endet es auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Die Kapazität ist der Startwert für neue Akkus dieses Typs. Typen, zu denen es schon Akkus gibt, lassen sich umbenennen, aber nicht löschen und nicht im Kürzel oder Ladertyp ändern.</p>
+      <p class="muted">„NiMH (Eneloop-Typ)“ ist für Akkus mit geringer Selbstentladung wie Eneloop und LADDA, „NiMH“ für herkömmliche NiMH-Akkus.</p>
+      <table><tr><th>Kürzel</th><th>Bezeichnung</th><th>Ladertyp</th><th>Kapazität (mAh)</th><th>Akkus</th><th></th></tr>`;
+    this._types.forEach((t, i) => {
+      const used = t.used > 0;
+      h += `<tr>
+        <td><input data-t="${i}.key" value="${esc(t.key)}" style="width:120px" ${used ? "disabled" : ""}></td>
+        <td><input data-t="${i}.label" value="${esc(t.label)}" style="width:180px"></td>
+        <td><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
+          .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(l)}</option>`)
+          .join("")}</select></td>
+        <td><input type="number" data-t="${i}.mah" value="${t.mah}" style="width:90px"></td>
+        <td>${t.used || 0}${t.numbered === false ? ` <span class="muted">(nur ohne Nr.)</span>` : ""}</td>
+        <td>${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
+    });
+    h += `</table><div class="bar" style="margin-top:12px"><button class="b" data-a="type-add">Typ hinzufügen</button>
+      <span style="flex:1"></span><button class="b" data-a="types-reset">Verwerfen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
+    return h;
+  }
+
   /* ------------------------------------------------------------- cells */
   _cellsTab() {
     const f = this._filter;
     let list = this._cells.filter(
       (c) =>
-        (!f.q || c.code.includes(f.q.toUpperCase()) || (c.note || "").toLowerCase().includes(f.q.toLowerCase())) &&
+        (!f.q || c.code.toLowerCase().includes(f.q.toLowerCase()) || (c.note || "").toLowerCase().includes(f.q.toLowerCase())) &&
         (!f.model || c.model === f.model) &&
         (!f.weak || c.weak)
     );
     let h = `<div class="card"><div class="bar">
       <input data-f="q" placeholder="Suchen: AAP, 18, Notiz …" value="${esc(f.q)}" style="width:200px">
-      <select data-f="model"><option value="">Alle Modelle</option>${MODELS.map(
-        ([k, l]) => `<option value="${k}" ${f.model === k ? "selected" : ""}>${l}</option>`
+      <select data-f="model"><option value="">Alle Typen</option>${this._models().map(
+        (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`
       ).join("")}</select>
       <label class="chk"><input type="checkbox" data-f="weak" ${f.weak ? "checked" : ""}>nur schwache</label>
       <span style="flex:1"></span><button class="b p" data-a="series">Serie anlegen</button></div>`;
     if (this._series) h += this._seriesForm();
     if (!this._cells.length)
-      h += `<p class="muted">Noch keine Akkus angelegt. Mit „Serie anlegen“ legst du z. B. AA01 bis AA16 in einem Schritt an.</p>`;
+      h += `<p class="muted">Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an.</p>`;
     else {
       h += `<table><tr><th>Nr.</th><th>Modell</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Status</th></tr>`;
       for (const c of list) {
@@ -207,20 +231,22 @@ class MC3000Panel extends HTMLElement {
 
   _seriesForm() {
     const s = this._series;
-    const m = MODELS.find((x) => x[0] === s.model);
-    const used = this._cells.filter((c) => c.model === s.model).map((c) => Number(c.code.slice(s.model.length)));
+    const m = this._models().find((x) => x.key === s.model) || this._models()[0];
+    if (!m) return `<p class="muted">Erst unter „Akkutypen“ einen Typ anlegen.</p>`;
+    s.model = m.key;
+    const used = this._cells.filter((c) => c.model === m.key).map((c) => Number(c.code.slice(m.key.length).replace("-", "")));
     const next = used.length ? Math.max(...used) + 1 : 1;
     if (!s.startTouched) s.start = next;
     const last = Number(s.start) + Number(s.count) - 1;
     return `<div class="card" style="background:var(--secondary-background-color)"><h3 style="margin-top:0">Neue Serie</h3>
       <div class="grid">
-        <label class="f">Modell<select data-s="model">${MODELS.map(([k, l]) => `<option value="${k}" ${s.model === k ? "selected" : ""}>${l} (${k})</option>`).join("")}</select></label>
+        <label class="f">Typ<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`).join("")}</select></label>
         <label class="f">Anzahl<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>
         <label class="f">Erste Nummer<input type="number" min="1" max="99" data-s="start" value="${s.start}"></label>
-        <label class="f">Nennkapazität (mAh)<input type="number" data-s="nominal" value="${s.nominal ?? m[2]}"></label>
+        <label class="f">Nennkapazität (mAh)<input type="number" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
         <label class="f">Notiz (optional)<input data-s="note" value="${esc(s.note || "")}" placeholder="z. B. gekauft 2023"></label>
       </div>
-      <p class="muted">Legt ${s.model}${String(s.start).padStart(2, "0")} bis ${s.model}${String(last).padStart(2, "0")} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
+      <p class="muted">Legt ${esc(codeOf(m.key, s.start))} bis ${esc(codeOf(m.key, last))} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
       <div class="bar"><button class="b p" data-a="series-save">Anlegen</button><button class="b" data-a="series-cancel">Abbrechen</button></div></div>`;
   }
 
@@ -361,7 +387,7 @@ class MC3000Panel extends HTMLElement {
       <h3>Erinnerungen</h3><div class="grid">
         <label class="f">Li-Ion nicht geladen seit (Tagen)<input type="number" data-n="li_idle_days" value="${s.li_idle_days}"></label>
         <label class="f">Kapazitätstest fällig nach (Tagen)<input type="number" data-n="test_due_days" value="${s.test_due_days}"></label>
-        <label class="f">Eneloop: Test nach (Ladungen)<input type="number" data-n="ni_refresh_after" value="${s.ni_refresh_after}"></label>
+        <label class="f">NiMH: Test nach (Ladungen)<input type="number" data-n="ni_refresh_after" value="${s.ni_refresh_after}"></label>
       </div>
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
       <div class="card"><h2>Ladegerät</h2>
@@ -396,6 +422,9 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           el?.setSelectionRange(pos, pos);
         }, 250);
       }
+    } else if (t.dataset.t && e.type === "change") {
+      const [i, k] = t.dataset.t.split(".");
+      this._types[Number(i)][k] = t.value;
     } else if (t.dataset.s && e.type === "change") {
       const s = this._series;
       if (t.dataset.s === "model") {
@@ -430,21 +459,22 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "tab":
           this._tab = el.dataset.k;
           this._edit = null;
+          this._types = null;
           return this._render();
         case "series":
-          this._series = { model: "AA", count: 4, start: 1, nominal: null, note: "" };
+          this._series = { model: this._models()[0]?.key, count: 4, start: 1, nominal: null, note: "" };
           return this._render();
         case "series-cancel":
           this._series = null;
           return this._render();
         case "series-save": {
           const s = this._series;
-          const m = MODELS.find((x) => x[0] === s.model);
+          const m = this._models().find((x) => x.key === s.model);
           const res = await this._ws("cell_series", {
             model: s.model,
             count: Number(s.count),
             start: Number(s.start),
-            nominal_mah: Number(s.nominal ?? m[2]),
+            nominal_mah: Number(s.nominal ?? m.mah),
             note: s.note || "",
           });
           this._series = null;
@@ -486,6 +516,22 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._edit = null;
           await this._load();
           return this._flash("ok", "Gelöscht.");
+        case "type-add":
+          this._types.push({ key: "", label: "", chem: "eneloop", mah: 2000, used: 0 });
+          return this._render();
+        case "type-del":
+          this._types.splice(Number(el.dataset.i), 1);
+          return this._render();
+        case "types-reset":
+          this._types = null;
+          return this._render();
+        case "types-save": {
+          const types = this._types.map(({ used, ...t }) => ({ ...t, mah: Number(t.mah) }));
+          await this._ws("types_save", { types });
+          this._types = null;
+          await this._load();
+          return this._flash("ok", "Akkutypen gespeichert.");
+        }
         case "rules-save": {
           const rules = {};
           this.shadowRoot.querySelectorAll("[data-r]").forEach((i) => (rules[i.dataset.r] = Number(i.value)));

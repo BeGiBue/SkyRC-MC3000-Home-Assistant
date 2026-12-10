@@ -6,6 +6,7 @@ const volt = (mv) => (mv == null ? "–" : (mv / 1000).toFixed(2).replace(".", "
 const amp = (ma) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", ",") + " A");
 const FAMILY_COLOR = { ni: "#639922", li: "#378ADD", lfp: "#D85A30" };
 const CHEM_FAMILY = { 0: "li", 1: "lfp", 2: "li", 3: "ni", 4: "ni", 6: "ni" };
+const codeOf = (pre, dig) => (pre && dig ? `${pre}${/\d$/.test(pre) ? "-" : ""}${dig.padStart(2, "0")}` : "");
 const STATUS_DE = { standby: "Bereit", charging: "Lädt", discharging: "Entlädt", resting: "Pause", done: "Fertig" };
 
 const CSS = `
@@ -232,8 +233,8 @@ class MC3000Card extends HTMLElement {
     const v = this._view;
     const slot = v.queue[v.i];
     const st = this._slots()[slot]?.status;
-    const code = (v.pre || "") + (v.dig || "");
-    const cell = this._state.cells?.[code];
+    const code = (v.pre || "") + (/\d$/.test(v.pre || "") && v.dig ? "-" : "") + (v.dig || "");
+    const cell = this._state.cells?.[codeOf(v.pre, v.dig)];
     let info = v.err ? `<span class="bad">${esc(v.err)}</span>` : "&nbsp;";
     if (!v.err && cell) {
       const m = this._model(cell.model);
@@ -244,7 +245,7 @@ class MC3000Card extends HTMLElement {
     const prefixes = (this._state.models || []).filter((m) => m.numbered);
     let h = `<p class="h">Schacht ${slot + 1}${st && !st.stale ? " (" + volt(st.voltage_mv) + ")" : ""} · Akku ${v.i + 1} von ${v.queue.length}</p>
       <div class="disp"><div class="code">${esc(code) || "–"}</div><div class="m">${info}</div></div>
-      <div class="g" style="grid-template-columns:repeat(${prefixes.length},1fr);margin-top:8px">`;
+      <div class="g" style="grid-template-columns:repeat(auto-fill,minmax(${prefixes.some((m) => m.key.length > 4) ? 96 : 52}px,1fr));margin-top:8px">`;
     for (const m of prefixes)
       h += `<button class="k ${m.key === v.pre ? "on" : ""}" style="font-size:13px;border-color:${
         m.key === v.pre ? "" : FAMILY_COLOR[m.family]
@@ -394,10 +395,10 @@ class MC3000Card extends HTMLElement {
       case "padok": {
         const slot = v.queue[v.i];
         if (a === "padok") {
-          const code = (v.pre || "") + (v.dig || "");
+          const code = codeOf(v.pre, v.dig);
           const cell = this._state.cells?.[code];
           if (!cell) {
-            v.err = code ? `${code} ist nicht angelegt` : "Nummer eingeben";
+            v.err = code ? `${code} ist nicht angelegt` : "Kürzel und Nummer eingeben";
             return this._render();
           }
           if (cell.retired) {

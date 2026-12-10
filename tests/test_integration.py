@@ -200,7 +200,7 @@ async def test_stale_standby_is_checked_after_start(hass: HomeAssistant, setup, 
                         "requests": [{"slot": 0, "cell": "1801"}]})
     res = (await ws.receive_json())["result"]["results"][0]
     assert res["ok"], res
-    assert mgr.data["sessions"][0]["cell"] == "1801"
+    assert mgr.data["sessions"][0]["cell"] == "18-01"
 
 
 async def test_profile_not_taken_is_stopped(hass: HomeAssistant, setup, hass_ws_client):
@@ -215,3 +215,31 @@ async def test_profile_not_taken_is_stopped(hass: HomeAssistant, setup, hass_ws_
     res = (await ws.receive_json())["result"]["results"][0]
     assert not res["ok"] and "nicht übernommen" in res["reason"]
     assert fake.slots[0].status == p.STATUS_STANDBY
+
+
+async def test_types_editable(hass: HomeAssistant, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    ws = await hass_ws_client(hass)
+    types = [
+        {"key": "EneAA", "label": "Eneloop AA", "chem": "eneloop", "mah": 1900},
+        {"key": "LaddaAA2450", "label": "LADDA AA 2450", "chem": "eneloop", "mah": 2450},
+        {"key": "18", "label": "18650", "chem": "liion", "mah": 3000},
+    ]
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/types_save", "types": types})
+    assert (await ws.receive_json())["success"]
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/cell_series", "model": "LaddaAA2450", "count": 2})
+    res = await ws.receive_json()
+    assert res["result"]["codes"] == ["LaddaAA2450-01", "LaddaAA2450-02"]
+    assert mgr.data["cells"]["LaddaAA2450-01"]["capacity_mah"] == 2450
+    # a used type cannot be removed
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/types_save", "types": types[:1] + types[2:]})
+    res = await ws.receive_json()
+    assert not res["success"] and "LaddaAA2450-01" in res["error"]["message"]
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/config_get"})
+    cfg = (await ws.receive_json())["result"]
+    assert [t["used"] for t in cfg["types"]] == [0, 2, 0]
+    # plan with lower-case input
+    await ws.send_json({"id": 5, "type": f"{DOMAIN}/plan", "action": "charge",
+                        "requests": [{"slot": 0, "cell": "laddaaa245001"}]})
+    pl = (await ws.receive_json())["result"]["plans"][0]
+    assert pl["cell"] == "LaddaAA2450-01" and pl["ok"], pl

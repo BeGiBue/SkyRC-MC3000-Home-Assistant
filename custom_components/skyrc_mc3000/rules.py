@@ -5,6 +5,7 @@ Pure Python, no Home Assistant imports, so it can be unit tested alone.
 
 from __future__ import annotations
 
+import re
 import statistics
 from dataclasses import dataclass, field
 from typing import Any
@@ -82,18 +83,76 @@ class BatteryModel:
     numbered: bool = True  # False: only offered via "ohne Nr."
 
 
-MODELS: dict[str, BatteryModel] = {
-    m.key: m
-    for m in (
-        BatteryModel("AA", "Eneloop AA", FAMILY_NI, Chem.ENELOOP, 1900),
-        BatteryModel("AAP", "Eneloop Pro AA", FAMILY_NI, Chem.ENELOOP, 2500),
-        BatteryModel("AAA", "Eneloop AAA", FAMILY_NI, Chem.ENELOOP, 750),
-        BatteryModel("AAAP", "Eneloop Pro AAA", FAMILY_NI, Chem.ENELOOP, 930),
-        BatteryModel("18", "18650 Li-Ion", FAMILY_LI, Chem.LIION, 3000),
-        BatteryModel("21", "21700 Li-Ion", FAMILY_LI, Chem.LIION, 5000),
-        BatteryModel("LFP", "LiFePO4", FAMILY_LFP, Chem.LIFE, 1500, numbered=False),
-    )
+CHEM_BY_NAME = {
+    "eneloop": (FAMILY_NI, Chem.ENELOOP),
+    "nimh": (FAMILY_NI, Chem.NIMH),
+    "liion": (FAMILY_LI, Chem.LIION),
+    "lifepo4": (FAMILY_LFP, Chem.LIFE),
 }
+CHEM_LABEL = {
+    "eneloop": "NiMH (Eneloop-Typ)",
+    "nimh": "NiMH",
+    "liion": "Li-Ion 4,2 V",
+    "lifepo4": "LiFePO4",
+}
+
+# Starting set; the user defines their own in the panel ("Akkutypen").
+DEFAULT_TYPES: list[dict[str, Any]] = [
+    {"key": "AA", "label": "NiMH AA", "chem": "eneloop", "mah": 1900},
+    {"key": "AAP", "label": "NiMH AA hohe Kapazität", "chem": "eneloop", "mah": 2450},
+    {"key": "AAA", "label": "NiMH AAA", "chem": "eneloop", "mah": 750},
+    {"key": "AAAP", "label": "NiMH AAA hohe Kapazität", "chem": "eneloop", "mah": 900},
+    {"key": "18", "label": "18650 Li-Ion", "chem": "liion", "mah": 3000},
+    {"key": "21", "label": "21700 Li-Ion", "chem": "liion", "mah": 5000},
+    {"key": "LFP", "label": "LiFePO4", "chem": "lifepo4", "mah": 1500, "numbered": False},
+]
+
+KEY_RE = re.compile(r"^[A-Za-z0-9]{1,12}$")
+
+MODELS: dict[str, BatteryModel] = {}
+
+
+def _model_from(t: dict[str, Any]) -> BatteryModel:
+    fam, chem = CHEM_BY_NAME[t["chem"]]
+    return BatteryModel(
+        str(t["key"]), str(t["label"]), fam, chem, int(t["mah"]), bool(t.get("numbered", True))
+    )
+
+
+def validate_types(types: list[dict[str, Any]]) -> None:
+    """Raise ValueError (German) if the type list cannot be used."""
+    keys: list[str] = []
+    for t in types:
+        key = str(t.get("key", "")).strip()
+        if not KEY_RE.match(key):
+            raise ValueError(f"Kürzel „{key}“: nur Buchstaben und Ziffern, höchstens 12 Zeichen")
+        if key[0].isdigit() and not key.isdigit():
+            raise ValueError(f"Kürzel „{key}“ muss mit einem Buchstaben beginnen oder nur aus Ziffern bestehen")
+        if not str(t.get("label", "")).strip():
+            raise ValueError(f"{key}: Bezeichnung fehlt")
+        if t.get("chem") not in CHEM_BY_NAME:
+            raise ValueError(f"{key}: unbekannter Ladertyp")
+        if not 100 <= int(t.get("mah", 0)) <= 10000:
+            raise ValueError(f"{key}: Kapazität muss zwischen 100 und 10000 mAh liegen")
+        if key.lower() in (k.lower() for k in keys):
+            raise ValueError(f"Kürzel „{key}“ gibt es doppelt")
+        keys.append(key)
+    # "AB" and "AB1" would make "AB123" ambiguous
+    for a in keys:
+        for b in keys:
+            if a != b and b.lower().startswith(a.lower()) and b[len(a):].isdigit():
+                raise ValueError(f"„{b}“ beginnt mit „{a}“ und dann Ziffern, das wäre mehrdeutig")
+
+
+def set_models(types: list[dict[str, Any]]) -> None:
+    validate_types(types)
+    MODELS.clear()
+    for t in types:
+        m = _model_from(t)
+        MODELS[m.key] = m
+
+
+set_models(DEFAULT_TYPES)
 
 # Default rule settings, editable in the panel ("Profile & Regeln").
 DEFAULT_RULES: dict[str, Any] = {
@@ -259,18 +318,32 @@ def params_summary(p: ProfileParams, action: str) -> str:
 
 
 def parse_code(code: str) -> tuple[str, int]:
-    """'AAP07' -> ('AAP', 7). Longest prefix wins (AAAP before AAA before AA)."""
-    code = code.strip().upper()
+    """'enEAA07' -> ('EneAA', 7). Case does not matter, longest prefix wins.
+
+    Keys that end in a digit are written with a hyphen: 'LaddaAA2450-07'.
+    """
+    raw = code.strip().replace(" ", "")
+    low = raw.lower()
     for key in sorted(MODELS, key=len, reverse=True):
-        if not MODELS[key].numbered:
+        if not MODELS[key].numbered or not low.startswith(key.lower()):
             continue
-        if code.startswith(key) and code[len(key) :].isdigit():
-            return key, int(code[len(key) :])
+        rest = raw[len(key):].lstrip("-")
+        if rest.isdigit() and 1 <= len(rest) <= 2 and int(rest) > 0:
+            return key, int(rest)
     raise ValueError(f"Unbekannte Akkunummer: {code}")
 
 
 def make_code(model_key: str, number: int) -> str:
-    return f"{model_key}{number:02d}"
+    sep = "-" if model_key[-1].isdigit() else ""
+    return f"{model_key}{sep}{number:02d}"
+
+
+def canonical(code: str) -> str:
+    """Normalized code as stored; unknown codes come back trimmed."""
+    try:
+        return make_code(*parse_code(code))
+    except ValueError:
+        return code.strip()
 
 
 def cell_health(cell: dict[str, Any]) -> dict[str, Any]:
@@ -364,7 +437,8 @@ def plan_start(
         model_key = req.model or ""
         cell = None
         if req.cell:
-            code = req.cell.strip().upper()
+            req.cell = canonical(req.cell)
+            code = req.cell
             cell = cells.get(code)
             model_key = cell["model"] if cell else model_key
         plan = SlotPlan(slot=req.slot, ok=False, cell=req.cell, model=model_key, action=action)
@@ -377,7 +451,7 @@ def plan_start(
             plan.reason = f"{req.cell} ist ausgemustert"
             continue
         if req.cell:
-            code = req.cell.strip().upper()
+            code = req.cell
             if code in seen:
                 plan.reason = f"{code} wurde doppelt eingegeben"
                 continue
@@ -424,7 +498,7 @@ def plan_start(
                 plan.warnings.append(f"{req.cell} ist schwach{pct}. Bitte zur Seite legen.")
         plan.ok = True
         if req.cell:
-            seen.add(req.cell.strip().upper())
+            seen.add(req.cell)
     return plans
 
 

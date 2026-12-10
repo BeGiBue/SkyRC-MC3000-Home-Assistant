@@ -84,7 +84,7 @@ def _st(slot, mv, status=0):
 def test_planner_blocks_wrong_chemistry_and_running():
     cells = {
         "AA07": {"model": "AA", "capacity_mah": 1900, "nominal_mah": 1900},
-        "1803": {"model": "18", "capacity_mah": 3000, "nominal_mah": 3000},
+        "18-03": {"model": "18", "capacity_mah": 3000, "nominal_mah": 3000},
     }
     statuses = {0: _st(0, 1400, 1), 2: _st(2, 3710), 3: _st(3, 1280)}
     plans = r.plan_start(
@@ -110,3 +110,28 @@ def test_stale_standby():
     assert st.stale and st.occupied
     fresh = p.SlotStatus(0, 6, 0, 0, 0, 0, 0, 0, 0, 25, None, 0)
     assert not fresh.stale and not fresh.occupied
+
+
+def test_custom_types():
+    try:
+        r.set_models([
+            {"key": "EneAA", "label": "Eneloop AA", "chem": "eneloop", "mah": 1900},
+            {"key": "EneAAP", "label": "Eneloop Pro AA", "chem": "eneloop", "mah": 2500},
+            {"key": "LaddaAA2450", "label": "LADDA AA 2450", "chem": "eneloop", "mah": 2450},
+            {"key": "LaddaAA1900", "label": "LADDA AA 1900", "chem": "eneloop", "mah": 1900},
+        ])
+        assert r.parse_code("eneaap7") == ("EneAAP", 7)
+        assert r.parse_code("EneAA07") == ("EneAA", 7)
+        assert r.canonical("laddaaa245007") == "LaddaAA2450-07"
+        assert r.canonical("LaddaAA2450-07") == "LaddaAA2450-07"
+        assert r.MODELS["LaddaAA2450"].chem == p.Chem.ENELOOP
+        import pytest
+        with pytest.raises(ValueError):
+            r.validate_types([
+                {"key": "AB", "label": "x", "chem": "nimh", "mah": 1000},
+                {"key": "AB1", "label": "y", "chem": "nimh", "mah": 1000},
+            ])
+        with pytest.raises(ValueError):
+            r.validate_types([{"key": "A-B", "label": "x", "chem": "nimh", "mah": 1000}])
+    finally:
+        r.set_models(r.DEFAULT_TYPES)

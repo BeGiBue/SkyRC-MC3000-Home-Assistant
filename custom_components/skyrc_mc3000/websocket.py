@@ -43,6 +43,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_config_save,
         ws_reminders,
         ws_notify_services,
+        ws_types_save,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -245,9 +246,31 @@ def ws_cell_preview(hass, connection, msg):
 @callback
 def ws_config_get(hass, connection, msg):
     mgr = _mgr(hass, msg)
+    from .rules import CHEM_LABEL
+
     connection.send_result(
-        msg["id"], {"rules": mgr.data["rules"], "settings": mgr.data["settings"]}
+        msg["id"],
+        {
+            "rules": mgr.data["rules"],
+            "settings": mgr.data["settings"],
+            "types": mgr.types_view(),
+            "chem_labels": CHEM_LABEL,
+        },
     )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/types_save", ENTRY: str, vol.Required("types"): [dict]}
+)
+@websocket_api.require_admin
+@callback
+def ws_types_save(hass, connection, msg):
+    try:
+        _mgr(hass, msg).save_types(msg["types"])
+    except (ValueError, TypeError, KeyError) as err:
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
