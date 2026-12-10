@@ -31,6 +31,10 @@ _LOGGER = logging.getLogger(__name__)
 
 HISTORY_MAX = 200
 VERIFY_INTERVAL_S = 2.0
+# Longest gap between two readings that still counts as "watched the whole
+# time". Longer gaps happen while HA restarts or the charger is out of reach.
+MAX_GAP_S = 90
+SESSION_SAVE_S = 300
 DAY = 86400
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -40,6 +44,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "test_due_days": 365,
     "ni_refresh_after": 20,
 }
+
+
+def _now() -> float:
+    """Wall clock; a function so tests can move time forward."""
+    return time.time()
 
 
 def _fmt_mah(v: int | None) -> str:
@@ -209,9 +218,23 @@ class MC3000Manager:
         }
 
     def _track(self, slot: int, prev: p.SlotStatus | None, st: p.SlotStatus) -> None:
+        """Follow a running session. Survives HA restarts: the session and
+        its counters are stored, and gaps in the readings are noted so that
+        a capacity test is only counted if its discharge end was seen."""
         sess = self.data["sessions"].get(slot)
         if not sess:
             return
+        now = _now()
+        gap = now - sess.get("last_seen", now)
+        last = sess.get("last_status")
+        if gap > MAX_GAP_S:
+            sess["gaps"] = int(sess.get("gaps", 0)) + 1
+        if last == p.STATUS_DISCHARGE and st.status != p.STATUS_DISCHARGE:
+            # discharge phase ended: only trust the counter if we saw the end
+            if gap <= MAX_GAP_S:
+                sess["dis_complete"] = True
+            else:
+                sess["dis_gap"] = True
         if st.status == p.STATUS_CHARGE:
             sess["max_chg"] = max(sess.get("max_chg", 0), st.capacity_mah)
             sess["seen_working"] = True
@@ -222,19 +245,30 @@ class MC3000Manager:
             sess["seen_working"] = True
         if st.ir_mohm:
             sess["ir"] = st.ir_mohm
+        changed = last != st.status
+        sess["last_seen"] = now
+        sess["last_status"] = st.status
         if st.is_error:
             self._finish(slot, sess, st, error=True)
-        elif st.status == p.STATUS_DONE and sess.get("seen_working"):
+            return
+        if st.status == p.STATUS_DONE and sess.get("seen_working"):
             self._finish(slot, sess, st, error=False)
-        elif not st.occupied and sess.get("seen_working"):
+            return
+        if not st.occupied and sess.get("seen_working"):
             self._finish(slot, sess, st, error=False, aborted=True)
-        elif (
+            return
+        if (
             st.status == p.STATUS_STANDBY
             and sess.get("seen_working")
-            and time.time() - sess.get("started", 0) > 30
+            and now - sess.get("started", 0) > 30
         ):
             # stopped on the device or via HA
             self._finish(slot, sess, st, error=False, aborted=True)
+            return
+        # keep counters on disk so a restart loses at most a few minutes
+        if changed or now - sess.get("saved", 0) > SESSION_SAVE_S:
+            sess["saved"] = now
+            self._save()
 
     def _finish(
         self,
@@ -251,6 +285,7 @@ class MC3000Manager:
         code = sess.get("cell")
         charged = sess.get("max_chg") or (st.capacity_mah if st.status == p.STATUS_DONE else 0)
         discharged = sess.get("max_dis") if action == r.ACTION_TEST else None
+        test_ok = bool(action == r.ACTION_TEST and discharged and sess.get("dis_complete"))
         ir = sess.get("ir")
         result = "error" if error else ("aborted" if aborted else "done")
         entry = {
@@ -263,7 +298,10 @@ class MC3000Manager:
             "ir": ir,
             "duration_s": int(now - sess.get("started", now)),
             "error": st.status_text if error else None,
+            "gaps": int(sess.get("gaps", 0)),
         }
+        if action == r.ACTION_TEST and not error and not aborted and not test_ok:
+            entry["note"] = "Kapazität nicht sicher gemessen: Home Assistant hat das Ende der Entladung nicht mitbekommen"
         cell = self.data["cells"].get(code) if code else None
         if cell is not None:
             hist = cell.setdefault("history", [])
@@ -274,7 +312,7 @@ class MC3000Manager:
                 cell["last_charge_ts"] = now
                 if ir:
                     cell.setdefault("ir", []).append(ir)
-                if action == r.ACTION_TEST and discharged:
+                if test_ok:
                     cell.setdefault("tests", []).append({"ts": now, "mah": discharged})
                     cell["charges_since_test"] = 0
                 else:
@@ -295,7 +333,9 @@ class MC3000Manager:
             )
             self._send("Ladegerät: Fehler", msg, self.data["settings"]["notify_targets"])
         else:
-            if action == r.ACTION_TEST and discharged:
+            if action == r.ACTION_TEST and not test_ok:
+                extra = "Kapazität nicht sicher gemessen, Home Assistant war während der Entladung offline. Bitte Test wiederholen"
+            elif action == r.ACTION_TEST:
                 extra = f"Kapazität {discharged} mAh"
                 if cell is not None:
                     h = r.cell_health(cell)
@@ -429,6 +469,11 @@ class MC3000Manager:
                         reason = f"{r._v(st.voltage_mv)} passt nicht zu {r.MODELS[pl.model].label}"
                     else:
                         pending.discard(slot)
+                        sess = self.data["sessions"].get(slot)
+                        if sess is not None:
+                            sess["seen_working"] = True
+                            sess["last_seen"] = time.time()
+                            sess["last_status"] = st.status
                         continue
                 else:
                     continue  # not running yet, look again

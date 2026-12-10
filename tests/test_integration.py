@@ -1,3 +1,4 @@
+import time
 from unittest.mock import patch
 
 import pytest
@@ -273,3 +274,88 @@ async def test_delete_cell(hass: HomeAssistant, setup, hass_ws_client):
     res = await ws.receive_json()
     assert res["result"]["deleted"] == ["AA03", "18-01", "18-02"]
     assert sorted(mgr.data["cells"]) == ["18-03", "AA01"]
+
+
+async def _restart(hass, entry, while_off=None, offline_s: float = 5):
+    """Stop the integration, let the charger go on, start it again later."""
+    old = FakeClient.instances[-1]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    if while_off:
+        while_off(old)
+    later = time.time() + offline_s
+    with patch("custom_components.skyrc_mc3000.manager._now", lambda: later):
+        orig_init = FakeClient.__init__
+
+        def init(self, *a, **kw):
+            orig_init(self, *a, **kw)
+            self.slots, self.written = old.slots, old.written
+
+        with patch.object(FakeClient, "__init__", init):
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+        await _poll(hass, entry)
+    return FakeClient.instances[-1]
+
+
+@pytest.mark.parametrize("downtime_over_discharge_end", [False, True])
+async def test_restart_during_capacity_test(hass: HomeAssistant, setup, downtime_over_discharge_end):
+    entry = setup
+    mgr = entry.runtime_data
+    mgr.create_series("AA", 1, 1, 1900)
+    fake = FakeClient.instances[-1]
+    await _poll(hass, entry)
+    res = await mgr.start([{"slot": 0, "cell": "AA01"}], "test")
+    assert res[0]["ok"], res
+    fake.slots[0].status = p.STATUS_DISCHARGE
+    fake.slots[0].capacity_mah = 900
+    await _poll(hass, entry)
+
+    if downtime_over_discharge_end:
+        # HA is off for 10 min while the discharge ends and charging starts
+        def charger_goes_on(f):
+            f.slots[0].status = p.STATUS_CHARGE
+            f.slots[0].capacity_mah = 200
+
+        fake = await _restart(hass, entry, charger_goes_on, offline_s=600)
+        mgr = entry.runtime_data
+    else:
+        fake = await _restart(hass, entry)
+        mgr = entry.runtime_data
+        assert mgr.data["sessions"][0]["max_dis"] == 900  # counters survived
+        fake.slots[0].capacity_mah = 1800
+        await _poll(hass, entry)
+        fake.slots[0].status = p.STATUS_CHARGE
+        fake.slots[0].capacity_mah = 200
+        await _poll(hass, entry)
+
+    fake.slots[0].status = p.STATUS_DONE
+    await _poll(hass, entry)
+    cell = mgr.data["cells"]["AA01"]
+    assert 0 not in mgr.data["sessions"]
+    last = cell["history"][-1]
+    if downtime_over_discharge_end:
+        assert cell.get("tests", []) == []
+        assert "nicht sicher" in last["note"]
+    else:
+        assert cell["tests"][-1]["mah"] == 1800
+        assert "note" not in last
+
+
+async def test_run_finished_while_ha_was_off(hass: HomeAssistant, setup):
+    """Charge finishes during the restart: the session must still close."""
+    entry = setup
+    mgr = entry.runtime_data
+    mgr.create_series("AA", 1, 1, 1900)
+    fake = FakeClient.instances[-1]
+    await _poll(hass, entry)
+    res = await mgr.start([{"slot": 0, "cell": "AA01"}], "charge")
+    assert res[0]["ok"]
+    def done(f):
+        f.slots[0].status = p.STATUS_DONE
+        f.slots[0].capacity_mah = 1500
+
+    fake = await _restart(hass, entry, done, offline_s=900)
+    mgr = entry.runtime_data
+    assert 0 not in mgr.data["sessions"]
+    assert mgr.data["cells"]["AA01"]["cycles"] == 1

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Neustart von Home Assistant während eines Ladevorgangs: Zähler werden regelmäßig gespeichert, und ein Lauf, der während des Neustarts fertig wird, schließt danach sauber ab.
+- Ein Kapazitätstest zählt nur, wenn Home Assistant das Ende der Entladung mitbekommen hat. Sonst steht im Verlauf „nicht sicher gemessen“, und die Meldung bittet um Wiederholung.
+
 ## 0.2.2
 
 - Das Panel „Ladegerät“ zeigt als ersten Reiter die Ladersteuerung, dieselbe wie die Dashboard-Karte.
