@@ -171,11 +171,12 @@ const CSS = `
   --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#ffffff);--petrol-text:var(--primary-color,#03a9f4);
   --water-text:var(--info-color,#039be5);--amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);
   --c-volt:var(--graph-color-1,#4269d0);--c-amount:var(--graph-color-4,#6cc5b0);--c-current:var(--graph-color-2,#f4bd4a)}
-/* Glass themes (e.g. Frosted Glass) set a transparent card background plus
-   --ha-card-backdrop-filter / --ha-card-glass-tint; the ::before layer
-   applies them, so blur works without card-mod. Normal themes: no effect. */
-.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
-.dev{background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none);padding:16px;font-size:14px;line-height:1.35;position:relative;isolation:isolate;overflow:hidden;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
+/* The card surface is a real <ha-card>, so themes, card-mod rules and glass
+   effects reach it like any other card. Only where ha-card is missing (card
+   outside Home Assistant) a plain div copies its look from the variables. */
+.dev{padding:16px;font-size:14px;line-height:1.35;position:relative;overflow:hidden;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif)}
+div.dev{isolation:isolate;background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none)}
+div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .ttl{font-weight:500;font-size:15px}.m{color:var(--muted);font-size:12px}
 .slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
@@ -395,7 +396,8 @@ class MC3000Card extends HTMLElement {
     if (this._error) body = `<div class="offline">${esc(this._error)}</div>`;
     else if (!st) body = `<div class="m">Verbinde …</div>`;
     else body = this._main(st);
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="dev ${this._wide ? "wide" : ""}">${body}</div>`;
+    const tag = customElements.get("ha-card") ? "ha-card" : "div";
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><${tag} class="dev ${this._wide ? "wide" : ""}">${body}</${tag}>`;
     // charts are drawn at their real width so text stays sharp
     const w = this.shadowRoot.querySelector(".chw")?.clientWidth;
     if (w && Math.abs(w - (this._cw || 0)) > 8 && !this._measuring) {

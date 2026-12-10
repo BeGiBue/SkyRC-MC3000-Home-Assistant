@@ -76,12 +76,13 @@ header button{background:none;border:none;color:inherit;font-size:22px;cursor:po
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
 .tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .tabs button.on{color:var(--petrol-text);border-bottom-color:var(--petrol);font-weight:500}
-/* Glass themes (e.g. Frosted Glass) set a transparent card background plus
-   --ha-card-backdrop-filter / --ha-card-glass-tint; the ::before layer
-   applies them, so blur works without card-mod. Normal themes: no effect. */
-.card{position:relative;isolation:isolate}
-.card::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
-.card{background:var(--ha-card-background,var(--raised));border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,var(--line)));box-shadow:var(--ha-card-box-shadow,none);padding:16px;margin-bottom:16px}
+/* Panel cards become real <ha-card> elements after rendering (see
+   _upgradeCards), so themes and card-mod reach them; the div rules are the
+   fallback when ha-card is not available. */
+.card{padding:16px;margin-bottom:16px;display:block}
+div.card{position:relative;isolation:isolate}
+div.card::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
+div.card{background:var(--ha-card-background,var(--raised));border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,var(--line)));box-shadow:var(--ha-card-box-shadow,none)}
 h2{font-size:18px;font-weight:700;margin:0 0 12px}h3{font-size:15px;font-weight:500;margin:16px 0 8px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--ha-color-form-background,var(--surface));border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:20px}
@@ -201,7 +202,20 @@ class MC3000Panel extends HTMLElement {
       <div class="wrap ${this._tab === "control" && !this._edit ? "wide" : ""}"><div class="tabs">${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div>${msg}${body}</div>`;
+    this._upgradeCards();
     this._mountCard();
+  }
+
+  // Turn the rendered card boxes into <ha-card> so the theme (and card-mod
+  // rules of glass themes) style them like every other card.
+  _upgradeCards() {
+    if (!customElements.get("ha-card")) return;
+    this.shadowRoot.querySelectorAll("div.card").forEach((div) => {
+      const card = document.createElement("ha-card");
+      for (const at of div.attributes) card.setAttribute(at.name, at.value);
+      card.append(...div.childNodes);
+      div.replaceWith(card);
+    });
   }
 
   _mountCard() {

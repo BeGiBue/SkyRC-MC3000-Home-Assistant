@@ -1,8 +1,9 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.4.4
 
-- Glas-Themes wie Frosted Glass: Karte und Panel werten die Theme-Variablen für Hintergrundbild, durchsichtige Karten, Unschärfe und Glanz aus (`lovelace-background`, `ha-card-background`, `ha-card-backdrop-filter`, `ha-card-glass-tint`, `app-header-backdrop-filter`). Card-mod ist dafür nicht nötig. Bei normalen Themes ändert sich nichts.
+- Karte und Panelkarten sind jetzt echte `ha-card`-Elemente. Themes, card-mod-Regeln und Glas-Effekte (z. B. Frosted Glass) wirken damit wie bei jeder anderen Karte. Ohne `ha-card` (außerhalb von Home Assistant) bleibt eine Nachbildung aus den Theme-Variablen.
+- Panel: Hintergrundbild des Themes (`lovelace-background`), durchscheinende Kopfzeile (`app-header-backdrop-filter`), Eingabefelder mit `ha-color-form-background`.
 
 ## 0.4.3
 
