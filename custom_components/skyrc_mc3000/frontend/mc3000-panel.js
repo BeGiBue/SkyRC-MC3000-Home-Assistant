@@ -68,10 +68,10 @@ const CSS = `
   --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#fff);--petrol-text:var(--primary-color,#03a9f4);
   --amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);--water-text:var(--info-color,#039be5);
   background:var(--lovelace-background,var(--surface));color:var(--ink)}
-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;-webkit-backdrop-filter:var(--app-header-backdrop-filter,none);backdrop-filter:var(--app-header-backdrop-filter,none);background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,var(--text-primary-color,#fff));border-bottom:var(--app-header-border-bottom,none);font-size:20px}
-header button{background:none;border:none;color:inherit;font-size:22px;cursor:pointer}
+/* no header bar; on phones the sidebar menu button sits in the tab row */
+.tabs .menu{background:none;border:none;color:var(--ink);font-size:22px;cursor:pointer;padding:6px 10px 6px 0}
 /* one width for all tabs, so the tab bar and content never move */
-.wrap{max-width:1400px;margin:0 auto;padding:16px}
+.wrap{max-width:1400px;margin:0 auto;padding:16px;padding-top:max(16px,env(safe-area-inset-top))}
 #ctl{max-width:520px}
 @media(min-width:900px){#ctl{max-width:none}}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
@@ -222,8 +222,7 @@ class MC3000Panel extends HTMLElement {
     else body = this._settingsTab();
     const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <header>${this._narrow ? `<button data-a="menu" aria-label="Menü">☰</button>` : ""}Ladegerät</header>
-      <div class="wrap"><div class="tabs">${tabs
+      <div class="wrap"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="Menü">☰</button>` : ""}${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div>${msg}${body}</div>`;
     this._upgradeCards();

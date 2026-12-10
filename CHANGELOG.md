@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Panel heißt in der Seitenleiste „SkyRC Ladegerät“ und hat keine Kopfzeile mehr; auf dem Handy sitzt der Menüknopf in der Tab-Leiste.
+
 ## 0.4.7
 
 - README: Installation über den Marketplace mit Buttons, neue Screenshots, auf das Nötige gekürzt.

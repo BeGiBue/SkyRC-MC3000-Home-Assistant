@@ -88,7 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
             webcomponent_name=PANEL_COMPONENT,
             frontend_url_path=PANEL_URL_PATH,
             module_url=f"{STATIC_URL}/{PANEL_FILE}?v={VERSION_TAG}",
-            sidebar_title="Ladegerät",
+            sidebar_title="SkyRC Ladegerät",
             sidebar_icon="mdi:battery-charging-high",
             require_admin=True,
             config={"entry_id": entry.entry_id},

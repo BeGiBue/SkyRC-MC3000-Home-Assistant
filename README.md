@@ -18,7 +18,7 @@ Frühe Version, getestet am MC3000 mit Firmware 1.25. Den ersten Ladevorgang bit
 
 Auf der Dashboard-Karte tippst du die Akkunummer ein (z. B. EneAA07), wählst die Aktion und bestätigst. Vor dem Start prüft die Karte die Spannung jedes Schachts, ein 18650 mit 3,7 V wird also nie mit einem Eneloop-Profil gestartet. Nach dem Start vergleicht die Integration Akkutyp, Modus und Strom mit dem Profil und stoppt den Schacht, wenn etwas nicht passt.
 
-Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) bedienst du den Lader wie mit der Karte, legst Akkus an, änderst Ströme pro Akku und siehst Kapazitätsverlauf, Innenwiderstand und wann der nächste Test fällig ist. Karte und Panel übernehmen Farben und Hell/Dunkel aus deinem Theme.
+Im Panel „SkyRC Ladegerät“ in der Seitenleiste (nur für Admins) bedienst du den Lader wie mit der Karte, legst Akkus an, änderst Ströme pro Akku und siehst Kapazitätsverlauf, Innenwiderstand und wann der nächste Test fällig ist. Karte und Panel übernehmen Farben und Hell/Dunkel aus deinem Theme.
 
 <img src="docs/assets/screenshot-wide.png" alt="Breite Laderansicht: Schächte und Infotafel links, je Schacht ein Verlaufsdiagramm rechts">
 
@@ -43,7 +43,7 @@ Der MC3000 nimmt nur eine Bluetooth-Verbindung an. Solange Home Assistant verbun
 3. Lader einschalten, SkyRC-App schließen. Home Assistant findet den Lader meist selbst. Sonst die Integration hinzufügen, notfalls mit der Bluetooth-Adresse von Hand:
 
    [![Integration hinzufügen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=skyrc_mc3000)
-4. Im Panel „Ladegerät“ unter Einstellungen die Handys für Benachrichtigungen auswählen.
+4. Im Panel „SkyRC Ladegerät“ unter Einstellungen die Handys für Benachrichtigungen auswählen.
 5. Unter Akkutypen die Kürzel festlegen, dann unter Akkus mit „Serie anlegen“ die Akkus anlegen, z. B. 16 × AA ab AA01.
 6. Karte ins Dashboard einfügen: Dashboard bearbeiten, „Karte hinzufügen“, „SkyRC MC3000“. Im Editor stellst du Titel und „Zurück zur Übersicht nach“ ein. Auf einem Wanddisplay springt die Karte mit z. B. 15 Sekunden ohne Berührung in die Übersicht zurück.
 
