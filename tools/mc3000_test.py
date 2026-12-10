@@ -7,6 +7,8 @@ Aufruf:
     python tools/mc3000_test.py --stop 1      # Schacht 1 stoppen
     python tools/mc3000_test.py --scan        # alle Bluetooth-LE-Geräte auflisten
     python tools/mc3000_test.py --probe       # namenlose Geräte auf den MC3000-Dienst prüfen
+    python tools/mc3000_test.py --beep aus    # Signaltöne aus (oder: an), prüft die übrigen Einstellungen
+    python tools/mc3000_test.py --profiles 1  # alle Profile für den Akku in Schacht 1 schreiben, nichts starten
 
 Vorher die SkyRC-App schließen und Home Assistant nicht mit dem Lader verbinden:
 der MC3000 nimmt nur eine Bluetooth-Verbindung an.
@@ -23,12 +25,16 @@ from pathlib import Path
 from bleak import BleakClient, BleakScanner
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "mc3000_protocol", ROOT / "custom_components/skyrc_mc3000/protocol.py"
+PKG = ROOT / "custom_components/skyrc_mc3000"
+# Load protocol.py and rules.py without Home Assistant: register an empty
+# package so the relative imports resolve, but skip its __init__.py.
+pkg = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader("mc3000pkg", loader=None, is_package=True)
 )
-p = importlib.util.module_from_spec(spec)
-sys.modules["mc3000_protocol"] = p
-spec.loader.exec_module(p)
+pkg.__path__ = [str(PKG)]
+sys.modules["mc3000pkg"] = pkg
+p = importlib.import_module("mc3000pkg.protocol")
+rules = importlib.import_module("mc3000pkg.rules")
 
 CHAR = "0000ffe1-0000-1000-8000-00805f9b34fb"
 NAMES = ("SimpleBLEPeripheral", "Charger", "HitecCharger")
@@ -127,6 +133,8 @@ async def main() -> None:
     ap.add_argument("--start", type=int, choices=[1, 2, 3, 4])
     ap.add_argument("--stop", type=int, choices=[1, 2, 3, 4])
     ap.add_argument("--scan", action="store_true", help="nur alle BLE-Geräte auflisten")
+    ap.add_argument("--beep", choices=["an", "aus"], help="Signaltöne schalten und prüfen")
+    ap.add_argument("--profiles", type=int, choices=[1, 2, 3, 4], help="alle Profile für den Akku im Schacht schreiben und prüfen, ohne zu starten")
     ap.add_argument("--probe", type=int, nargs="?", const=15, help="namenlose Geräte auf den MC3000-Dienst prüfen")
     args = ap.parse_args()
     if args.probe:
@@ -150,6 +158,47 @@ async def main() -> None:
         print("Grundeinstellungen:", basic.to_dict())
         for s in range(4):
             print(show(p.parse_status(await conn.ask(p.cmd_status(s), p.Op.STATUS, s))))
+
+        if args.beep:
+            new = p.BasicSettings(**basic.to_dict())
+            new.beep = args.beep == "an"
+            await conn.send(p.cmd_set_basic(new))
+            await asyncio.sleep(0.8)
+            after = p.parse_basic(await conn.ask(p.cmd_get_basic(), p.Op.GET_BASIC))
+            print("Danach:", after.to_dict())
+            changed = {k for k in basic.to_dict() if k != "input_mv" and getattr(after, k) != getattr(basic, k)}
+            if changed == ({"beep"} if basic.beep != new.beep else set()) and after.beep == new.beep:
+                print("Signaltöne OK, sonst nichts verändert.")
+            else:
+                print(f"ACHTUNG: geänderte Felder {sorted(changed)}. Bitte melden.")
+
+        if args.profiles:
+            slot = args.profiles - 1
+            st = p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))
+            if st.is_working:
+                sys.exit("Abbruch: Schacht läuft.")
+            fam = next((f for f, (lo, hi) in rules.VOLTAGE_WINDOW.items() if lo <= st.voltage_mv <= hi), None)
+            model = {"ni": "AA", "li": "18"}.get(fam)
+            if model is None:
+                sys.exit(f"{st.voltage_mv / 1000:.2f} V: bitte eine Eneloop AA oder einen 18650 einlegen.")
+            m = rules.MODELS[model]
+            print(f"Akku erkannt als {m.label}. Schreibe jedes Profil, liest zurück, startet nichts.")
+            ok = True
+            for action in rules.FAMILY_ACTIONS[m.family]:
+                prm = rules.compute_params(m, m.default_mah, action)
+                first, second = p.split_profile(p.build_profile(1 << slot, prm))
+                await conn.send(p.cmd_stop(1 << slot))
+                await asyncio.sleep(0.5)
+                await conn.send(first)
+                await asyncio.sleep(0.05)
+                await conn.send(second)
+                await asyncio.sleep(0.8)
+                st = p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))
+                good = st.chem == prm.chem and st.mode == prm.mode
+                ok &= good
+                print(f"  {rules.ACTION_LABEL[action]:<15} Typ {st.chem}/{int(prm.chem)} Modus {st.mode}/{int(prm.mode)}  {'OK' if good else 'NICHT übernommen'}")
+            print("Alle Profile übernommen." if ok else "Mindestens ein Profil wurde nicht übernommen. Bitte melden.")
+            print("Am Lader steht jetzt das letzte Profil (Kapazitätstest), gestartet ist nichts.")
 
         if args.stop:
             await conn.send(p.cmd_stop(1 << (args.stop - 1)))
