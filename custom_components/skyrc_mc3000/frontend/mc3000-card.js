@@ -81,6 +81,13 @@ svg.ch{height:64px}
 .chh b{font-weight:500;font-size:13px}
 .leg{display:flex;gap:12px;font-size:12px;margin-top:6px}
 .leg i{display:inline-block;width:10px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.cols .ov{margin-top:0;border-top:none;padding-top:0;border-left:1px solid var(--line);padding-left:20px}
+.wide .s{min-height:150px;padding:10px 8px}
+.wide .s .v{font-size:22px}
+.wide .s .c{font-size:12px}
+.s.focus{outline:2px solid var(--petrol-text);outline-offset:2px}
+.wide svg.ch{height:90px}
 .offline{border:1px dashed var(--line);border-radius:12px;padding:10px;margin-bottom:10px;font-size:13px;color:var(--muted)}
 `;
 
@@ -102,6 +109,20 @@ class MC3000Card extends HTMLElement {
   }
   connectedCallback() {
     if (this._hass && !this._sub) this._subscribe();
+    // wide layout (panel tab on big screens): slots and controls left,
+    // details of one slot with charts right
+    if (!this._ro && window.ResizeObserver) {
+      this._ro = new ResizeObserver((es) => {
+        const wide = es[0].contentRect.width >= 760;
+        if (wide === !!this._wide) return;
+        this._wide = wide;
+        if (wide && this._view.name === "detail") {
+          this._focus(this._view.slot);
+          this._go({ name: "home" });
+        } else this._render();
+      });
+      this._ro.observe(this);
+    }
   }
   disconnectedCallback() {
     if (this._sub) {
@@ -110,6 +131,10 @@ class MC3000Card extends HTMLElement {
     }
     clearTimeout(this._timer);
     clearTimeout(this._view?.refresh);
+    clearTimeout(this._fv?.refresh);
+    this._fv = null;
+    this._ro?.disconnect();
+    this._ro = null;
   }
   _subscribe() {
     const msg = { type: `${DOMAIN}/subscribe` };
@@ -165,6 +190,29 @@ class MC3000Card extends HTMLElement {
     }
   }
 
+  // Load the curve for one slot and keep it fresh while it is shown.
+  _loadCurve(dv, shown) {
+    const load = async () => {
+      try {
+        dv.curve = await this._ws("curve", { slot: dv.slot });
+      } catch (err) {
+        if (dv.curve === undefined) dv.curve = null;
+      }
+      if (!shown() || !this.isConnected) return;
+      this._render();
+      dv.refresh = setTimeout(load, 30000);
+    };
+    load();
+  }
+  _focus(slot, render = true) {
+    if (this._fv?.slot === slot) return;
+    clearTimeout(this._fv?.refresh);
+    const fv = { slot, curve: undefined };
+    this._fv = fv;
+    this._loadCurve(fv, () => this._fv === fv && this._wide);
+    if (render) this._render();
+  }
+
   /* ----------------------------------------------------------- render */
   _render() {
     if (!this.shadowRoot) {
@@ -176,7 +224,7 @@ class MC3000Card extends HTMLElement {
     if (this._error) body = `<div class="offline">${esc(this._error)}</div>`;
     else if (!st) body = `<div class="m">Verbinde …</div>`;
     else body = this._main(st);
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="dev">${body}</div>`;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="dev ${this._wide ? "wide" : ""}">${body}</div>`;
   }
 
   _main(st) {
@@ -188,6 +236,20 @@ class MC3000Card extends HTMLElement {
       html += `<div class="offline">Lader nicht erreichbar. Ist er eingeschaltet und in Reichweite des Bluetooth-Proxys?</div>`;
     for (const b of st.banners || [])
       html += `<div class="ban ${b.kind === "error" ? "error" : ""}"><span>${esc(b.text)}</span><button data-a="ban" data-id="${b.id}" aria-label="Schließen">×</button></div>`;
+    if (this._wide) {
+      if (!this._fv) {
+        const run = this._slots().find((s) => s.status?.is_working || s.session);
+        this._focus(run ? run.slot : 0, false);
+      }
+      let left = this._slotRow();
+      if (v.name === "home" || v.name === "detail") left += this._home();
+      else if (v.name === "pad") left += this._pad();
+      else if (v.name === "types") left += this._types();
+      else if (v.name === "actions") left += this._actions();
+      else if (v.name === "confirm") left += this._confirm();
+      else if (v.name === "msg") left += this._msg();
+      return html + `<div class="cols"><div>${left}</div>${this._detail(this._fv)}</div>`;
+    }
     html += this._slotRow();
     if (v.name === "home") html += this._home();
     else if (v.name === "pad") html += this._pad();
@@ -195,7 +257,7 @@ class MC3000Card extends HTMLElement {
     else if (v.name === "actions") html += this._actions();
     else if (v.name === "confirm") html += this._confirm();
     else if (v.name === "msg") html += this._msg();
-    if (v.name === "detail") html += this._detail();
+    if (v.name === "detail") html += this._detail(v);
     return html;
   }
 
@@ -231,14 +293,22 @@ class MC3000Card extends HTMLElement {
         if (min > 0) rest = `~${min >= 90 ? Math.round(min / 60) + " h" : min + " min"}`;
       }
       const border = !done && !err && fam ? `style="border-color:${FAMILY_COLOR[fam]}"` : "";
-      h += `<div class="s ${cls}" ${border} data-a="detail" data-slot="${s.slot}">
+      const focus = this._wide && this._fv?.slot === s.slot ? "focus" : "";
+      let more = "";
+      if (this._wide && st && (st.is_working || done)) {
+        const t = st.time_s || 0;
+        more = `<span class="c">${amp(st.current_ma)} · ${st.temp_c} °C</span>
+          <span class="c">${st.ir_mohm ? st.ir_mohm + " mΩ · " : ""}${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")} h</span>`;
+        if (s.session) more = `<span class="c">${esc(s.session.action_label)}</span>` + more;
+      }
+      h += `<div class="s ${cls} ${focus}" ${border} data-a="detail" data-slot="${s.slot}">
         <span class="m">${s.slot + 1}</span>
         <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv) : "–"}</span>
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>
         <div class="bar"><i style="width:${pct}%"></i></div>
         <span class="c">${sub}</span>
         <span class="c">${st && st.occupied && s.session ? st.capacity_mah + " mAh" : ""}</span>
-        <span class="c">${rest}</span>
+        <span class="c">${rest}</span>${more}
       </div>`;
     }
     return h + `</div>`;
@@ -349,11 +419,11 @@ class MC3000Card extends HTMLElement {
       <button class="btn ghost" style="margin-top:10px" data-a="home">Zur Übersicht</button></div>`;
   }
 
-  _detail() {
-    const s = this._slots()[this._view.slot];
+  _detail(dv) {
+    const s = this._slots()[dv.slot];
     const st = s?.status;
-    let h = `<div class="ov"><div class="top"><span class="ttl">Schacht ${this._view.slot + 1}</span>
-      <button class="k" style="min-height:36px;padding:0 12px" data-a="home">Schließen</button></div>`;
+    let h = `<div class="ov"><div class="top"><span class="ttl">Schacht ${dv.slot + 1}</span>
+      ${this._wide ? "" : `<button class="k" style="min-height:36px;padding:0 12px" data-a="home">Schließen</button>`}</div>`;
     if (!st) return h + `<p class="m">Keine Daten.</p></div>`;
     const rows = [
       ["Akku", s.session ? `${s.session.cell || "ohne Nr."} · ${s.session.model_label}` : st.occupied ? "unbekannt" : "leer"],
@@ -367,17 +437,17 @@ class MC3000Card extends HTMLElement {
       ["Laufzeit", `${Math.floor(st.time_s / 3600)} h ${Math.floor((st.time_s % 3600) / 60)} min`],
     ];
     for (const [k, val] of rows) h += `<div class="row"><span class="m">${k}</span><span>${esc(val)}</span></div>`;
-    h += this._charts();
+    h += this._charts(dv);
     if (st.is_working || s.session) {
-      h += this._view.confirmStop
+      h += dv.confirmStop
         ? `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:14px"><button class="btn" style="background:var(--alarm);color:var(--on-petrol)" data-a="stopyes">Wirklich stoppen</button><button class="btn ghost" data-a="stopno">Nein</button></div>`
         : `<button class="btn ghost" style="margin-top:14px;border-color:var(--alarm);color:var(--alarm)" data-a="stop">Stoppen</button>`;
     }
     return h + `</div>`;
   }
 
-  _charts() {
-    const c = this._view.curve;
+  _charts(dv) {
+    const c = dv.curve;
     if (c === undefined) return `<p class="h">Verlauf</p><p class="m">Lade …</p>`;
     const log = c?.log || [];
     if (log.length < 2) {
@@ -509,34 +579,28 @@ class MC3000Card extends HTMLElement {
       }
       case "detail": {
         const slot = Number(el.dataset.slot);
+        if (this._wide) return this._focus(slot);
         const view = { name: "detail", slot, curve: undefined };
         this._go(view);
-        const load = async () => {
-          try {
-            view.curve = await this._ws("curve", { slot });
-          } catch (err) {
-            if (view.curve === undefined) view.curve = null;
-          }
-          if (this._view !== view || !this.isConnected) return;
-          this._render();
-          view.refresh = setTimeout(load, 30000);
-        };
-        load();
+        this._loadCurve(view, () => this._view === view && !this._wide);
         return;
       }
       case "stop":
-        v.confirmStop = true;
+        (this._wide ? this._fv : v).confirmStop = true;
         return this._render();
       case "stopno":
-        v.confirmStop = false;
+        (this._wide ? this._fv : v).confirmStop = false;
         return this._render();
-      case "stopyes":
+      case "stopyes": {
+        const dv = this._wide ? this._fv : v;
+        dv.confirmStop = false;
         try {
-          await this._ws("stop", { slot: v.slot });
+          await this._ws("stop", { slot: dv.slot });
         } catch (err) {
           return this._go({ name: "msg", lines: [{ ok: false, text: err.message }] });
         }
         return this._go({ name: "home" });
+      }
     }
   }
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Breite Darstellung im Panel-Tab „Lader“ (ab etwa 760 px Kartenbreite): links Schächte und Bedienung, rechts dauerhaft die Details eines Schachts mit Verlauf. Die Schachtkacheln zeigen zusätzlich Aktion, Strom, Temperatur, Innenwiderstand und Laufzeit. Schmale Displays und die Dashboard-Karte bleiben wie bisher.
+
 ## 0.3.1
 
 - Kapazitätstest Li-Ion: Das Laden endet jetzt wie beim normalen Laden bei 10 % des Ladestroms (mindestens 100 mA). Bisher stoppte es schon beim Übergang in die Konstantspannungsphase, der Akku war nur zu etwa 85–90 % voll und die gemessene Kapazität zu niedrig.

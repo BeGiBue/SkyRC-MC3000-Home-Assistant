@@ -71,6 +71,9 @@ header{display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;backg
 header img{width:32px;height:32px}
 header button{background:none;border:none;color:inherit;font-size:22px;cursor:pointer}
 .wrap{max-width:1000px;margin:0 auto;padding:16px}
+.wrap.wide{max-width:1400px}
+#ctl{max-width:520px}
+@media(min-width:900px){#ctl{max-width:none}}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
 .tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .tabs button.on{color:var(--petrol-text);border-bottom-color:var(--petrol);font-weight:500}
@@ -182,7 +185,7 @@ class MC3000Panel extends HTMLElement {
     let body = "";
     if (this._err) body = `<div class="msg err">${esc(this._err)}</div>`;
     else if (!this._cells) body = `<p class="muted">Lade …</p>`;
-    else if (this._tab === "control" && !this._edit) body = `<div id="ctl" style="max-width:520px"></div>`;
+    else if (this._tab === "control" && !this._edit) body = `<div id="ctl"></div>`;
     else if (this._edit) body = this._editor();
     else if (this._tab === "cells") body = this._cellsTab();
     else if (this._tab === "types") body = this._typesTab();
@@ -192,7 +195,7 @@ class MC3000Panel extends HTMLElement {
     const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <header>${this._narrow ? `<button data-a="menu" aria-label="Menü">☰</button>` : ""}<img src="/skyrc_mc3000_static/logo.svg" alt="">Ladegerät</header>
-      <div class="wrap"><div class="tabs">${tabs
+      <div class="wrap ${this._tab === "control" && !this._edit ? "wide" : ""}"><div class="tabs">${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div>${msg}${body}</div>`;
     this._mountCard();
