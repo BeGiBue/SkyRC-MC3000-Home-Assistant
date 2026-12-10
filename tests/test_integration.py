@@ -183,7 +183,13 @@ async def test_entities_and_panel(hass: HomeAssistant, setup):
     await _poll(hass, setup)
     ids = sorted(hass.states.async_entity_ids())
     assert "switch.mc3000_beeps" in ids
-    assert hass.states.get("sensor.mc3000_slot_1_voltage").state == "1.28"
+    # measurement sensors exist but are off by default (recorder load)
+    assert hass.states.get("sensor.mc3000_slot_1_voltage") is None
+    from homeassistant.helpers import entity_registry as er
+
+    ent = er.async_get(hass).async_get("sensor.mc3000_slot_1_voltage")
+    assert ent and ent.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get("sensor.mc3000_slot_1_finish_time") is not None
     assert hass.states.get("sensor.mc3000_slot_2_status").state == "standby"
     assert hass.states.get("binary_sensor.mc3000_connected").state == "on"
     assert "mc3000" in hass.data["frontend_panels"]

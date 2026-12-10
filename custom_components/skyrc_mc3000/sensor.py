@@ -41,27 +41,27 @@ DESCRIPTIONS = (
         options=STATUS_OPTIONS, value=lambda s: s.status_text,
     ),
     SlotSensorDescription(
-        key="voltage", translation_key="voltage", device_class=SensorDeviceClass.VOLTAGE,
+        key="voltage", translation_key="voltage", entity_registry_enabled_default=False, device_class=SensorDeviceClass.VOLTAGE,
         native_unit_of_measurement=UnitOfElectricPotential.MILLIVOLT,
         suggested_unit_of_measurement=UnitOfElectricPotential.VOLT, suggested_display_precision=2,
         state_class=SensorStateClass.MEASUREMENT, value=lambda s: s.voltage_mv,
     ),
     SlotSensorDescription(
-        key="current", translation_key="current", device_class=SensorDeviceClass.CURRENT,
+        key="current", translation_key="current", entity_registry_enabled_default=False, device_class=SensorDeviceClass.CURRENT,
         native_unit_of_measurement=UnitOfElectricCurrent.MILLIAMPERE,
         state_class=SensorStateClass.MEASUREMENT, value=lambda s: s.current_ma,
     ),
     SlotSensorDescription(
-        key="capacity", translation_key="capacity", native_unit_of_measurement="mAh",
+        key="capacity", translation_key="capacity", entity_registry_enabled_default=False, native_unit_of_measurement="mAh",
         state_class=SensorStateClass.MEASUREMENT, value=lambda s: s.capacity_mah,
     ),
     SlotSensorDescription(
-        key="temperature", translation_key="temperature", device_class=SensorDeviceClass.TEMPERATURE,
+        key="temperature", translation_key="temperature", entity_registry_enabled_default=False, device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT, value=lambda s: s.temp_c,
     ),
     SlotSensorDescription(
-        key="resistance", translation_key="resistance", native_unit_of_measurement="mΩ",
+        key="resistance", translation_key="resistance", entity_registry_enabled_default=False, native_unit_of_measurement="mΩ",
         state_class=SensorStateClass.MEASUREMENT, value=lambda s: s.ir_mohm,
     ),
 )

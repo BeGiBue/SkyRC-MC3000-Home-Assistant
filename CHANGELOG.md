@@ -1,12 +1,13 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.4.0
 
 - Prognose, wann ein Lauf fertig ist, als Uhrzeit in der Kachel („ca. 18:40“, bei NiMH „bis 18:40“) und in den Schachtdetails. Neuer Sensor „Schacht N fertig um“ für Automationen.
   - NiMH: Der Ladestand vor dem Start ist unbekannt, deshalb wird bis zur Kapazitätsgrenze (120 %) gerechnet. Die Zeit ist eine Obergrenze, meist ist der Akku früher fertig.
   - Li-Ion: Ladestand aus der Spannung, dann die Konstantspannungsphase. Wie lange die dauert, lernt die Integration je Akku aus den letzten fünf Ladungen; bis dahin gelten 25 Minuten.
   - Kapazitätstest: Laden, Pausen, Entladen und zweites Laden werden eingerechnet.
 - Messkurven je Akku: Die Verläufe der letzten zwei Kapazitätstests und Ladungen werden gespeichert (je höchstens 150 Punkte, eigene Datei, geschrieben nur am Ende eines Laufs). Download unter Einstellungen → Messdaten. Sie sind die Grundlage für eine genauere NiMH-Prognose.
+- Sensoren für Spannung, Strom, Kapazität, Temperatur und Innenwiderstand je Schacht sind standardmäßig deaktiviert. Beim Update auf diese Version werden sie einmalig abgeschaltet. Karte und Panel brauchen sie nicht, sie haben nur die Datenbank alle 5 Sekunden beschrieben. Wer sie nutzt, schaltet sie in den Entitätseinstellungen wieder ein; danach bleiben sie an.
 - Hinweistext unter der Akkuliste entfernt.
 
 ## 0.3.3

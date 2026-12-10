@@ -164,3 +164,39 @@ async def test_session_that_never_started_is_dropped(hass, setup):
     with patch("custom_components.skyrc_mc3000.manager._now", return_value=1000.0 + 300):
         await _poll(hass, setup)
     assert mgr.data["sessions"] == {}
+
+
+async def test_update_disables_measurement_sensors_once(hass):
+    """Installs from before 0.4.0 have the sensors enabled: switch them off once."""
+    from unittest.mock import patch
+
+    from homeassistant.helpers import entity_registry as er
+    from homeassistant.setup import async_setup_component
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from .test_integration import _fake_register
+
+    await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="MC3000", data={"address": "AA:BB:CC:DD:EE:FF"}, unique_id="AA:BB:CC:DD:EE:FF")
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    old = reg.async_get_or_create("sensor", DOMAIN, "AA:BB:CC:DD:EE:FF_slot1_voltage", config_entry=entry)
+    keep = reg.async_get_or_create("sensor", DOMAIN, "AA:BB:CC:DD:EE:FF_slot1_status", config_entry=entry)
+    assert old.disabled_by is None
+    with patch("custom_components.skyrc_mc3000.MC3000Client", FakeClient), \
+         patch("homeassistant.components.bluetooth.async_setup", return_value=True), \
+         patch("homeassistant.components.bluetooth.async_register_callback", side_effect=_fake_register), \
+         patch("homeassistant.components.bluetooth_adapters.async_setup", return_value=True, create=True):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert reg.async_get(old.entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert reg.async_get(keep.entity_id).disabled_by is None
+        mgr = entry.runtime_data
+        assert "measurement_sensors_off" in mgr.data["flags"]
+        # the user turns it back on: a later start must not switch it off again
+        reg.async_update_entity(old.entity_id, disabled_by=None)
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert reg.async_get(old.entity_id).disabled_by is None
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()

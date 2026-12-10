@@ -134,6 +134,7 @@ class MC3000Manager:
             "unlabeled": stored.get("unlabeled", []),
             "reminder_sent": stored.get("reminder_sent", {}),
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
+            "flags": stored.get("flags", []),
         }
         # LiFePO4 was removed in 0.3.3 (it could not be told from Li-Ion by voltage)
         self.data["types"] = [t for t in self.data["types"] if t.get("chem") in r.CHEM_BY_NAME]
@@ -146,6 +147,9 @@ class MC3000Manager:
         self.data["sessions"] = {k: v for k, v in self.data["sessions"].items() if v.get("model") in r.MODELS}
         for c in self.data["cells"].values():
             c.pop("retired", None)  # feature removed
+
+    def save(self) -> None:
+        self._save()
 
     def _save(self) -> None:
         data = dict(self.data)

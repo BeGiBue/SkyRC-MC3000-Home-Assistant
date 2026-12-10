@@ -14,6 +14,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers import entity_registry as er
 
 from .client import MC3000Client
 from .const import (
@@ -77,6 +78,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
             bluetooth.BluetoothScanningMode.ACTIVE,
         )
     )
+    _disable_measurement_sensors(hass, entry, manager)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await manager.async_start()
 
@@ -94,6 +96,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
     except ValueError:
         pass  # panel already registered by another entry
     return True
+
+
+MEASUREMENT_KEYS = ("voltage", "current", "capacity", "temperature", "resistance")
+FLAG_SENSORS_OFF = "measurement_sensors_off"
+
+
+def _disable_measurement_sensors(hass: HomeAssistant, entry: MC3000ConfigEntry, manager: MC3000Manager) -> None:
+    """Once, on update to 0.4.0: switch off the per-slot measurement sensors.
+
+    Card and panel get their values directly; these sensors only filled the
+    recorder every 5 s. New installs get them disabled by default. Runs only
+    once, so a sensor the user turns back on stays on.
+    """
+    flags = manager.data.setdefault("flags", [])
+    if FLAG_SENSORS_OFF in flags:
+        return
+    reg = er.async_get(hass)
+    address = entry.data[CONF_ADDRESS]
+    for slot in range(1, 5):
+        for key in MEASUREMENT_KEYS:
+            entity_id = reg.async_get_entity_id("sensor", DOMAIN, f"{address}_slot{slot}_{key}")
+            if entity_id and (ent := reg.async_get(entity_id)) and ent.disabled_by is None:
+                reg.async_update_entity(entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    flags.append(FLAG_SENSORS_OFF)
+    manager.save()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bool:
