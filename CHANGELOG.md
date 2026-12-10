@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Mehrfachauswahl in der Akkuliste: mehrere Akkus auf einmal löschen, ausmustern oder reaktivieren.
+- Löschen meldet jetzt, warum es nicht geht, statt still nichts zu tun. Akkus, die gerade laden, lassen sich erst nach dem Stoppen löschen.
+
 ## 0.2.0
 
 Erste veröffentlichte Version.

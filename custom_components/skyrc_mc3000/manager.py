@@ -563,10 +563,32 @@ class MC3000Manager:
             self.save_cell(c, {"nominal_mah": nominal_mah, "note": note})
         return codes
 
-    def delete_cell(self, code: str) -> None:
-        self.data["cells"].pop(r.canonical(code), None)
+    def delete_cells(self, codes: list[str]) -> list[str]:
+        """Delete cells. Refuses cells that are running right now."""
+        active = self.active_cells()
+        wanted = [c if c in self.data["cells"] else r.canonical(c) for c in codes]
+        missing = [c for c in wanted if c not in self.data["cells"]]
+        if missing:
+            raise ValueError("Nicht gefunden: " + ", ".join(missing))
+        busy = [c for c in wanted if c in active]
+        if busy:
+            raise ValueError("Läuft gerade, erst stoppen: " + ", ".join(busy))
+        for c in wanted:
+            self.data["cells"].pop(c)
         self._save()
         self._notify_listeners()
+        return wanted
+
+    def set_retired(self, codes: list[str], retired: bool) -> list[str]:
+        wanted = [c if c in self.data["cells"] else r.canonical(c) for c in codes]
+        missing = [c for c in wanted if c not in self.data["cells"]]
+        if missing:
+            raise ValueError("Nicht gefunden: " + ", ".join(missing))
+        for c in wanted:
+            self.data["cells"][c]["retired"] = retired
+        self._save()
+        self._notify_listeners()
+        return wanted
 
     def preview(self, model_key: str, capacity: int, overrides: dict[str, Any]) -> dict[str, Any]:
         model = r.MODELS[model_key]

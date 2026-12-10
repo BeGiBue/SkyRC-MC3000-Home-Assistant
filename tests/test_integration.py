@@ -243,3 +243,33 @@ async def test_types_editable(hass: HomeAssistant, setup, hass_ws_client):
                         "requests": [{"slot": 0, "cell": "laddaaa245001"}]})
     pl = (await ws.receive_json())["result"]["plans"][0]
     assert pl["cell"] == "LaddaAA2450-01" and pl["ok"], pl
+
+
+async def test_delete_cell(hass: HomeAssistant, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    mgr.create_series("AA", 3, 1, 1900)
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/cell_delete", "code": "aa02"})
+    res = await ws.receive_json()
+    assert res["success"], res
+    assert sorted(mgr.data["cells"]) == ["AA01", "AA03"]
+
+    mgr.create_series("18", 3, 1, 3000)
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/cell_retire", "codes": ["18-01", "18-02"], "retired": True})
+    assert (await ws.receive_json())["success"]
+    assert mgr.data["cells"]["18-01"]["retired"] and not mgr.data["cells"]["18-03"].get("retired")
+
+    # running cells are refused, unknown codes reported, nothing deleted then
+    mgr.data["sessions"][0] = {"cell": "AA01", "model": "AA", "action": "charge", "started": 0}
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/cell_delete", "codes": ["AA01", "AA03"]})
+    res = await ws.receive_json()
+    assert not res["success"] and "AA01" in res["error"]["message"]
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/cell_delete", "codes": ["AA09"]})
+    res = await ws.receive_json()
+    assert not res["success"] and "Nicht gefunden" in res["error"]["message"]
+    assert "AA03" in mgr.data["cells"]
+
+    await ws.send_json({"id": 5, "type": f"{DOMAIN}/cell_delete", "codes": ["AA03", "18-01", "18-02"]})
+    res = await ws.receive_json()
+    assert res["result"]["deleted"] == ["AA03", "18-01", "18-02"]
+    assert sorted(mgr.data["cells"]) == ["18-03", "AA01"]

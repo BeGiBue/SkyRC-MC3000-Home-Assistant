@@ -84,6 +84,7 @@ class MC3000Panel extends HTMLElement {
     super();
     this._tab = "cells";
     this._filter = { q: "", model: "", weak: false };
+    this._picked = new Set();
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
     this.shadowRoot.addEventListener("input", (e) => this._input(e));
@@ -114,6 +115,8 @@ class MC3000Panel extends HTMLElement {
         this._ws("notify_services"),
       ]);
       this._cells = cells.cells;
+      const known = new Set(this._cells.map((c) => c.code));
+      [...this._picked].forEach((k) => known.has(k) || this._picked.delete(k));
       this._active = cells.active;
       this._cfg = cfg;
       this._rem = rem.reminders;
@@ -211,7 +214,17 @@ class MC3000Panel extends HTMLElement {
     if (!this._cells.length)
       h += `<p class="muted">Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an.</p>`;
     else {
-      h += `<table><tr><th>Nr.</th><th>Modell</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Status</th></tr>`;
+      const allPicked = list.length > 0 && list.every((c) => this._picked.has(c.code));
+      if (this._picked.size) {
+        const n = this._picked.size;
+        h += `<div class="msg warn" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <b style="font-weight:500">${n} ausgewählt</b><span style="flex:1"></span>
+          <button class="b" data-a="bulk-retire" data-on="1">Ausmustern</button>
+          <button class="b" data-a="bulk-retire" data-on="0">Reaktivieren</button>
+          ${this._bulkConfirm ? `<button class="b d" data-a="bulk-del-yes">${n} Akkus wirklich löschen</button>` : `<button class="b d" data-a="bulk-del">Löschen</button>`}
+          <button class="b" data-a="bulk-clear">Auswahl aufheben</button></div>`;
+      }
+      h += `<table><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Status</th></tr>`;
       for (const c of list) {
         const pct = c.health_pct;
         const col = pct == null ? "" : c.weak ? "var(--warning-color,#ffa000)" : "var(--success-color,#43a047)";
@@ -224,12 +237,14 @@ class MC3000Panel extends HTMLElement {
           ? `<span class="tag t-weak">schwach</span>`
           : `<span class="tag t-ok">ok</span>`;
         h += `<tr class="click ${c.retired ? "ret" : ""}" data-a="edit" data-k="${esc(c.code)}">
+          <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}></td>
           <td><b style="font-weight:500">${esc(c.code)}</b></td><td>${esc(c.model_label)}</td>
           <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} % <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
           <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
           <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${tag}</td></tr>`;
       }
-      h += `</table><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus. Zeile antippen zum Bearbeiten.</p>`;
+      h += `</table><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus. Zeile antippen zum Bearbeiten, Kästchen für mehrere auf einmal.</p>`;
+      this._visible = list.map((c) => c.code);
     }
     return h + `</div>`;
   }
@@ -486,6 +501,41 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           await this._load();
           return this._flash("ok", `Angelegt: ${res.codes[0]} bis ${res.codes[res.codes.length - 1]}.`);
         }
+        case "pick": {
+          const k = el.dataset.k;
+          if (this._picked.has(k)) this._picked.delete(k);
+          else this._picked.add(k);
+          this._bulkConfirm = false;
+          return this._render();
+        }
+        case "pick-all": {
+          const vis = this._visible || [];
+          const all = vis.length && vis.every((k) => this._picked.has(k));
+          vis.forEach((k) => (all ? this._picked.delete(k) : this._picked.add(k)));
+          this._bulkConfirm = false;
+          return this._render();
+        }
+        case "bulk-clear":
+          this._picked.clear();
+          this._bulkConfirm = false;
+          return this._render();
+        case "bulk-del":
+          this._bulkConfirm = true;
+          return this._render();
+        case "bulk-del-yes": {
+          const res = await this._ws("cell_delete", { codes: [...this._picked] });
+          this._picked.clear();
+          this._bulkConfirm = false;
+          await this._load();
+          return this._flash("ok", `Gelöscht: ${res.deleted.join(", ")}`);
+        }
+        case "bulk-retire": {
+          const on = el.dataset.on === "1";
+          const res = await this._ws("cell_retire", { codes: [...this._picked], retired: on });
+          this._picked.clear();
+          await this._load();
+          return this._flash("ok", `${on ? "Ausgemustert" : "Reaktiviert"}: ${res.codes.join(", ")}`);
+        }
         case "edit":
           return this._openEditor(el.dataset.k);
         case "back":
@@ -516,11 +566,14 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "del":
           this._edit.confirmDelete = true;
           return this._render();
-        case "del-yes":
-          await this._ws("cell_delete", { code: this._edit.cell.code });
+        case "del-yes": {
+          const code = this._edit.cell.code;
+          await this._ws("cell_delete", { codes: [code] });
           this._edit = null;
+          this._picked.delete(code);
           await this._load();
-          return this._flash("ok", "Gelöscht.");
+          return this._flash("ok", `${code} gelöscht.`);
+        }
         case "type-add":
           this._types.push({ key: "", label: "", chem: "eneloop", mah: 2000, used: 0 });
           return this._render();
@@ -558,6 +611,8 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           return this._flash("ok", "Signaltöne geändert.");
       }
     } catch (err) {
+      this._bulkConfirm = false;
+      if (this._edit) this._edit.confirmDelete = false;
       this._flash("err", err.message || String(err));
     }
   }
