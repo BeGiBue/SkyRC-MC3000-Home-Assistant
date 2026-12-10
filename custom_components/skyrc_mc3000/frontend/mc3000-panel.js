@@ -61,7 +61,7 @@ const WEAK_TEXT = {
 };
 
 const CSS = `
-:host{display:block;min-height:100vh;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif);
+:host{display:block;height:100vh;height:100dvh;overflow-y:auto;scrollbar-gutter:stable;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif);
   /* everything from the Home Assistant theme */
   --surface:var(--primary-background-color,#fafafa);--raised:var(--card-background-color,var(--ha-card-background,#fff));
   --ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);--line:var(--outline-color,var(--divider-color,rgba(0,0,0,.12)));
@@ -70,8 +70,8 @@ const CSS = `
   background:var(--lovelace-background,var(--surface));color:var(--ink)}
 header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;height:56px;padding:0 16px;-webkit-backdrop-filter:var(--app-header-backdrop-filter,none);backdrop-filter:var(--app-header-backdrop-filter,none);background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,var(--text-primary-color,#fff));border-bottom:var(--app-header-border-bottom,none);font-size:20px}
 header button{background:none;border:none;color:inherit;font-size:22px;cursor:pointer}
-.wrap{max-width:1000px;margin:0 auto;padding:16px}
-.wrap.wide{max-width:1400px}
+/* one width for all tabs, so the tab bar and content never move */
+.wrap{max-width:1400px;margin:0 auto;padding:16px}
 #ctl{max-width:520px}
 @media(min-width:900px){#ctl{max-width:none}}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
@@ -223,7 +223,7 @@ class MC3000Panel extends HTMLElement {
     const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <header>${this._narrow ? `<button data-a="menu" aria-label="Menü">☰</button>` : ""}Ladegerät</header>
-      <div class="wrap ${this._tab === "control" && !this._edit ? "wide" : ""}"><div class="tabs">${tabs
+      <div class="wrap"><div class="tabs">${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div>${msg}${body}</div>`;
     this._upgradeCards();

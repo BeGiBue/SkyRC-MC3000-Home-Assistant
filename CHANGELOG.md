@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Panel: Alle Tabs haben dieselbe Breite, und der Platz für die Bildlaufleiste ist fest reserviert. Tableiste und Inhalt springen beim Wechsel nicht mehr.
+
 ## 0.4.6
 
 - Dashboard-Karte in der Abschnittsansicht: Vorschlag halbe Breite, frei vergrößerbar bis zur vollen Breite; die Karte füllt die eingestellte Fläche. Ab etwa 760 px Breite erscheint die breite Ansicht mit Diagrammen je Schacht.
