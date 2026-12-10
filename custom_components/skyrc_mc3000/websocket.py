@@ -32,6 +32,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_start,
         ws_stop,
         ws_curve,
+        ws_logs,
         ws_banner_dismiss,
         ws_beep,
         ws_cells,
@@ -122,6 +123,13 @@ async def ws_curve(hass, connection, msg):
         _err(connection, msg, err)
         return
     connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/logs", ENTRY: str})
+@callback
+def ws_logs(hass, connection, msg):
+    logs = _mgr(hass, msg).logs()
+    connection.send_result(msg["id"], {"slots": {str(k): v for k, v in logs.items()}})
 
 
 @websocket_api.websocket_command(

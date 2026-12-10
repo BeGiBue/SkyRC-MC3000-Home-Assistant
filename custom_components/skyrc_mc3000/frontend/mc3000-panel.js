@@ -264,7 +264,7 @@ class MC3000Panel extends HTMLElement {
         (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`
       ).join("")}</select>
       <label class="chk"><input type="checkbox" data-f="weak" ${f.weak ? "checked" : ""}>nur schwache</label>
-      <span style="flex:1"></span><button class="b p" data-a="series">Serie anlegen</button></div>`;
+      <span style="flex:1"></span><button class="b" data-a="single">Akku anlegen</button><button class="b p" data-a="series">Serie anlegen</button></div>`;
     if (this._series) h += this._seriesForm();
     if (!this._cells.length)
       h += `<p class="muted">Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an.</p>`;
@@ -306,18 +306,21 @@ class MC3000Panel extends HTMLElement {
     if (!m) return `<p class="muted">Erst unter „Akkutypen“ einen Typ anlegen.</p>`;
     s.model = m.key;
     const used = this._cells.filter((c) => c.model === m.key).map((c) => Number(c.code.slice(m.key.length).replace("-", "")));
-    const next = used.length ? Math.max(...used) + 1 : 1;
+    // series: after the highest number; single: first free number
+    let next = used.length ? Math.max(...used) + 1 : 1;
+    if (s.single) for (next = 1; used.includes(next); next++);
     if (!s.startTouched) s.start = next;
+    if (s.single) s.count = 1;
     const last = Number(s.start) + Number(s.count) - 1;
-    return `<div class="card" style="background:var(--surface)"><h3 style="margin-top:0">Neue Serie</h3>
+    return `<div class="card" style="background:var(--surface)"><h3 style="margin-top:0">${s.single ? "Neuer Akku" : "Neue Serie"}</h3>
       <div class="grid">
         <label class="f">Typ<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`).join("")}</select></label>
-        <label class="f">Anzahl<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>
-        <label class="f">Erste Nummer<input type="number" min="1" max="99" data-s="start" value="${s.start}"></label>
+        ${s.single ? "" : `<label class="f">Anzahl<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>`}
+        <label class="f">${s.single ? "Nummer" : "Erste Nummer"}<input type="number" min="1" max="99" data-s="start" value="${s.start}"></label>
         <label class="f">Nennkapazität (mAh)<input type="number" step="10" min="0" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
         <label class="f">Notiz (optional)<input data-s="note" value="${esc(s.note || "")}" placeholder="z. B. gekauft 2023"></label>
       </div>
-      <p class="muted">Legt ${esc(codeOf(m.key, s.start))} bis ${esc(codeOf(m.key, last))} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
+      <p class="muted">Legt ${s.single ? esc(codeOf(m.key, s.start)) : `${esc(codeOf(m.key, s.start))} bis ${esc(codeOf(m.key, last))}`} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
       <div class="bar"><button class="b p" data-a="series-save">Anlegen</button><button class="b" data-a="series-cancel">Abbrechen</button></div></div>`;
   }
 
@@ -535,6 +538,9 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "series":
           this._series = { model: this._models()[0]?.key, count: 4, start: 1, nominal: null, note: "" };
           return this._render();
+        case "single":
+          this._series = { single: true, model: this._models()[0]?.key, count: 1, start: 1, nominal: null, note: "" };
+          return this._render();
         case "series-cancel":
           this._series = null;
           return this._render();
@@ -550,7 +556,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           });
           this._series = null;
           await this._load();
-          return this._flash("ok", `Angelegt: ${res.codes[0]} bis ${res.codes[res.codes.length - 1]}.`);
+          return this._flash("ok", res.codes.length === 1 ? `Angelegt: ${res.codes[0]}.` : `Angelegt: ${res.codes[0]} bis ${res.codes[res.codes.length - 1]}.`);
         }
         case "pick": {
           const k = el.dataset.k;

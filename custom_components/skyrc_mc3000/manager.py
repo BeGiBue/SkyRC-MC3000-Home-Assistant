@@ -326,7 +326,19 @@ class MC3000Manager:
             "log": sess.get("log", []),
             "capacity_mah": int(cap / self.data["rules"]["capacity_cut_factor"]) if cap else None,
             "action_label": r.ACTION_LABEL.get(sess["action"], sess["action"]),
+            "cell": sess.get("cell"),
+            "started": sess.get("started"),
         }
+
+    def logs(self) -> dict[int, dict[str, Any]]:
+        """Own samples of every slot: running sessions, else the last run."""
+        out = {}
+        for slot in SLOTS:
+            sess = self.data["sessions"].get(slot)
+            v = self._log_view(sess) if sess else self.last_logs.get(slot)
+            if v and v.get("log"):
+                out[slot] = v
+        return out
 
     def _finish(
         self,

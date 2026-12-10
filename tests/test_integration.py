@@ -140,8 +140,11 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     phases = [row[4] for row in cv["log"]]
     assert p.STATUS_DISCHARGE in phases and phases[-1] == p.STATUS_DONE
     assert [row[3] for row in cv["log"] if row[4] == p.STATUS_DISCHARGE] == [1800]
+    await ws.send_json({"id": 10, "type": f"{DOMAIN}/logs"})
+    lg = await ws.receive_json()
+    assert lg["success"] and lg["result"]["slots"]["0"]["cell"] == "AAP03"
 
-    await ws.send_json({"id": 10, "type": f"{DOMAIN}/cells"})
+    await ws.send_json({"id": 11, "type": f"{DOMAIN}/cells"})
     res = await ws.receive_json()
     assert res.get("success"), res
     c = [x for x in res["result"]["cells"] if x["code"] == "AAP03"][0]
@@ -152,7 +155,7 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     assert li["due"]["charge_ts"] > li["due"]["test_ts"] - 365 * 86400
 
     # weak warning in plan
-    await ws.send_json({"id": 11, "type": f"{DOMAIN}/plan", "action": "charge",
+    await ws.send_json({"id": 12, "type": f"{DOMAIN}/plan", "action": "charge",
                         "requests": [{"slot": 0, "cell": "AAP03"}]})
     pl = (await ws.receive_json())["result"]["plans"][0]
     assert pl["warnings"] and "schwach" in pl["warnings"][0]
@@ -163,12 +166,12 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     assert fake.basic.beep is False and fake.basic.fan == 3
 
     # subscribe pushes state
-    await ws.send_json({"id": 12, "type": f"{DOMAIN}/subscribe"})
+    await ws.send_json({"id": 13, "type": f"{DOMAIN}/subscribe"})
     assert (await ws.receive_json())["success"]
     ev = await ws.receive_json()
     assert ev["event"]["connected"] is True and len(ev["event"]["slots"]) == 4
 
-    await ws.send_json({"id": 13, "type": f"{DOMAIN}/reminders"})
+    await ws.send_json({"id": 14, "type": f"{DOMAIN}/reminders"})
     rem = (await ws.receive_json())["result"]["reminders"]
     assert any(x["kind"] == "weak" for x in rem)
 

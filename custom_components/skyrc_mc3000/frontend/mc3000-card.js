@@ -36,6 +36,46 @@ function chart(rows, col, label, fmt, color, ref) {
   return `<div class="chh"><span class="m">${label} <span style="font-size:11px">(${fmt(lo)} bis ${fmt(hi)})</span></span><b>${fmt(last)}</b></div>
     <svg class="ch" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label}">${svg}</svg>`;
 }
+const SLOT_COLOR = ["#29a8e8", "#f5a623", "#7fd18b", "#d98ce0"];
+// All active slots in one chart, on a shared clock. Discharge is dashed,
+// the selected slot is drawn thicker and gives the value in the header.
+function multiChart(series, col, label, fmt, focus, withCap) {
+  const W = 300, H = 64, pad = 4;
+  let t0 = Infinity, t1 = -Infinity, lo = Infinity, hi = -Infinity;
+  for (const x of series)
+    for (const r of x.rows) {
+      t0 = Math.min(t0, r[0]); t1 = Math.max(t1, r[0]);
+      if (r[col] != null) { lo = Math.min(lo, r[col]); hi = Math.max(hi, r[col]); }
+    }
+  if (lo === Infinity) return "";
+  if (col !== 1) lo = 0;
+  const fs = series.find((x) => x.slot === focus);
+  if (withCap) for (const x of series) if (x.cap) hi = Math.max(hi, x.cap);
+  if (hi - lo < 1) hi = lo + 1;
+  if (t1 - t0 < 1) t1 = t0 + 1;
+  const X = (t) => ((t - t0) / (t1 - t0)) * W;
+  const Y = (v) => H - pad - ((v - lo) / (hi - lo)) * (H - 2 * pad);
+  let svg = "";
+  const ordered = [...series].sort((a, b) => (a.slot === focus) - (b.slot === focus));
+  for (const x of ordered) {
+    const color = SLOT_COLOR[x.slot];
+    const w = x.slot === focus ? 2.5 : 1.5;
+    if (withCap && x.cap)
+      svg += `<line x1="0" x2="${W}" y1="${Y(x.cap)}" y2="${Y(x.cap)}" stroke="${color}" stroke-opacity=".5" stroke-dasharray="2 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    let seg = null;
+    const segs = [];
+    for (const r of x.rows) {
+      if (r[col] == null) continue;
+      if (!seg || seg.st !== r[4]) segs.push((seg = { st: r[4], pts: [] }));
+      seg.pts.push(`${X(r[0]).toFixed(1)},${Y(r[col]).toFixed(1)}`);
+    }
+    for (const sg of segs)
+      svg += `<polyline points="${sg.pts.join(" ")}" fill="none" stroke="${color}" stroke-width="${w}" ${sg.st === 2 ? 'stroke-dasharray="6 3"' : ""} vector-effect="non-scaling-stroke"/>`;
+  }
+  const last = fs ? fs.rows.filter((r) => r[col] != null).pop()?.[col] : null;
+  return `<div class="chh"><span class="m">${label} <span style="font-size:11px">(${fmt(lo)} bis ${fmt(hi)})</span></span><b>${last != null ? `Schacht ${focus + 1}: ${fmt(last)}` : ""}</b></div>
+    <svg class="ch" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label}, alle aktiven Schächte">${svg}</svg>`;
+}
 const amp = (ma) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", ",") + " A");
 // family colours from the BeGiBue brand (dark theme); always shown with a label
 const FAMILY_COLOR = { ni: "#6cc4f5", li: "#f5a623", lfp: "#a9bfcc" };
@@ -192,11 +232,22 @@ class MC3000Card extends HTMLElement {
 
   // Load the curve for one slot and keep it fresh while it is shown.
   _loadCurve(dv, shown) {
+    // Own samples of all slots come from HA memory (cheap); the charger's
+    // voltage curve goes over Bluetooth, so only fetch it as a fallback.
     const load = async () => {
       try {
-        dv.curve = await this._ws("curve", { slot: dv.slot });
+        dv.logs = (await this._ws("logs")).slots || {};
       } catch (err) {
-        if (dv.curve === undefined) dv.curve = null;
+        dv.logs = dv.logs || {};
+      }
+      const own = dv.logs[dv.slot];
+      if (own && own.log?.length >= 2) dv.curve = { ...own, points_mv: [] };
+      else if (dv.curve === undefined || dv.curve?.log?.length) {
+        try {
+          dv.curve = { log: [], ...(await this._ws("curve", { slot: dv.slot })) };
+        } catch (err) {
+          dv.curve = null;
+        }
       }
       if (!shown() || !this.isConnected) return;
       this._render();
@@ -302,7 +353,7 @@ class MC3000Card extends HTMLElement {
         if (s.session) more = `<span class="c">${esc(s.session.action_label)}</span>` + more;
       }
       h += `<div class="s ${cls} ${focus}" ${border} data-a="detail" data-slot="${s.slot}">
-        <span class="m">${s.slot + 1}</span>
+        <span class="m" ${this._wide && this._fv && this._overlaySlots(this._fv).includes(s.slot) ? `style="color:${SLOT_COLOR[s.slot]};font-weight:500"` : ""}>${s.slot + 1}</span>
         <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv) : "–"}</span>
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>
         <div class="bar"><i style="width:${pct}%"></i></div>
@@ -446,7 +497,40 @@ class MC3000Card extends HTMLElement {
     return h + `</div>`;
   }
 
+  // slots whose charts are shown together: running, or finished and still in
+  _overlaySlots(dv) {
+    return this._slots()
+      .filter((s) => {
+        const st = s.status;
+        const live = s.session || (st && (st.is_working || (st.status_text === "done" && st.occupied)));
+        return live && dv.logs?.[s.slot]?.log?.length >= 2 && dv.logs[s.slot].started;
+      })
+      .map((s) => s.slot);
+  }
+
+  _overlay(dv, slots) {
+    const series = slots.map((slot) => {
+      const L = dv.logs[slot];
+      return { slot, cap: L.capacity_mah, rows: L.log.map((r) => [L.started + r[0], r[1], r[2], r[3], r[4]]) };
+    });
+    const f = series.find((x) => x.slot === dv.slot);
+    let h = `<p class="h">Verlauf aller aktiven Schächte</p>`;
+    h += multiChart(series, 1, "Spannung", volt, dv.slot);
+    h += multiChart(series, 2, "Strom", amp, dv.slot);
+    h += multiChart(series, 3, "Menge (Phase)", (v) => `${v} mAh`, dv.slot, true);
+    h += `<div class="leg m" style="flex-wrap:wrap">`;
+    for (const x of series) {
+      const L = dv.logs[x.slot];
+      h += `<span data-a="detail" data-slot="${x.slot}" style="cursor:pointer;${x.slot === dv.slot ? "color:var(--ink)" : ""}"><i style="background:${SLOT_COLOR[x.slot]}"></i>${x.slot + 1}${L.cell ? " · " + esc(L.cell) : ""}</span>`;
+    }
+    h += `<span><i style="height:0;border-top:2px dashed var(--muted);border-radius:0"></i>Entladen</span>`;
+    if (f) h += `<span style="margin-left:auto">${dur(f.rows[f.rows.length - 1][0] - f.rows[0][0])}</span>`;
+    return h + `</div>`;
+  }
+
   _charts(dv) {
+    const multi = this._overlaySlots(dv);
+    if (multi.length >= 2) return this._overlay(dv, multi);
     const c = dv.curve;
     if (c === undefined) return `<p class="h">Verlauf</p><p class="m">Lade …</p>`;
     const log = c?.log || [];
