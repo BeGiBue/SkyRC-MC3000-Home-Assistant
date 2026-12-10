@@ -1,0 +1,109 @@
+{
+ "config": {
+  "flow_title": "{name}",
+  "step": {
+   "confirm": {
+    "description": "Set up charger {address}?"
+   },
+   "user": {
+    "title": "Pick a charger",
+    "data": {
+     "address": "Device"
+    }
+   }
+  },
+  "abort": {
+   "already_configured": "This charger is already set up.",
+   "no_devices_found": "No MC3000 in Bluetooth range. Is it switched on and disconnected from the SkyRC app?",
+   "not_supported": "This device is not an MC3000."
+  }
+ },
+ "entity": {
+  "sensor": {
+   "status": {
+    "name": "Slot {slot} status",
+    "state": {
+     "standby": "Ready",
+     "charging": "Charging",
+     "discharging": "Discharging",
+     "resting": "Resting",
+     "done": "Done",
+     "input_volt_low": "Input voltage low",
+     "input_volt_high": "Input voltage high",
+     "adc_error": "Measurement error",
+     "connection_break": "Contact lost",
+     "check_volt": "Check voltage",
+     "capacity_cut": "Capacity limit",
+     "time_cut": "Time limit",
+     "system_temp_high": "Charger too hot",
+     "battery_temp_high": "Battery too hot",
+     "short_circuit": "Short circuit",
+     "reverse_polarity": "Reverse polarity",
+     "error": "Error"
+    }
+   },
+   "voltage": {
+    "name": "Slot {slot} voltage"
+   },
+   "current": {
+    "name": "Slot {slot} current"
+   },
+   "capacity": {
+    "name": "Slot {slot} capacity"
+   },
+   "temperature": {
+    "name": "Slot {slot} temperature"
+   },
+   "resistance": {
+    "name": "Slot {slot} internal resistance"
+   },
+   "cell": {
+    "name": "Slot {slot} cell"
+   }
+  },
+  "binary_sensor": {
+   "connected": {
+    "name": "Connected"
+   }
+  },
+  "switch": {
+   "beep": {
+    "name": "Beeps"
+   }
+  }
+ },
+ "services": {
+  "start": {
+   "name": "Start",
+   "description": "Writes the matching profile and starts the slots.",
+   "fields": {
+    "slots": {
+     "name": "Slots",
+     "description": "Slots 1–4."
+    },
+    "action": {
+     "name": "Action",
+     "description": "charge, fast, storage or test."
+    },
+    "cells": {
+     "name": "Cell numbers",
+     "description": "One number per slot, same order."
+    },
+    "model": {
+     "name": "Type without number",
+     "description": "AA, AAP, AAA, AAAP, 18, 21 or LFP."
+    }
+   }
+  },
+  "stop": {
+   "name": "Stop",
+   "description": "Stops the slots.",
+   "fields": {
+    "slots": {
+     "name": "Slots",
+     "description": "Slots 1–4."
+    }
+   }
+  }
+ }
+}

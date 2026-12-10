@@ -1,0 +1,284 @@
+"""WebSocket API used by the dashboard card and the admin panel."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+
+from .const import DOMAIN
+
+ENTRY = vol.Optional("entry_id")
+
+
+def _mgr(hass: HomeAssistant, msg: dict[str, Any]):
+    from . import get_manager
+
+    return get_manager(hass, msg.get("entry_id"))
+
+
+def _err(connection, msg, err: Exception) -> None:
+    connection.send_error(msg["id"], "failed", str(err))
+
+
+@callback
+def async_register_websocket(hass: HomeAssistant) -> None:
+    for handler in (
+        ws_subscribe,
+        ws_plan,
+        ws_start,
+        ws_stop,
+        ws_curve,
+        ws_banner_dismiss,
+        ws_beep,
+        ws_cells,
+        ws_cell_save,
+        ws_cell_series,
+        ws_cell_delete,
+        ws_cell_preview,
+        ws_config_get,
+        ws_config_save,
+        ws_reminders,
+        ws_notify_services,
+    ):
+        websocket_api.async_register_command(hass, handler)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe", ENTRY: str})
+@callback
+def ws_subscribe(hass, connection, msg):
+    try:
+        mgr = _mgr(hass, msg)
+    except HomeAssistantError as err:
+        _err(connection, msg, err)
+        return
+
+    @callback
+    def push() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], mgr.state()))
+
+    connection.subscriptions[msg["id"]] = mgr.add_listener(push)
+    connection.send_result(msg["id"])
+    push()
+
+
+REQS = vol.Required("requests")
+REQ_SCHEMA = [
+    {
+        vol.Required("slot"): vol.All(int, vol.Range(min=0, max=3)),
+        vol.Optional("cell"): vol.Any(None, str),
+        vol.Optional("model"): vol.Any(None, str),
+    }
+]
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/plan", ENTRY: str, REQS: REQ_SCHEMA, vol.Required("action"): str}
+)
+@callback
+def ws_plan(hass, connection, msg):
+    mgr = _mgr(hass, msg)
+    connection.send_result(msg["id"], {"plans": [p.to_dict() for p in mgr.plan(msg["requests"], msg["action"])]})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/start", ENTRY: str, REQS: REQ_SCHEMA, vol.Required("action"): str}
+)
+@websocket_api.async_response
+async def ws_start(hass, connection, msg):
+    try:
+        res = await _mgr(hass, msg).start(msg["requests"], msg["action"])
+    except Exception as err:  # noqa: BLE001
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"results": res})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/stop", ENTRY: str, vol.Required("slot"): vol.All(int, vol.Range(min=0, max=3))}
+)
+@websocket_api.async_response
+async def ws_stop(hass, connection, msg):
+    try:
+        await _mgr(hass, msg).stop(msg["slot"])
+    except Exception as err:  # noqa: BLE001
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/curve", ENTRY: str, vol.Required("slot"): vol.All(int, vol.Range(min=0, max=3))}
+)
+@websocket_api.async_response
+async def ws_curve(hass, connection, msg):
+    try:
+        res = await _mgr(hass, msg).curve(msg["slot"])
+    except Exception as err:  # noqa: BLE001
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/banner_dismiss", ENTRY: str, vol.Required("banner_id"): int}
+)
+@callback
+def ws_banner_dismiss(hass, connection, msg):
+    _mgr(hass, msg).dismiss_banner(msg["banner_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/beep", ENTRY: str, vol.Required("on"): bool}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_beep(hass, connection, msg):
+    try:
+        await _mgr(hass, msg).set_beep(msg["on"])
+    except Exception as err:  # noqa: BLE001
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"])
+
+
+# ------------------------------------------------------------------ admin
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/cells", ENTRY: str})
+@websocket_api.require_admin
+@callback
+def ws_cells(hass, connection, msg):
+    mgr = _mgr(hass, msg)
+    cells = [mgr.cell_view(code, c) for code, c in sorted(mgr.data["cells"].items())]
+    for c in cells:
+        c["history"] = mgr.data["cells"][c["code"]].get("history", [])[-30:]
+        c["tests"] = mgr.data["cells"][c["code"]].get("tests", [])
+        c["ir_series"] = mgr.data["cells"][c["code"]].get("ir", [])[-30:]
+    connection.send_result(msg["id"], {"cells": cells, "active": mgr.active_cells()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cell_save",
+        ENTRY: str,
+        vol.Required("code"): str,
+        vol.Optional("nominal_mah"): vol.Any(None, int),
+        vol.Optional("capacity_mah"): vol.Any(None, int),
+        vol.Optional("note"): str,
+        vol.Optional("retired"): bool,
+        vol.Optional("overrides"): dict,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_cell_save(hass, connection, msg):
+    payload = {k: msg[k] for k in ("nominal_mah", "capacity_mah", "note", "retired", "overrides") if k in msg}
+    try:
+        res = _mgr(hass, msg).save_cell(msg["code"], payload)
+    except ValueError as err:
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cell_series",
+        ENTRY: str,
+        vol.Required("model"): str,
+        vol.Required("count"): int,
+        vol.Optional("start", default=1): int,
+        vol.Optional("nominal_mah"): vol.Any(None, int),
+        vol.Optional("note", default=""): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_cell_series(hass, connection, msg):
+    try:
+        codes = _mgr(hass, msg).create_series(
+            msg["model"], msg["count"], msg["start"], msg.get("nominal_mah"), msg["note"]
+        )
+    except ValueError as err:
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"], {"codes": codes})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/cell_delete", ENTRY: str, vol.Required("code"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_cell_delete(hass, connection, msg):
+    _mgr(hass, msg).delete_cell(msg["code"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cell_preview",
+        ENTRY: str,
+        vol.Required("model"): str,
+        vol.Required("capacity_mah"): int,
+        vol.Optional("overrides", default={}): dict,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_cell_preview(hass, connection, msg):
+    try:
+        res = _mgr(hass, msg).preview(msg["model"], msg["capacity_mah"], msg["overrides"])
+    except (ValueError, KeyError) as err:
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/config_get", ENTRY: str})
+@websocket_api.require_admin
+@callback
+def ws_config_get(hass, connection, msg):
+    mgr = _mgr(hass, msg)
+    connection.send_result(
+        msg["id"], {"rules": mgr.data["rules"], "settings": mgr.data["settings"]}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/config_save",
+        ENTRY: str,
+        vol.Optional("rules"): dict,
+        vol.Optional("settings"): dict,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_config_save(hass, connection, msg):
+    try:
+        _mgr(hass, msg).save_config(msg.get("rules"), msg.get("settings"))
+    except (ValueError, TypeError) as err:
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/reminders", ENTRY: str})
+@websocket_api.require_admin
+@callback
+def ws_reminders(hass, connection, msg):
+    connection.send_result(msg["id"], {"reminders": _mgr(hass, msg).reminders()})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/notify_services"})
+@websocket_api.require_admin
+@callback
+def ws_notify_services(hass, connection, msg):
+    svcs = sorted(hass.services.async_services().get("notify", {}).keys())
+    connection.send_result(msg["id"], {"services": svcs})

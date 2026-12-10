@@ -1,0 +1,645 @@
+"""Runtime manager: polling, session tracking, cells, notifications, reminders."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from typing import Any
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
+from datetime import timedelta
+
+from . import protocol as p
+from . import rules as r
+from .client import ChargerNotConnected, MC3000Client
+from .const import (
+    DOMAIN,
+    EVENT_REMINDER,
+    EVENT_SLOT_ERROR,
+    EVENT_SLOT_FINISHED,
+    POLL_INTERVAL_S,
+    RECONNECT_DELAY_S,
+    SLOTS,
+    STORAGE_VERSION,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+HISTORY_MAX = 200
+DAY = 86400
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "notify_targets": [],  # e.g. ["mobile_app_iphone_peter", "mobile_app_iphone_anna"]
+    "reminder_targets": [],
+    "li_idle_days": 180,
+    "test_due_days": 365,
+    "ni_refresh_after": 20,
+}
+
+
+def _fmt_mah(v: int | None) -> str:
+    return f"{v} mAh" if v is not None else "–"
+
+
+class MC3000Manager:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_id: str,
+        client_factory: Callable[[Callable[[], None]], Any],
+        title: str = "MC3000",
+    ) -> None:
+        self.hass = hass
+        self.entry_id = entry_id
+        self.title = title
+        self.client: MC3000Client = client_factory(self._on_disconnect)
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}"
+        )
+        self.data: dict[str, Any] = {}
+        self.statuses: dict[int, p.SlotStatus] = {}
+        self.basic: p.BasicSettings | None = None
+        self.version: dict[str, str] = {}
+        self.banners: list[dict[str, Any]] = []
+        self.last_error: str | None = None
+        self._listeners: list[Callable[[], None]] = []
+        self._task: asyncio.Task | None = None
+        self._unsub_timer: Callable[[], None] | None = None
+        self._stopping = False
+        self._wake = asyncio.Event()
+        self._banner_seq = 0
+
+    # ------------------------------------------------------------ lifecycle
+
+    async def async_load(self) -> None:
+        stored = await self._store.async_load() or {}
+        self.data = {
+            "cells": stored.get("cells", {}),
+            "rules": {**r.DEFAULT_RULES, **stored.get("rules", {})},
+            "settings": {**DEFAULT_SETTINGS, **stored.get("settings", {})},
+            "sessions": {int(k): v for k, v in stored.get("sessions", {}).items()},
+            "unlabeled": stored.get("unlabeled", []),
+            "reminder_sent": stored.get("reminder_sent", {}),
+        }
+
+    def _save(self) -> None:
+        data = dict(self.data)
+        data["sessions"] = {str(k): v for k, v in self.data["sessions"].items()}
+        self._store.async_delay_save(lambda: data, 2)
+
+    async def async_start(self) -> None:
+        self._task = self.hass.async_create_background_task(
+            self._run(), f"{DOMAIN}_poll_{self.entry_id}"
+        )
+        self._unsub_timer = async_track_time_interval(
+            self.hass, self._reminder_tick, timedelta(hours=6)
+        )
+
+    async def async_stop(self) -> None:
+        self._stopping = True
+        self._wake.set()
+        if self._unsub_timer:
+            self._unsub_timer()
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        await self.client.disconnect()
+        await self._store.async_save(self.data | {
+            "sessions": {str(k): v for k, v in self.data["sessions"].items()}
+        })
+
+    @callback
+    def _on_disconnect(self) -> None:
+        self._wake.set()
+        self._notify_listeners()
+
+    # ------------------------------------------------------------ listeners
+
+    @callback
+    def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
+        self._listeners.append(cb)
+
+        def remove() -> None:
+            if cb in self._listeners:
+                self._listeners.remove(cb)
+
+        return remove
+
+    @callback
+    def _notify_listeners(self) -> None:
+        for cb in list(self._listeners):
+            try:
+                cb()
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("listener failed")
+
+    @property
+    def connected(self) -> bool:
+        return self.client.connected
+
+    # ------------------------------------------------------------ poll loop
+
+    async def _run(self) -> None:
+        first = True
+        while not self._stopping:
+            try:
+                if not self.client.connected:
+                    await self.client.connect()
+                    self.last_error = None
+                    try:
+                        self.version = await self.client.get_version()
+                    except TimeoutError:
+                        pass
+                    try:
+                        self.basic = await self.client.get_basic()
+                    except TimeoutError:
+                        pass
+                    if first:
+                        first = False
+                        await self._reminder_tick()
+                await self.poll_once()
+                delay = POLL_INTERVAL_S
+            except (ChargerNotConnected, TimeoutError, Exception) as err:  # noqa: BLE001
+                if not isinstance(err, (ChargerNotConnected, TimeoutError)):
+                    _LOGGER.debug("Poll error", exc_info=True)
+                self.last_error = str(err) or err.__class__.__name__
+                if isinstance(err, TimeoutError) and self.client.connected:
+                    delay = POLL_INTERVAL_S
+                else:
+                    await self.client.disconnect()
+                    delay = RECONNECT_DELAY_S
+                self._notify_listeners()
+            self._wake.clear()
+            try:
+                await asyncio.wait_for(self._wake.wait(), delay)
+            except TimeoutError:
+                pass
+
+    async def poll_once(self) -> None:
+        for slot in SLOTS:
+            st = await self.client.get_status(slot)
+            prev = self.statuses.get(slot)
+            self.statuses[slot] = st
+            self._track(slot, prev, st)
+        self._notify_listeners()
+
+    # ------------------------------------------------------------ sessions
+
+    def active_cells(self) -> dict[str, int]:
+        return {
+            s["cell"]: slot
+            for slot, s in self.data["sessions"].items()
+            if s.get("cell")
+        }
+
+    def _track(self, slot: int, prev: p.SlotStatus | None, st: p.SlotStatus) -> None:
+        sess = self.data["sessions"].get(slot)
+        if not sess:
+            return
+        if st.status == p.STATUS_CHARGE:
+            sess["max_chg"] = max(sess.get("max_chg", 0), st.capacity_mah)
+            sess["seen_working"] = True
+        elif st.status == p.STATUS_DISCHARGE:
+            sess["max_dis"] = max(sess.get("max_dis", 0), st.capacity_mah)
+            sess["seen_working"] = True
+        elif st.status == p.STATUS_PAUSE:
+            sess["seen_working"] = True
+        if st.ir_mohm:
+            sess["ir"] = st.ir_mohm
+        if st.is_error:
+            self._finish(slot, sess, st, error=True)
+        elif st.status == p.STATUS_DONE and sess.get("seen_working"):
+            self._finish(slot, sess, st, error=False)
+        elif not st.occupied and sess.get("seen_working"):
+            self._finish(slot, sess, st, error=False, aborted=True)
+        elif (
+            st.status == p.STATUS_STANDBY
+            and sess.get("seen_working")
+            and time.time() - sess.get("started", 0) > 30
+        ):
+            # stopped on the device or via HA
+            self._finish(slot, sess, st, error=False, aborted=True)
+
+    def _finish(
+        self,
+        slot: int,
+        sess: dict[str, Any],
+        st: p.SlotStatus,
+        *,
+        error: bool,
+        aborted: bool = False,
+    ) -> None:
+        self.data["sessions"].pop(slot, None)
+        now = time.time()
+        action = sess["action"]
+        code = sess.get("cell")
+        charged = sess.get("max_chg") or (st.capacity_mah if st.status == p.STATUS_DONE else 0)
+        discharged = sess.get("max_dis") if action == r.ACTION_TEST else None
+        ir = sess.get("ir")
+        result = "error" if error else ("aborted" if aborted else "done")
+        entry = {
+            "ts": now,
+            "slot": slot,
+            "action": action,
+            "result": result,
+            "charged_mah": charged,
+            "discharged_mah": discharged,
+            "ir": ir,
+            "duration_s": int(now - sess.get("started", now)),
+            "error": st.status_text if error else None,
+        }
+        cell = self.data["cells"].get(code) if code else None
+        if cell is not None:
+            hist = cell.setdefault("history", [])
+            hist.append(entry)
+            del hist[:-HISTORY_MAX]
+            if result == "done":
+                cell["cycles"] = int(cell.get("cycles", 0)) + 1
+                cell["last_charge_ts"] = now
+                if ir:
+                    cell.setdefault("ir", []).append(ir)
+                if action == r.ACTION_TEST and discharged:
+                    cell.setdefault("tests", []).append({"ts": now, "mah": discharged})
+                    cell["charges_since_test"] = 0
+                else:
+                    cell["charges_since_test"] = int(cell.get("charges_since_test", 0)) + 1
+        self._save()
+
+        label = code or (r.MODELS[sess["model"]].label if sess.get("model") in r.MODELS else "Akku")
+        if aborted:
+            self._notify_listeners()
+            return
+        if error:
+            reason = p.ERROR_TEXT_DE.get(st.status_text, p.ERROR_TEXT_DE["error"])
+            msg = f"Schacht {slot + 1} ({label}): {reason}."
+            self._banner("error", msg)
+            self.hass.bus.async_fire(
+                EVENT_SLOT_ERROR,
+                {"entry_id": self.entry_id, "slot": slot + 1, "cell": code, "error": st.status_text},
+            )
+            self._send("Ladegerät: Fehler", msg, self.data["settings"]["notify_targets"])
+        else:
+            if action == r.ACTION_TEST and discharged:
+                extra = f"Kapazität {discharged} mAh"
+                if cell is not None:
+                    h = r.cell_health(cell)
+                    if h["health_pct"] is not None:
+                        extra += f" ({h['health_pct']} %)"
+                    if r.is_weak(cell, self.data["rules"]):
+                        extra += ", schwach"
+            else:
+                extra = f"{charged} mAh geladen"
+            msg = f"Schacht {slot + 1} ({label}) ist fertig: {extra}."
+            self._banner("done", msg)
+            self.hass.bus.async_fire(
+                EVENT_SLOT_FINISHED,
+                {
+                    "entry_id": self.entry_id,
+                    "slot": slot + 1,
+                    "cell": code,
+                    "action": action,
+                    "charged_mah": charged,
+                    "discharged_mah": discharged,
+                },
+            )
+            self._send("Akku fertig", msg, self.data["settings"]["notify_targets"])
+        self._notify_listeners()
+
+    # ------------------------------------------------------------ notifications
+
+    def _banner(self, kind: str, text: str) -> None:
+        self._banner_seq += 1
+        self.banners.append({"id": self._banner_seq, "kind": kind, "text": text, "ts": time.time()})
+        del self.banners[:-10]
+
+    @callback
+    def dismiss_banner(self, banner_id: int) -> None:
+        self.banners = [b for b in self.banners if b["id"] != banner_id]
+        self._notify_listeners()
+
+    def _send(self, title: str, message: str, targets: list[str]) -> None:
+        for target in targets:
+            svc = target.removeprefix("notify.")
+            if not self.hass.services.has_service("notify", svc):
+                _LOGGER.warning("Benachrichtigungsdienst notify.%s fehlt", svc)
+                continue
+            self.hass.async_create_task(
+                self.hass.services.async_call(
+                    "notify", svc, {"title": title, "message": message}, blocking=False
+                )
+            )
+
+    # ------------------------------------------------------------ start/stop
+
+    def plan(self, requests: list[dict[str, Any]], action: str) -> list[r.SlotPlan]:
+        reqs = [
+            r.SlotRequest(
+                slot=int(x["slot"]),
+                cell=(x.get("cell") or None),
+                model=(x.get("model") or None),
+            )
+            for x in requests
+        ]
+        return r.plan_start(
+            reqs,
+            action,
+            self.statuses,
+            self.data["cells"],
+            self.active_cells(),
+            self.data["rules"],
+        )
+
+    async def start(self, requests: list[dict[str, Any]], action: str) -> list[dict[str, Any]]:
+        plans = self.plan(requests, action)
+        results: list[dict[str, Any]] = []
+        started_mask = 0
+        for pl in plans:
+            res = pl.to_dict()
+            results.append(res)
+            if not pl.ok or pl.params is None:
+                continue
+            try:
+                await self.client.write_profile(pl.slot, pl.params)
+                await asyncio.sleep(0.4)
+                st = await self.client.get_status(pl.slot)
+            except (ChargerNotConnected, TimeoutError) as err:
+                res["ok"] = False
+                res["reason"] = f"Lader antwortet nicht ({err})"
+                continue
+            if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
+                res["ok"] = False
+                res["reason"] = "Lader hat das Profil nicht übernommen"
+                continue
+            started_mask |= 1 << pl.slot
+            self.data["sessions"][pl.slot] = {
+                "cell": pl.cell.upper() if pl.cell else None,
+                "model": pl.model,
+                "action": action,
+                "started": time.time(),
+                "params": pl.params.to_dict(),
+            }
+            if not pl.cell:
+                self.data["unlabeled"].append(time.time())
+                del self.data["unlabeled"][:-50]
+        if started_mask:
+            await asyncio.sleep(0.3)
+            await self.client.start(started_mask)
+            self._save()
+            self._wake.set()
+        return results
+
+    async def stop(self, slot: int) -> None:
+        await self.client.stop(1 << slot)
+        sess = self.data["sessions"].pop(slot, None)
+        if sess and sess.get("cell"):
+            cell = self.data["cells"].get(sess["cell"])
+            if cell is not None:
+                cell.setdefault("history", []).append(
+                    {
+                        "ts": time.time(),
+                        "slot": slot,
+                        "action": sess["action"],
+                        "result": "stopped",
+                        "charged_mah": sess.get("max_chg"),
+                        "discharged_mah": sess.get("max_dis"),
+                        "ir": sess.get("ir"),
+                        "duration_s": int(time.time() - sess.get("started", time.time())),
+                    }
+                )
+        self._save()
+        self._wake.set()
+
+    async def set_beep(self, on: bool) -> None:
+        basic = await self.client.get_basic()  # always read first, change one field
+        basic.beep = on
+        await self.client.set_basic(basic)
+        self.basic = await self.client.get_basic()
+        self._notify_listeners()
+
+    async def curve(self, slot: int) -> dict[str, Any]:
+        return await self.client.get_curve(slot)
+
+    # ------------------------------------------------------------ cells
+
+    def cell_view(self, code: str, cell: dict[str, Any]) -> dict[str, Any]:
+        h = r.cell_health(cell)
+        model = r.MODELS[cell["model"]]
+        last = h["last_test"]
+        suggestion = None
+        if last and last["mah"] < int(cell["capacity_mah"]) * 0.9:
+            suggestion = int(round(last["mah"] / 50) * 50)
+        return {
+            "code": code,
+            "model": cell["model"],
+            "model_label": model.label,
+            "family": model.family,
+            "nominal_mah": cell.get("nominal_mah"),
+            "capacity_mah": cell["capacity_mah"],
+            "retired": bool(cell.get("retired")),
+            "note": cell.get("note", ""),
+            "overrides": cell.get("overrides", {}),
+            "weak": r.is_weak(cell, self.data["rules"]),
+            "suggest_capacity": suggestion,
+            "last_charge_ts": cell.get("last_charge_ts"),
+            "created": cell.get("created"),
+            **h,
+        }
+
+    def cells_index(self) -> dict[str, Any]:
+        out = {}
+        for code, c in self.data["cells"].items():
+            h = r.cell_health(c)
+            out[code] = {
+                "model": c["model"],
+                "retired": bool(c.get("retired")),
+                "weak": r.is_weak(c, self.data["rules"]),
+                "health_pct": h["health_pct"],
+            }
+        return out
+
+    def save_cell(self, code: str, payload: dict[str, Any]) -> dict[str, Any]:
+        code = code.strip().upper()
+        model_key, _num = r.parse_code(code)
+        model = r.MODELS[model_key]
+        cell = self.data["cells"].get(code, {"created": time.time()})
+        cell["model"] = model_key
+        nominal = int(payload.get("nominal_mah") or cell.get("nominal_mah") or model.default_mah)
+        cap = int(payload.get("capacity_mah") or cell.get("capacity_mah") or nominal)
+        overrides = payload.get("overrides", cell.get("overrides", {})) or {}
+        clean: dict[str, dict[str, int]] = {}
+        for action, fields in overrides.items():
+            if action not in r.FAMILY_ACTIONS[model.family]:
+                continue
+            vals = {k: int(v) for k, v in (fields or {}).items() if k in r.EDITABLE_FIELDS and v not in (None, "")}
+            if vals:
+                clean[action] = vals
+        # validate every action with the new values before saving
+        for action in r.FAMILY_ACTIONS[model.family]:
+            r.compute_params(model, cap, action, self.data["rules"], clean.get(action))
+        cell.update(
+            nominal_mah=nominal,
+            capacity_mah=cap,
+            overrides=clean,
+            note=str(payload.get("note", cell.get("note", "")))[:200],
+            retired=bool(payload.get("retired", cell.get("retired", False))),
+        )
+        self.data["cells"][code] = cell
+        self._save()
+        self._notify_listeners()
+        return self.cell_view(code, cell)
+
+    def create_series(self, model_key: str, count: int, start: int, nominal_mah: int | None, note: str = "") -> list[str]:
+        if model_key not in r.MODELS or not r.MODELS[model_key].numbered:
+            raise ValueError("Unbekanntes Modell")
+        if not 1 <= count <= 99 or not 1 <= start <= 99 or start + count - 1 > 99:
+            raise ValueError("Nummern müssen zwischen 01 und 99 liegen")
+        codes = [r.make_code(model_key, n) for n in range(start, start + count)]
+        taken = [c for c in codes if c in self.data["cells"]]
+        if taken:
+            raise ValueError("Schon angelegt: " + ", ".join(taken))
+        for c in codes:
+            self.save_cell(c, {"nominal_mah": nominal_mah, "note": note})
+        return codes
+
+    def delete_cell(self, code: str) -> None:
+        self.data["cells"].pop(code.upper(), None)
+        self._save()
+        self._notify_listeners()
+
+    def preview(self, model_key: str, capacity: int, overrides: dict[str, Any]) -> dict[str, Any]:
+        model = r.MODELS[model_key]
+        out = {}
+        for action in r.FAMILY_ACTIONS[model.family]:
+            rule = r.compute_params(model, capacity, action, self.data["rules"])
+            ov = (overrides or {}).get(action) or {}
+            try:
+                final = r.compute_params(model, capacity, action, self.data["rules"], ov)
+                err = None
+            except ValueError as e:
+                final, err = rule, str(e)
+            out[action] = {
+                "label": r.ACTION_LABEL[action],
+                "rule": {k: getattr(rule, k) for k in r.EDITABLE_FIELDS},
+                "final": {k: getattr(final, k) for k in r.EDITABLE_FIELDS},
+                "manual": [k for k in ov if k in r.EDITABLE_FIELDS],
+                "error": err,
+            }
+        return out
+
+    def save_config(self, rules: dict[str, Any] | None, settings: dict[str, Any] | None) -> None:
+        if rules:
+            merged = {**self.data["rules"]}
+            for k, v in rules.items():
+                if k in r.DEFAULT_RULES:
+                    merged[k] = type(r.DEFAULT_RULES[k])(v)
+            # make sure every cell still validates with the new rules
+            for code, c in self.data["cells"].items():
+                m = r.MODELS[c["model"]]
+                for a in r.FAMILY_ACTIONS[m.family]:
+                    try:
+                        r.compute_params(m, int(c["capacity_mah"]), a, merged, c.get("overrides", {}).get(a))
+                    except ValueError as err:
+                        raise ValueError(f"{code}: {err}") from err
+            self.data["rules"] = merged
+        if settings:
+            for k, v in settings.items():
+                if k in DEFAULT_SETTINGS:
+                    self.data["settings"][k] = v
+        self._save()
+        self._notify_listeners()
+
+    # ------------------------------------------------------------ reminders
+
+    def reminders(self) -> list[dict[str, Any]]:
+        now = time.time()
+        s = self.data["settings"]
+        out: list[dict[str, Any]] = []
+        active = self.active_cells()
+        for code, c in sorted(self.data["cells"].items()):
+            if c.get("retired") or code in active:
+                continue
+            fam = r.MODELS[c["model"]].family
+            last_charge = c.get("last_charge_ts") or c.get("created") or now
+            if fam == r.FAMILY_LI and now - last_charge > s["li_idle_days"] * DAY:
+                out.append({"key": f"idle:{code}", "cell": code, "kind": "idle",
+                            "text": f"{code} seit über {s['li_idle_days'] // 30} Monaten nicht geladen. Spannung prüfen oder auf Lagerspannung bringen."})
+            tests = c.get("tests", [])
+            last_test = tests[-1]["ts"] if tests else (c.get("created") or now)
+            if now - last_test > s["test_due_days"] * DAY:
+                out.append({"key": f"test:{code}", "cell": code, "kind": "test",
+                            "text": f"{code}: Kapazitätstest fällig."})
+            if fam == r.FAMILY_NI and int(c.get("charges_since_test", 0)) >= s["ni_refresh_after"]:
+                out.append({"key": f"refresh:{code}", "cell": code, "kind": "refresh",
+                            "text": f"{code}: {c.get('charges_since_test')} Ladungen seit dem letzten Test. Ein Kapazitätstest frischt den Akku auf."})
+            if r.is_weak(c, self.data["rules"]):
+                h = r.cell_health(c)
+                pct = f" ({h['health_pct']} %)" if h["health_pct"] is not None else ""
+                out.append({"key": f"weak:{code}", "cell": code, "kind": "weak",
+                            "text": f"{code} ist schwach{pct}. Aussortieren?"})
+        recent = [t for t in self.data["unlabeled"] if now - t < 7 * DAY]
+        if recent:
+            out.append({"key": "unlabeled", "cell": None, "kind": "unlabeled",
+                        "text": f"{len(recent)} Ladung(en) ohne Nummer in den letzten 7 Tagen. Neue Akkus anlegen?"})
+        return out
+
+    async def _reminder_tick(self, _now: Any = None) -> None:
+        now = time.time()
+        sent = self.data["reminder_sent"]
+        due = [x for x in self.reminders() if now - sent.get(x["key"], 0) > 7 * DAY]
+        if not due:
+            return
+        for x in due:
+            sent[x["key"]] = now
+            self.hass.bus.async_fire(EVENT_REMINDER, {"entry_id": self.entry_id, **x})
+        text = "\n".join(x["text"] for x in due[:8])
+        if len(due) > 8:
+            text += f"\n… und {len(due) - 8} weitere (siehe Panel)."
+        self._send("Akkupflege", text, self.data["settings"]["reminder_targets"])
+        self._save()
+
+    # ------------------------------------------------------------ state for UI
+
+    def state(self) -> dict[str, Any]:
+        slots = []
+        for slot in SLOTS:
+            st = self.statuses.get(slot)
+            sess = self.data["sessions"].get(slot)
+            d = st.to_dict() if st else None
+            if d:
+                d["chem_label"] = p.CHEM_NAMES.get(st.chem, "?")
+                d["error_text"] = p.ERROR_TEXT_DE.get(st.status_text) if st.is_error else None
+            sv = None
+            if sess:
+                m = r.MODELS.get(sess.get("model"))
+                params = sess.get("params", {})
+                sv = {
+                    "cell": sess.get("cell"),
+                    "model": sess.get("model"),
+                    "model_label": m.label if m else "",
+                    "action": sess["action"],
+                    "action_label": r.ACTION_LABEL.get(sess["action"], sess["action"]),
+                    "started": sess.get("started"),
+                    "nominal_mah": int(params.get("capacity_mah", 0) / self.data["rules"]["capacity_cut_factor"]) if params else None,
+                }
+            slots.append({"slot": slot, "status": d, "session": sv})
+        return {
+            "connected": self.connected,
+            "error": self.last_error,
+            "version": self.version,
+            "beep": self.basic.beep if self.basic else None,
+            "slots": slots,
+            "banners": self.banners,
+            "models": [
+                {"key": m.key, "label": m.label, "family": m.family, "numbered": m.numbered,
+                 "actions": [{"key": a, "label": r.ACTION_LABEL[a]} for a in r.FAMILY_ACTIONS[m.family]]}
+                for m in r.MODELS.values()
+            ],
+            "cells": self.cells_index(),
+        }

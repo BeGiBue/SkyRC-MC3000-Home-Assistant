@@ -1,0 +1,32 @@
+start:
+  fields:
+    slots:
+      required: true
+      example: [1, 2]
+      selector:
+        select:
+          multiple: true
+          options: ["1", "2", "3", "4"]
+    action:
+      required: true
+      selector:
+        select:
+          options: ["charge", "fast", "storage", "test"]
+    cells:
+      example: ["AA07", "AAP03"]
+      selector:
+        text:
+          multiple: true
+    model:
+      example: "AA"
+      selector:
+        text:
+stop:
+  fields:
+    slots:
+      required: true
+      example: [1]
+      selector:
+        select:
+          multiple: true
+          options: ["1", "2", "3", "4"]

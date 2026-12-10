@@ -1,0 +1,128 @@
+"""Testskript für den Laptop: MC3000 per Bluetooth finden, auslesen, optional einen Schacht testen.
+
+Aufruf:
+    pip install bleak
+    python tools/mc3000_test.py               # suchen und alle Schächte auslesen
+    python tools/mc3000_test.py --start 1     # Schacht 1: Eneloop-AA-Profil, 0,5 A laden
+    python tools/mc3000_test.py --stop 1      # Schacht 1 stoppen
+
+Vorher die SkyRC-App schließen und Home Assistant nicht mit dem Lader verbinden:
+der MC3000 nimmt nur eine Bluetooth-Verbindung an.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import importlib.util
+import sys
+from pathlib import Path
+
+from bleak import BleakClient, BleakScanner
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location(
+    "mc3000_protocol", ROOT / "custom_components/skyrc_mc3000/protocol.py"
+)
+p = importlib.util.module_from_spec(spec)
+sys.modules["mc3000_protocol"] = p
+spec.loader.exec_module(p)
+
+CHAR = "0000ffe1-0000-1000-8000-00805f9b34fb"
+NAMES = ("SimpleBLEPeripheral", "Charger", "HitecCharger")
+
+
+async def find() -> str:
+    print("Suche MC3000 (10 s) …")
+    for d in await BleakScanner.discover(timeout=10):
+        if d.name and any(n in d.name for n in NAMES):
+            print(f"Gefunden: {d.name} {d.address}")
+            return d.address
+    sys.exit("Kein MC3000 gefunden. Lader an? SkyRC-App geschlossen? Home Assistant getrennt?")
+
+
+class Conn:
+    def __init__(self, client: BleakClient) -> None:
+        self.c = client
+        self.q: asyncio.Queue[bytes] = asyncio.Queue()
+
+    async def open(self) -> None:
+        await self.c.start_notify(CHAR, lambda _s, d: self.q.put_nowait(bytes(d)))
+
+    async def ask(self, frame: bytes, op: int, slot: int | None = None) -> bytes:
+        while not self.q.empty():
+            self.q.get_nowait()
+        await self.c.write_gatt_char(CHAR, frame, response=False)
+        while True:
+            d = await asyncio.wait_for(self.q.get(), 3)
+            if len(d) >= 20 and d[1] == op and (slot is None or d[2] == slot):
+                return d
+
+    async def send(self, frame: bytes) -> None:
+        await self.c.write_gatt_char(CHAR, frame, response=False)
+
+
+def show(st) -> str:
+    return (
+        f"Schacht {st.slot + 1}: {st.status_text:<12} {st.voltage_mv / 1000:5.2f} V "
+        f"{st.current_ma:5d} mA {st.capacity_mah:5d} mAh {st.temp_c:3d} °C "
+        f"Typ {p.CHEM_NAMES.get(st.chem, st.chem)} Modus {st.mode}"
+    )
+
+
+async def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--address")
+    ap.add_argument("--start", type=int, choices=[1, 2, 3, 4])
+    ap.add_argument("--stop", type=int, choices=[1, 2, 3, 4])
+    args = ap.parse_args()
+    address = args.address or await find()
+
+    async with BleakClient(address) as client:
+        conn = Conn(client)
+        await conn.open()
+        print("Version:", p.parse_version(await conn.ask(p.cmd_version(), p.Op.VERSION)))
+        basic = p.parse_basic(await conn.ask(p.cmd_get_basic(), p.Op.GET_BASIC))
+        print("Grundeinstellungen:", basic.to_dict())
+        for s in range(4):
+            print(show(p.parse_status(await conn.ask(p.cmd_status(s), p.Op.STATUS, s))))
+
+        if args.stop:
+            await conn.send(p.cmd_stop(1 << (args.stop - 1)))
+            print(f"Schacht {args.stop} gestoppt.")
+
+        if args.start:
+            slot = args.start - 1
+            st = p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))
+            if not 500 <= st.voltage_mv <= 1550:
+                sys.exit(f"Abbruch: {st.voltage_mv / 1000:.2f} V ist kein NiMH-Akku. Bitte eine Eneloop AA einlegen.")
+            if st.is_working:
+                sys.exit("Abbruch: Schacht läuft schon.")
+            params = p.ProfileParams(
+                chem=p.Chem.ENELOOP, mode=p.Mode.CHARGE, capacity_mah=2280,
+                charge_ma=500, discharge_ma=400, charge_cut_mv=1650, discharge_cut_mv=1000,
+                charge_term_ma=50, discharge_term_ma=400, delta_v_mv=3, trickle_ma=10,
+                keep_mv=1000, temp_cut_c=45,
+            )
+            if input(f"Schacht {args.start}: Eneloop laden mit 0,5 A schreiben und starten? [j/N] ").lower() != "j":
+                return
+            first, second = p.split_profile(p.build_profile(1 << slot, params))
+            await conn.send(p.cmd_stop(1 << slot))
+            await asyncio.sleep(0.5)
+            await conn.send(first)
+            await asyncio.sleep(0.05)
+            await conn.send(second)
+            await asyncio.sleep(0.8)
+            st = p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))
+            if st.chem != p.Chem.ENELOOP or st.mode != p.Mode.CHARGE:
+                sys.exit(f"Profil nicht übernommen (Typ {st.chem}, Modus {st.mode}). Bitte melden.")
+            print("Profil übernommen.")
+            await conn.send(p.cmd_start(1 << slot))
+            for _ in range(6):
+                await asyncio.sleep(5)
+                print(show(p.parse_status(await conn.ask(p.cmd_status(slot), p.Op.STATUS, slot))))
+            print(f"Läuft weiter. Stoppen am Gerät oder mit --stop {args.start}.")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

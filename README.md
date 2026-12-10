@@ -1,0 +1,89 @@
+# SkyRC MC3000 für Home Assistant
+
+Steuert das Ladegerät SkyRC MC3000 per Bluetooth aus Home Assistant. Die Akkus bekommen Nummern, die Integration wählt Strom und Spannung passend zum Akku, verfolgt die Kapazität jeder Zelle und meldet, wenn ein Akku fertig ist.
+
+Status: frühe Version, mit simuliertem Lader getestet, noch nicht am echten Gerät. Den ersten Ladevorgang bitte beaufsichtigen.
+
+## Was es kann
+
+Die Dashboard-Karte zeigt die vier Schächte und startet Ladevorgänge: Akkunummer eintippen (z. B. AAP07), Aktion wählen, bestätigen. Vor dem Start prüft sie die Spannung jedes Schachts. Ein 18650 mit 3,7 V wird nie mit einem Eneloop-Profil gestartet.
+
+Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) legst du Akkus an, änderst Ströme pro Akku, siehst Kapazitätsverlauf und Innenwiderstand und stellst Benachrichtigungen ein.
+
+Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt. Dazu gibt es Erinnerungen zur Akkupflege, zum Beispiel wenn ein Li-Ion-Akku sechs Monate nicht geladen wurde.
+
+## Voraussetzungen
+
+Home Assistant 2025.6 oder neuer mit Bluetooth. Steht der Lader weit vom HA-Rechner entfernt, reicht ein ESPHome-Bluetooth-Proxy in der Nähe. Der Proxy muss aktive Verbindungen erlauben (`bluetooth_proxy: active: true`). Proxys von Shelly-Geräten funktionieren nicht, weil sie nur mithören.
+
+Der MC3000 nimmt nur eine Bluetooth-Verbindung gleichzeitig an. Solange Home Assistant verbunden ist, kommt die SkyRC-App nicht auf den Lader.
+
+## Installation
+
+1. In HACS unter „Benutzerdefinierte Repositories“ diese Adresse als Typ „Integration“ eintragen, dann „SkyRC MC3000“ installieren. Ohne HACS den Ordner `custom_components/skyrc_mc3000` nach `config/custom_components/` kopieren.
+2. Home Assistant neu starten.
+3. Lader einschalten, SkyRC-App schließen. HA findet den Lader meist selbst. Sonst unter Einstellungen → Geräte & Dienste → Integration hinzufügen → „SkyRC MC3000“.
+4. Im Panel „Ladegerät“ unter Einstellungen die iPhones für Benachrichtigungen auswählen.
+5. Unter Akkus mit „Serie anlegen“ die Akkus anlegen, z. B. 16 × AA ab AA01.
+6. Karte ins Dashboard einfügen:
+
+```yaml
+type: custom:mc3000-card
+title: Ladegerät
+```
+
+Auf einem Wanddisplay wie TouchKio zusätzlich `reset_after: 15` setzen. Dann springt die Karte nach 15 Sekunden ohne Berührung in die Übersicht zurück.
+
+## Akkunummern
+
+Die Nummer beginnt mit dem Kürzel der Bauform:
+
+| Kürzel | Akku | Rechenbasis |
+|---|---|---|
+| AA | Eneloop AA | 1900 mAh |
+| AAP | Eneloop Pro AA | 2500 mAh |
+| AAA | Eneloop AAA | 750 mAh |
+| AAAP | Eneloop Pro AAA | 930 mAh |
+| 18 | 18650 Li-Ion | 3000 mAh |
+| 21 | 21700 Li-Ion | 5000 mAh |
+
+Die Kapazität lässt sich pro Akku ändern. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. Das gilt auch für LiFePO4.
+
+## Wie die Ströme entstehen
+
+Beim Anlegen rechnet die Integration aus der Kapazität des Akkus:
+
+| | Li-Ion | Eneloop |
+|---|---|---|
+| Laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V, −ΔV 3 mV |
+| Schnell laden | 0,6 C, höchstens 3 A | – |
+| Lagerspannung | 3,80 V | – |
+| Kapazitätstest | laden, mit 0,2 C bis 2,80 V entladen, laden | dasselbe bis 1,00 V |
+
+Abschaltung bei 45 °C und bei 120 % der Kapazität. Jeden Wert kannst du pro Akku überschreiben. Überschriebene Werte bleiben fest, auch wenn du später die Kapazität änderst. Die Regeln selbst stehen im Panel unter „Profile & Regeln“.
+
+Das MC3000-Handbuch nennt für Eneloops keine eigenen Voreinstellungen, nur die Standardladung mit 0,5 C. Daher stammen die Eneloop-Werte.
+
+## Zustand der Akkus
+
+Die Kapazität stammt nur aus Kapazitätstests, weil eine normale Ladung von Ladestand abhängt. Innenwiderstand und Zyklen zählt jede abgeschlossene Ladung. Als schwach gilt ein Li-Ion-Akku unter 80 % und eine Eneloop unter 75 % der Nennkapazität, oder ein Akku, dessen Innenwiderstand mehr als 50 % über den ersten Messungen liegt. Schwache Akkus lassen sich weiter laden, die Karte weist aber darauf hin. Ausgemusterte Akkus lassen sich nicht mehr starten.
+
+## Automationen
+
+Ereignisse: `skyrc_mc3000_slot_finished`, `skyrc_mc3000_slot_error`, `skyrc_mc3000_reminder`.
+
+Dienste: `skyrc_mc3000.start` (Schächte, Aktion, Akkunummern) und `skyrc_mc3000.stop`.
+
+Entitäten je Schacht: Status, Spannung, Strom, Kapazität, Temperatur, Innenwiderstand, Akkunummer. Dazu „Verbunden“ und der Schalter „Signaltöne“, z. B. um nachts stumm zu schalten.
+
+## Erster Test am Laptop
+
+`tools/mc3000_test.py` findet den Lader ohne Home Assistant, liest alle Schächte und kann einen Schacht mit 0,5 A Eneloop-Laden starten. Anleitung steht oben im Skript.
+
+## Protokoll
+
+Das Bluetooth-Protokoll stammt aus dem Projekt [mc3000-mcp](https://github.com/nietonchique/mc3000-mcp) (Apache-2.0), das es aus der offiziellen Android-App rekonstruiert hat. Siehe `NOTICE`. SkyRC hat das Protokoll nie veröffentlicht. Nach jedem Profil liest die Integration den Schacht zurück und startet nur, wenn Akkutyp und Modus stimmen.
+
+## Lizenz
+
+Apache-2.0

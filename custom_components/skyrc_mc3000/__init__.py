@@ -1,0 +1,148 @@
+"""SkyRC MC3000 battery charger integration."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import voluptuous as vol
+from homeassistant.components import bluetooth, frontend, panel_custom
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+import homeassistant.helpers.config_validation as cv
+
+from .client import MC3000Client
+from .const import (
+    CARD_FILE,
+    CONF_ADDRESS,
+    DOMAIN,
+    PANEL_COMPONENT,
+    PANEL_FILE,
+    PANEL_URL_PATH,
+    STATIC_URL,
+)
+from .manager import MC3000Manager
+from .websocket import async_register_websocket
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+type MC3000ConfigEntry = ConfigEntry[MC3000Manager]
+
+FRONTEND_DIR = Path(__file__).parent / "frontend"
+VERSION_TAG = "0.1.0"
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    async_register_websocket(hass)
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=False)]
+    )
+    frontend.add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={VERSION_TAG}")
+    _register_services(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bool:
+    address: str = entry.data[CONF_ADDRESS]
+
+    def device_getter():
+        return bluetooth.async_ble_device_from_address(hass, address.upper(), connectable=True)
+
+    def factory(on_disconnect):
+        return MC3000Client(device_getter, entry.title, on_disconnect)
+
+    manager = MC3000Manager(hass, entry.entry_id, factory, entry.title)
+    await manager.async_load()
+    entry.runtime_data = manager
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await manager.async_start()
+
+    try:
+        await panel_custom.async_register_panel(
+            hass,
+            webcomponent_name=PANEL_COMPONENT,
+            frontend_url_path=PANEL_URL_PATH,
+            module_url=f"{STATIC_URL}/{PANEL_FILE}?v={VERSION_TAG}",
+            sidebar_title="Ladegerät",
+            sidebar_icon="mdi:battery-charging-high",
+            require_admin=True,
+            config={"entry_id": entry.entry_id},
+        )
+    except ValueError:
+        pass  # panel already registered by another entry
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bool:
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:
+        await entry.runtime_data.async_stop()
+        others = [
+            e for e in hass.config_entries.async_loaded_entries(DOMAIN) if e.entry_id != entry.entry_id
+        ]
+        if not others:
+            frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    return ok
+
+
+def get_manager(hass: HomeAssistant, entry_id: str | None = None) -> MC3000Manager:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    for e in entries:
+        if entry_id in (None, e.entry_id):
+            return e.runtime_data
+    raise HomeAssistantError("Kein MC3000 eingerichtet")
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    slot = vol.All(vol.Coerce(int), vol.Range(min=1, max=4))
+
+    async def start(call: ServiceCall) -> dict:
+        mgr = get_manager(hass, call.data.get("entry_id"))
+        cells = call.data.get("cells") or []
+        reqs = []
+        for i, s in enumerate(call.data["slots"]):
+            reqs.append({
+                "slot": s - 1,
+                "cell": cells[i] if i < len(cells) else None,
+                "model": call.data.get("model"),
+            })
+        res = await mgr.start(reqs, call.data["action"])
+        failed = [f"Schacht {x['slot'] + 1}: {x['reason']}" for x in res if not x["ok"]]
+        if failed and len(failed) == len(res):
+            raise HomeAssistantError("; ".join(failed))
+        return {"results": res}
+
+    async def stop(call: ServiceCall) -> None:
+        mgr = get_manager(hass, call.data.get("entry_id"))
+        for s in call.data["slots"]:
+            await mgr.stop(s - 1)
+
+    from homeassistant.core import SupportsResponse
+
+    hass.services.async_register(
+        DOMAIN,
+        "start",
+        start,
+        schema=vol.Schema(
+            {
+                vol.Required("slots"): [slot],
+                vol.Required("action"): vol.In(["charge", "fast", "storage", "test"]),
+                vol.Optional("cells"): [cv.string],
+                vol.Optional("model"): cv.string,
+                vol.Optional("entry_id"): cv.string,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "stop",
+        stop,
+        schema=vol.Schema({vol.Required("slots"): [slot], vol.Optional("entry_id"): cv.string}),
+    )

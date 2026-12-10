@@ -1,0 +1,158 @@
+from unittest.mock import patch
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+from custom_components.skyrc_mc3000 import protocol as p
+from custom_components.skyrc_mc3000.const import DOMAIN, EVENT_SLOT_FINISHED
+
+from .fake_charger import FakeClient
+
+
+@pytest.fixture(autouse=True)
+def _custom(enable_custom_integrations):
+    yield
+
+
+@pytest.fixture
+async def setup(hass: HomeAssistant):
+    FakeClient.instances.clear()
+    await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="MC3000", data={"address": "AA:BB:CC:DD:EE:FF"}, unique_id="AA:BB:CC:DD:EE:FF")
+    entry.add_to_hass(hass)
+    with patch("custom_components.skyrc_mc3000.MC3000Client", FakeClient), \
+         patch("custom_components.skyrc_mc3000.manager.POLL_INTERVAL_S", 0.05), \
+         patch("homeassistant.components.bluetooth.async_setup", return_value=True), \
+         patch("homeassistant.components.bluetooth_adapters.async_setup", return_value=True, create=True):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        yield entry
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def _poll(hass, entry):
+    await entry.runtime_data.poll_once()
+    await hass.async_block_till_done()
+
+
+async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
+    entry = setup
+    mgr = entry.runtime_data
+    fake = FakeClient.instances[-1]
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    await _poll(hass, entry)
+
+    assert hass.states.get("sensor.mc3000_slot_1_voltage") or hass.states.async_entity_ids("sensor")
+    ws = await hass_ws_client(hass)
+
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/config_save", "settings": {"notify_targets": ["mobile_app_test"]}})
+    assert (await ws.receive_json())["success"]
+
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/cell_series", "model": "AAP", "count": 4, "nominal_mah": 2500})
+    res = await ws.receive_json()
+    assert res["success"], res
+    assert res["result"]["codes"] == ["AAP01", "AAP02", "AAP03", "AAP04"]
+
+    await ws.send_json({"id": 3, "type": f"{DOMAIN}/cell_series", "model": "18", "count": 2, "nominal_mah": 3000})
+    assert (await ws.receive_json())["success"]
+
+    # per-cell override
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/cell_save", "code": "1802", "capacity_mah": 2600,
+                        "overrides": {"charge": {"charge_ma": 700}}})
+    res = await ws.receive_json()
+    assert res["success"], res
+
+    await ws.send_json({"id": 5, "type": f"{DOMAIN}/plan", "action": "charge",
+                        "requests": [{"slot": 0, "cell": "AAP03"}, {"slot": 1, "cell": "AAP04"}]})
+    res = await ws.receive_json()
+    plans = res["result"]["plans"]
+    assert plans[0]["ok"] and not plans[1]["ok"] and "passt nicht" in plans[1]["reason"]
+
+    await ws.send_json({"id": 6, "type": f"{DOMAIN}/start", "action": "charge",
+                        "requests": [{"slot": 0, "cell": "AAP03"}, {"slot": 1, "cell": "1802"}]})
+    res = await ws.receive_json()
+    assert res["success"], res
+    r0, r1 = res["result"]["results"]
+    assert r0["ok"] and r1["ok"], res
+    assert fake.written[0].charge_ma == 1250 and fake.written[0].chem == p.Chem.ENELOOP
+    assert fake.written[1].charge_ma == 700  # manual override kept
+    assert sorted(fake.started) == [0, 1]
+
+    # same cell twice while running -> refused
+    await ws.send_json({"id": 7, "type": f"{DOMAIN}/plan", "action": "charge",
+                        "requests": [{"slot": 2, "cell": "AAP03"}]})
+    assert "läuft bereits" in (await ws.receive_json())["result"]["plans"][0]["reason"]
+
+    events = []
+    hass.bus.async_listen(EVENT_SLOT_FINISHED, lambda e: events.append(e))
+    fake.slots[0].capacity_mah = 1900
+    fake.slots[0].ir_mohm = 41
+    await _poll(hass, entry)
+    fake.slots[0].status = p.STATUS_DONE
+    await _poll(hass, entry)
+    assert events and events[0].data["cell"] == "AAP03"
+    assert notify and "AAP03" in notify[0].data["message"]
+    cell = mgr.data["cells"]["AAP03"]
+    assert cell["cycles"] == 1 and cell["ir"] == [41]
+
+    # capacity test on slot 0 again records a test
+    fake.slots[0].status = p.STATUS_STANDBY
+    await _poll(hass, entry)
+    await ws.send_json({"id": 8, "type": f"{DOMAIN}/start", "action": "test",
+                        "requests": [{"slot": 0, "cell": "AAP03"}]})
+    res = await ws.receive_json()
+    assert res["result"]["results"][0]["ok"], res
+    await _poll(hass, entry)
+    fake.slots[0].status = p.STATUS_DISCHARGE
+    fake.slots[0].capacity_mah = 1800
+    await _poll(hass, entry)
+    fake.slots[0].status = p.STATUS_CHARGE
+    fake.slots[0].capacity_mah = 1700
+    await _poll(hass, entry)
+    fake.slots[0].status = p.STATUS_DONE
+    await _poll(hass, entry)
+    assert mgr.data["cells"]["AAP03"]["tests"][-1]["mah"] == 1800
+
+    await ws.send_json({"id": 9, "type": f"{DOMAIN}/cells"})
+    res = await ws.receive_json()
+    c = [x for x in res["result"]["cells"] if x["code"] == "AAP03"][0]
+    assert c["health_pct"] == 72 and c["weak"] and c["suggest_capacity"] == 1800
+
+    # weak warning in plan
+    await ws.send_json({"id": 10, "type": f"{DOMAIN}/plan", "action": "charge",
+                        "requests": [{"slot": 0, "cell": "AAP03"}]})
+    pl = (await ws.receive_json())["result"]["plans"][0]
+    assert pl["warnings"] and "schwach" in pl["warnings"][0]
+
+    # beep switch reads first, then writes only beep
+    fake.basic.fan = 3
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.mc3000_beeps"}, blocking=True)
+    assert fake.basic.beep is False and fake.basic.fan == 3
+
+    # subscribe pushes state
+    await ws.send_json({"id": 11, "type": f"{DOMAIN}/subscribe"})
+    assert (await ws.receive_json())["success"]
+    ev = await ws.receive_json()
+    assert ev["event"]["connected"] is True and len(ev["event"]["slots"]) == 4
+
+    await ws.send_json({"id": 12, "type": f"{DOMAIN}/reminders"})
+    rem = (await ws.receive_json())["result"]["reminders"]
+    assert any(x["kind"] == "weak" for x in rem)
+
+    # service
+    await hass.services.async_call(DOMAIN, "stop", {"slots": [2]}, blocking=True)
+
+
+async def test_entities_and_panel(hass: HomeAssistant, setup):
+    await _poll(hass, setup)
+    ids = sorted(hass.states.async_entity_ids())
+    assert "switch.mc3000_beeps" in ids
+    assert hass.states.get("sensor.mc3000_slot_1_voltage").state == "1.28"
+    assert hass.states.get("sensor.mc3000_slot_2_status").state == "standby"
+    assert hass.states.get("binary_sensor.mc3000_connected").state == "on"
+    assert "mc3000" in hass.data["frontend_panels"]
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.mc3000_beeps"}, blocking=True)
+    assert FakeClient.instances[-1].basic.beep is False

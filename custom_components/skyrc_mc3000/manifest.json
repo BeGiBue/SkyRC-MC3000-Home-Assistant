@@ -1,0 +1,18 @@
+{
+  "domain": "skyrc_mc3000",
+  "name": "SkyRC MC3000",
+  "bluetooth": [
+    {"local_name": "Charger*", "connectable": true},
+    {"local_name": "SimpleBLEPeripheral", "connectable": true},
+    {"local_name": "HitecCharger*", "connectable": true}
+  ],
+  "codeowners": ["@BeGiBue"],
+  "config_flow": true,
+  "dependencies": ["bluetooth_adapters", "frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

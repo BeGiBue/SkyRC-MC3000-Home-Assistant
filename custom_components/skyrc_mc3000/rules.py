@@ -1,0 +1,427 @@
+"""Battery models, profile rules, voltage checks and the start planner.
+
+Pure Python, no Home Assistant imports, so it can be unit tested alone.
+"""
+
+from __future__ import annotations
+
+import statistics
+from dataclasses import dataclass, field
+from typing import Any
+
+from .protocol import (
+    CYCLE_C_D_C,
+    Chem,
+    Mode,
+    ProfileParams,
+    SlotStatus,
+)
+
+MAX_CHARGE_MA = 3000
+MAX_DISCHARGE_MA = 2000
+MIN_MA = 50
+
+# ---------------------------------------------------------------- families
+
+FAMILY_NI = "ni"
+FAMILY_LI = "li"
+FAMILY_LFP = "lfp"
+
+# Plausible resting voltage before a start, per family (mV).
+VOLTAGE_WINDOW = {
+    FAMILY_NI: (500, 1550),
+    FAMILY_LI: (2500, 4250),
+    FAMILY_LFP: (2000, 3650),
+}
+
+FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion", FAMILY_LFP: "LiFePO4"}
+
+ACTION_CHARGE = "charge"
+ACTION_FAST = "fast"
+ACTION_STORAGE = "storage"
+ACTION_TEST = "test"
+
+ACTION_LABEL = {
+    ACTION_CHARGE: "Laden",
+    ACTION_FAST: "Schnell laden",
+    ACTION_STORAGE: "Lagerspannung",
+    ACTION_TEST: "Kapazitätstest",
+}
+
+FAMILY_ACTIONS = {
+    FAMILY_NI: [ACTION_CHARGE, ACTION_TEST],
+    FAMILY_LI: [ACTION_CHARGE, ACTION_FAST, ACTION_STORAGE, ACTION_TEST],
+    FAMILY_LFP: [ACTION_CHARGE, ACTION_TEST],
+}
+
+# Fields a user may override per cell and action.
+EDITABLE_FIELDS = (
+    "charge_ma",
+    "discharge_ma",
+    "charge_cut_mv",
+    "discharge_cut_mv",
+    "keep_mv",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class BatteryModel:
+    key: str  # sticker prefix, e.g. "AAP"
+    label: str
+    family: str
+    chem: int
+    default_mah: int
+    numbered: bool = True  # False: only offered via "ohne Nr."
+
+
+MODELS: dict[str, BatteryModel] = {
+    m.key: m
+    for m in (
+        BatteryModel("AA", "Eneloop AA", FAMILY_NI, Chem.ENELOOP, 1900),
+        BatteryModel("AAP", "Eneloop Pro AA", FAMILY_NI, Chem.ENELOOP, 2500),
+        BatteryModel("AAA", "Eneloop AAA", FAMILY_NI, Chem.ENELOOP, 750),
+        BatteryModel("AAAP", "Eneloop Pro AAA", FAMILY_NI, Chem.ENELOOP, 930),
+        BatteryModel("18", "18650 Li-Ion", FAMILY_LI, Chem.LIION, 3000),
+        BatteryModel("21", "21700 Li-Ion", FAMILY_LI, Chem.LIION, 5000),
+        BatteryModel("LFP", "LiFePO4", FAMILY_LFP, Chem.LIFE, 1500, numbered=False),
+    )
+}
+
+# Default rule settings, editable in the panel ("Profile & Regeln").
+DEFAULT_RULES: dict[str, Any] = {
+    "li_charge_c": 0.3,
+    "li_fast_c": 0.6,
+    "li_test_c": 0.2,
+    "li_charge_cut_mv": 4200,
+    "li_discharge_cut_mv": 2800,
+    "li_storage_mv": 3800,
+    "ni_charge_c": 0.5,
+    "ni_test_c": 0.2,
+    "ni_charge_cut_mv": 1650,
+    "ni_discharge_cut_mv": 1000,
+    "ni_delta_v_mv": 3,
+    "lfp_charge_ma": 1000,
+    "lfp_test_c": 0.2,
+    "lfp_charge_cut_mv": 3600,
+    "lfp_discharge_cut_mv": 2500,
+    "temp_cut_c": 45,
+    "capacity_cut_factor": 1.2,
+    "weak_li_pct": 80,
+    "weak_ni_pct": 75,
+    "weak_ir_rise_pct": 50,
+}
+
+
+def _round_ma(value: float, maximum: int) -> int:
+    v = int(round(value / 50.0) * 50)
+    return max(MIN_MA, min(maximum, v))
+
+
+def compute_params(
+    model: BatteryModel,
+    capacity_mah: int,
+    action: str,
+    rules: dict[str, Any] | None = None,
+    overrides: dict[str, int] | None = None,
+) -> ProfileParams:
+    """Profile parameters for one cell and action, overrides applied last."""
+    r = {**DEFAULT_RULES, **(rules or {})}
+    if action not in FAMILY_ACTIONS[model.family]:
+        raise ValueError(f"Aktion {action} gibt es für {model.label} nicht")
+    cap = int(capacity_mah)
+    cap_cut = int(cap * float(r["capacity_cut_factor"]))
+    temp = int(r["temp_cut_c"])
+
+    if model.family == FAMILY_NI:
+        charge = _round_ma(cap * r["ni_charge_c"], MAX_CHARGE_MA)
+        dis = _round_ma(cap * r["ni_test_c"], MAX_DISCHARGE_MA)
+        p = ProfileParams(
+            chem=model.chem,
+            mode=Mode.CHARGE,
+            capacity_mah=cap_cut,
+            charge_ma=charge,
+            discharge_ma=dis,
+            charge_cut_mv=int(r["ni_charge_cut_mv"]),
+            discharge_cut_mv=int(r["ni_discharge_cut_mv"]),
+            charge_term_ma=50,
+            discharge_term_ma=dis,
+            delta_v_mv=int(r["ni_delta_v_mv"]),
+            trickle_ma=10,
+            keep_mv=1000,
+            temp_cut_c=temp,
+        )
+    elif model.family == FAMILY_LI:
+        key = "li_fast_c" if action == ACTION_FAST else "li_charge_c"
+        charge = _round_ma(cap * r[key], MAX_CHARGE_MA)
+        dis = _round_ma(cap * r["li_test_c"], MAX_DISCHARGE_MA)
+        p = ProfileParams(
+            chem=model.chem,
+            mode=Mode.CHARGE,
+            capacity_mah=cap_cut,
+            charge_ma=charge,
+            discharge_ma=dis,
+            charge_cut_mv=int(r["li_charge_cut_mv"]),
+            discharge_cut_mv=int(r["li_discharge_cut_mv"]),
+            charge_term_ma=max(MIN_MA, charge // 10),
+            discharge_term_ma=dis,
+            keep_mv=int(r["li_storage_mv"]),
+            temp_cut_c=temp,
+        )
+    else:  # LiFePO4
+        charge = _round_ma(r["lfp_charge_ma"], MAX_CHARGE_MA)
+        dis = _round_ma(cap * r["lfp_test_c"], MAX_DISCHARGE_MA)
+        p = ProfileParams(
+            chem=model.chem,
+            mode=Mode.CHARGE,
+            capacity_mah=cap_cut,
+            charge_ma=charge,
+            discharge_ma=dis,
+            charge_cut_mv=int(r["lfp_charge_cut_mv"]),
+            discharge_cut_mv=int(r["lfp_discharge_cut_mv"]),
+            charge_term_ma=max(MIN_MA, charge // 10),
+            discharge_term_ma=dis,
+            keep_mv=3300,
+            temp_cut_c=temp,
+        )
+
+    if action == ACTION_STORAGE:
+        p.mode = Mode.STORAGE
+    elif action == ACTION_TEST:
+        p.mode = Mode.CYCLE
+        p.cycle_mode = CYCLE_C_D_C
+        p.cycle_count = 1
+        p.charge_rest_min = 20
+        p.discharge_rest_min = 10
+
+    for k, v in (overrides or {}).items():
+        if k in EDITABLE_FIELDS and v is not None:
+            setattr(p, k, int(v))
+    p.discharge_term_ma = p.discharge_ma
+    validate_params(model, p)
+    return p
+
+
+def validate_params(model: BatteryModel, p: ProfileParams) -> None:
+    """Hard limits. Raises ValueError with a German message."""
+    if not MIN_MA <= p.charge_ma <= MAX_CHARGE_MA:
+        raise ValueError(f"Ladestrom {p.charge_ma} mA außerhalb 50–3000 mA")
+    if not MIN_MA <= p.discharge_ma <= MAX_DISCHARGE_MA:
+        raise ValueError(f"Entladestrom {p.discharge_ma} mA außerhalb 50–2000 mA")
+    if model.family == FAMILY_NI:
+        if not 1470 <= p.charge_cut_mv <= 1800:
+            raise ValueError("NiMH-Ladeschluss muss zwischen 1,47 und 1,80 V liegen")
+        if not 500 <= p.discharge_cut_mv <= 1100:
+            raise ValueError("NiMH-Entladeschluss muss zwischen 0,50 und 1,10 V liegen")
+        if p.charge_ma > p.capacity_mah:
+            raise ValueError("NiMH-Ladestrom über 1 C")
+    elif model.family == FAMILY_LI:
+        if not 4000 <= p.charge_cut_mv <= 4200:
+            raise ValueError("Li-Ion-Ladeschluss muss zwischen 4,00 und 4,20 V liegen")
+        if not 2500 <= p.discharge_cut_mv <= 3300:
+            raise ValueError("Li-Ion-Entladeschluss muss zwischen 2,50 und 3,30 V liegen")
+        if not 3600 <= p.keep_mv <= 4000:
+            raise ValueError("Lagerspannung muss zwischen 3,60 und 4,00 V liegen")
+        if p.charge_ma > p.capacity_mah:
+            raise ValueError("Li-Ion-Ladestrom über 1 C")
+    else:
+        if not 3400 <= p.charge_cut_mv <= 3650:
+            raise ValueError("LiFePO4-Ladeschluss muss zwischen 3,40 und 3,65 V liegen")
+        if not 2000 <= p.discharge_cut_mv <= 2800:
+            raise ValueError("LiFePO4-Entladeschluss muss zwischen 2,00 und 2,80 V liegen")
+
+
+def params_summary(p: ProfileParams, action: str) -> str:
+    def a(ma: int) -> str:
+        return f"{ma / 1000:.2f}".replace(".", ",") + " A"
+
+    def v(mv: int) -> str:
+        return f"{mv / 1000:.2f}".replace(".", ",") + " V"
+
+    if action == ACTION_TEST:
+        return f"{a(p.charge_ma)} laden, {a(p.discharge_ma)} entladen bis {v(p.discharge_cut_mv)}"
+    if action == ACTION_STORAGE:
+        return f"auf {v(p.keep_mv)}"
+    return f"{a(p.charge_ma)} bis {v(p.charge_cut_mv)}"
+
+
+# ------------------------------------------------------------------ cells
+
+
+def parse_code(code: str) -> tuple[str, int]:
+    """'AAP07' -> ('AAP', 7). Longest prefix wins (AAAP before AAA before AA)."""
+    code = code.strip().upper()
+    for key in sorted(MODELS, key=len, reverse=True):
+        if not MODELS[key].numbered:
+            continue
+        if code.startswith(key) and code[len(key) :].isdigit():
+            return key, int(code[len(key) :])
+    raise ValueError(f"Unbekannte Akkunummer: {code}")
+
+
+def make_code(model_key: str, number: int) -> str:
+    return f"{model_key}{number:02d}"
+
+
+def cell_health(cell: dict[str, Any]) -> dict[str, Any]:
+    """Health info from a stored cell dict (see storage layout in manager)."""
+    model = MODELS[cell["model"]]
+    nominal = int(cell.get("nominal_mah") or model.default_mah)
+    tests = cell.get("tests", [])
+    irs = [x for x in cell.get("ir", []) if x]
+    last = tests[-1] if tests else None
+    pct = round(100 * last["mah"] / nominal) if last else None
+    ir_now = statistics.median(irs[-3:]) if irs else None
+    ir_base = statistics.median(irs[:3]) if len(irs) >= 3 else None
+    return {
+        "health_pct": pct,
+        "last_test": last,
+        "ir_mohm": round(ir_now) if ir_now else None,
+        "ir_base_mohm": round(ir_base) if ir_base else None,
+        "cycles": int(cell.get("cycles", 0)),
+    }
+
+
+def is_weak(cell: dict[str, Any], rules: dict[str, Any] | None = None) -> bool:
+    r = {**DEFAULT_RULES, **(rules or {})}
+    h = cell_health(cell)
+    fam = MODELS[cell["model"]].family
+    limit = r["weak_ni_pct"] if fam == FAMILY_NI else r["weak_li_pct"]
+    if h["health_pct"] is not None and h["health_pct"] < limit:
+        return True
+    if h["ir_mohm"] and h["ir_base_mohm"] and len(cell.get("ir", [])) >= 6:
+        if h["ir_mohm"] > h["ir_base_mohm"] * (1 + r["weak_ir_rise_pct"] / 100):
+            return True
+    return False
+
+
+# ---------------------------------------------------------------- planner
+
+
+@dataclass(slots=True)
+class SlotRequest:
+    slot: int
+    cell: str | None = None  # code like "AA07"
+    model: str | None = None  # for "ohne Nr."
+
+
+@dataclass(slots=True)
+class SlotPlan:
+    slot: int
+    ok: bool
+    cell: str | None
+    model: str
+    action: str
+    params: ProfileParams | None = None
+    summary: str = ""
+    reason: str = ""
+    warnings: list[str] = field(default_factory=list)
+    last_info: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "slot": self.slot,
+            "ok": self.ok,
+            "cell": self.cell,
+            "model": self.model,
+            "model_label": MODELS[self.model].label if self.model in MODELS else self.model,
+            "action": self.action,
+            "action_label": ACTION_LABEL.get(self.action, self.action),
+            "params": self.params.to_dict() if self.params else None,
+            "summary": self.summary,
+            "reason": self.reason,
+            "warnings": self.warnings,
+            "last_info": self.last_info,
+        }
+
+
+def _v(mv: int) -> str:
+    return f"{mv / 1000:.2f}".replace(".", ",") + " V"
+
+
+def plan_start(
+    requests: list[SlotRequest],
+    action: str,
+    statuses: dict[int, SlotStatus],
+    cells: dict[str, dict[str, Any]],
+    active_cells: dict[str, int],
+    rules: dict[str, Any] | None = None,
+) -> list[SlotPlan]:
+    """Check every requested slot and compute its profile. Never raises."""
+    plans: list[SlotPlan] = []
+    seen: set[str] = set()
+    for req in requests:
+        model_key = req.model or ""
+        cell = None
+        if req.cell:
+            code = req.cell.strip().upper()
+            cell = cells.get(code)
+            model_key = cell["model"] if cell else model_key
+        plan = SlotPlan(slot=req.slot, ok=False, cell=req.cell, model=model_key, action=action)
+        plans.append(plan)
+        st = statuses.get(req.slot)
+        if req.cell and cell is None:
+            plan.reason = f"Akku {req.cell} ist nicht angelegt"
+            continue
+        if cell and cell.get("retired"):
+            plan.reason = f"{req.cell} ist ausgemustert"
+            continue
+        if req.cell:
+            code = req.cell.strip().upper()
+            if code in seen:
+                plan.reason = f"{code} wurde doppelt eingegeben"
+                continue
+            other = active_cells.get(code)
+            if other is not None and other != req.slot:
+                plan.reason = f"{code} läuft bereits in Schacht {other + 1}"
+                continue
+        if model_key not in MODELS:
+            plan.reason = "Akkutyp fehlt"
+            continue
+        model = MODELS[model_key]
+        if action not in FAMILY_ACTIONS[model.family]:
+            plan.reason = f"{ACTION_LABEL.get(action, action)} gibt es für {model.label} nicht"
+            continue
+        if st is None:
+            plan.reason = "Kein Status vom Lader"
+            continue
+        if st.is_working:
+            plan.reason = "Schacht läuft bereits"
+            continue
+        if not st.occupied:
+            plan.reason = "Schacht ist leer"
+            continue
+        lo, hi = VOLTAGE_WINDOW[model.family]
+        if not lo <= st.voltage_mv <= hi:
+            plan.reason = f"{_v(st.voltage_mv)} passt nicht zu {model.label}"
+            continue
+        cap = int(cell["capacity_mah"]) if cell else model.default_mah
+        overrides = (cell or {}).get("overrides", {}).get(action, {})
+        try:
+            plan.params = compute_params(model, cap, action, rules, overrides)
+        except ValueError as err:
+            plan.reason = str(err)
+            continue
+        plan.summary = params_summary(plan.params, action)
+        if cell:
+            h = cell_health(cell)
+            if h["last_test"]:
+                plan.last_info = f"zuletzt {h['last_test']['mah']} mAh ({h['health_pct']} %)"
+            else:
+                plan.last_info = "noch kein Kapazitätstest"
+            if is_weak(cell, rules):
+                pct = f" ({h['health_pct']} %)" if h["health_pct"] is not None else ""
+                plan.warnings.append(f"{req.cell} ist schwach{pct}. Bitte zur Seite legen.")
+        plan.ok = True
+        if req.cell:
+            seen.add(req.cell.strip().upper())
+    return plans
+
+
+def common_actions(model_keys: list[str]) -> list[str]:
+    """Actions every given model supports, in display order."""
+    if not model_keys:
+        return []
+    sets = [FAMILY_ACTIONS[MODELS[m].family] for m in model_keys if m in MODELS]
+    if not sets:
+        return []
+    return [a for a in sets[0] if all(a in s for s in sets[1:])]

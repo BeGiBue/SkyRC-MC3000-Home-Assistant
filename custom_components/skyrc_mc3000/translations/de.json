@@ -1,0 +1,109 @@
+{
+ "config": {
+  "flow_title": "{name}",
+  "step": {
+   "confirm": {
+    "description": "Ladegerät {address} einrichten?"
+   },
+   "user": {
+    "title": "Ladegerät wählen",
+    "data": {
+     "address": "Gerät"
+    }
+   }
+  },
+  "abort": {
+   "already_configured": "Dieses Ladegerät ist schon eingerichtet.",
+   "no_devices_found": "Kein MC3000 in Bluetooth-Reichweite gefunden. Ist der Lader eingeschaltet und die SkyRC-App getrennt?",
+   "not_supported": "Das Gerät ist kein MC3000."
+  }
+ },
+ "entity": {
+  "sensor": {
+   "status": {
+    "name": "Schacht {slot} Status",
+    "state": {
+     "standby": "Bereit",
+     "charging": "Lädt",
+     "discharging": "Entlädt",
+     "resting": "Pause",
+     "done": "Fertig",
+     "input_volt_low": "Eingangsspannung zu niedrig",
+     "input_volt_high": "Eingangsspannung zu hoch",
+     "adc_error": "Messfehler",
+     "connection_break": "Kontakt unterbrochen",
+     "check_volt": "Spannung prüfen",
+     "capacity_cut": "Kapazitätsgrenze",
+     "time_cut": "Zeitlimit",
+     "system_temp_high": "Lader zu heiß",
+     "battery_temp_high": "Akku zu heiß",
+     "short_circuit": "Kurzschluss",
+     "reverse_polarity": "Verpolt",
+     "error": "Fehler"
+    }
+   },
+   "voltage": {
+    "name": "Schacht {slot} Spannung"
+   },
+   "current": {
+    "name": "Schacht {slot} Strom"
+   },
+   "capacity": {
+    "name": "Schacht {slot} Kapazität"
+   },
+   "temperature": {
+    "name": "Schacht {slot} Temperatur"
+   },
+   "resistance": {
+    "name": "Schacht {slot} Innenwiderstand"
+   },
+   "cell": {
+    "name": "Schacht {slot} Akku"
+   }
+  },
+  "binary_sensor": {
+   "connected": {
+    "name": "Verbunden"
+   }
+  },
+  "switch": {
+   "beep": {
+    "name": "Signaltöne"
+   }
+  }
+ },
+ "services": {
+  "start": {
+   "name": "Laden starten",
+   "description": "Schreibt das passende Profil und startet die Schächte.",
+   "fields": {
+    "slots": {
+     "name": "Schächte",
+     "description": "Schächte 1–4."
+    },
+    "action": {
+     "name": "Aktion",
+     "description": "charge, fast, storage oder test."
+    },
+    "cells": {
+     "name": "Akkunummern",
+     "description": "Eine Nummer je Schacht, in derselben Reihenfolge."
+    },
+    "model": {
+     "name": "Akkutyp ohne Nummer",
+     "description": "AA, AAP, AAA, AAAP, 18, 21 oder LFP."
+    }
+   }
+  },
+  "stop": {
+   "name": "Stoppen",
+   "description": "Stoppt die Schächte.",
+   "fields": {
+    "slots": {
+     "name": "Schächte",
+     "description": "Schächte 1–4."
+    }
+   }
+  }
+ }
+}
