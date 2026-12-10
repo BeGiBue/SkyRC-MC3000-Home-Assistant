@@ -80,3 +80,23 @@ async def test_cv_tail_is_learned(hass, setup):
             await _poll(hass, setup)
     c = mgr.data["cells"]["18-01"]
     assert c.get("cv_tail_min") == [30.0], (c.get("history"), mgr.data["sessions"])
+
+
+async def test_curves_are_kept_small_and_exported(hass, setup, hass_ws_client):
+    from custom_components.skyrc_mc3000.const import DOMAIN
+
+    mgr = setup.runtime_data
+    mgr.save_cell("AA01", {})
+    cell = mgr.data["cells"]["AA01"]
+    sess = {"action": "test", "params": {"charge_ma": 950, "discharge_ma": 400},
+            "log": [[i * 30, 1300, 950, i, 1] for i in range(1000)]}
+    for _ in range(3):
+        mgr._keep_curve("AA01", "tests", sess, cell, 0)
+    runs = mgr.curves["AA01"]["tests"]
+    assert len(runs) == 2 and len(runs[0]["log"]) <= 151 and runs[0]["log"][-1][0] == 999 * 30
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/curves_export"})
+    res = await ws.receive_json()
+    assert res["success"] and res["result"]["curves"]["AA01"]["tests"]
+    mgr.delete_cells(["AA01"])
+    assert "AA01" not in mgr.curves

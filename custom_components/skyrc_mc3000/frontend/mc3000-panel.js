@@ -465,6 +465,9 @@ class MC3000Panel extends HTMLElement {
       <p>Signaltöne: <b style="font-weight:500">${beep == null ? "unbekannt" : beep ? "an" : "aus"}</b>
       <button class="b" style="margin-left:8px" data-a="beep" data-on="${beep ? "0" : "1"}">${beep ? "Ausschalten" : "Einschalten"}</button></p>
       <p class="muted">Den Schalter gibt es auch als Entität, z. B. für eine Automation, die nachts stumm schaltet.</p></div>
+      <div class="card"><h2>Messdaten</h2>
+      <p class="muted">Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden.</p>
+      <button class="b" data-a="curves-export">Messdaten herunterladen (JSON)</button></div>
       <div class="card"><h2>Dashboard-Karte</h2>
       <p class="muted">Karte im Dashboard hinzufügen (Typ <code>custom:mc3000-card</code>). Für das Küchen-Display <code>reset_after: 15</code> setzen, dann springt die Karte nach 15 Sekunden ohne Berührung zurück.</p>
       <pre style="background:var(--surface);padding:10px;border-radius:6px;overflow:auto">type: custom:mc3000-card
@@ -538,6 +541,16 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "single":
           this._series = { single: true, model: this._models()[0]?.key, count: 1, start: 1, nominal: null, note: "" };
           return this._render();
+        case "curves-export": {
+          const data = await this._ws("curves_export");
+          const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `mc3000-messdaten-${new Date().toISOString().slice(0, 10)}.json`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          return;
+        }
         case "series-cancel":
           this._series = null;
           return this._render();

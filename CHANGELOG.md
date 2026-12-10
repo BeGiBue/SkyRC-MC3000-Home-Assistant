@@ -6,6 +6,7 @@
   - NiMH: Der Ladestand vor dem Start ist unbekannt, deshalb wird bis zur Kapazitätsgrenze (120 %) gerechnet. Die Zeit ist eine Obergrenze, meist ist der Akku früher fertig.
   - Li-Ion: Ladestand aus der Spannung, dann die Konstantspannungsphase. Wie lange die dauert, lernt die Integration je Akku aus den letzten fünf Ladungen; bis dahin gelten 25 Minuten.
   - Kapazitätstest: Laden, Pausen, Entladen und zweites Laden werden eingerechnet.
+- Messkurven je Akku: Die Verläufe der letzten zwei Kapazitätstests und Ladungen werden gespeichert (je höchstens 150 Punkte, eigene Datei, geschrieben nur am Ende eines Laufs). Download unter Einstellungen → Messdaten. Sie sind die Grundlage für eine genauere NiMH-Prognose.
 - Hinweistext unter der Akkuliste entfernt.
 
 ## 0.3.3

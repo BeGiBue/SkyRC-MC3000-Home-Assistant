@@ -33,6 +33,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_stop,
         ws_curve,
         ws_logs,
+        ws_curves_export,
         ws_banner_dismiss,
         ws_beep,
         ws_cells,
@@ -123,6 +124,22 @@ async def ws_curve(hass, connection, msg):
         _err(connection, msg, err)
         return
     connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/curves_export", ENTRY: str})
+@websocket_api.require_admin
+@callback
+def ws_curves_export(hass, connection, msg):
+    mgr = _mgr(hass, msg)
+    connection.send_result(msg["id"], {
+        "version": mgr.version,
+        "types": mgr.data["types"],
+        "cells": {code: {"model": c["model"], "nominal_mah": c.get("nominal_mah"),
+                         "capacity_mah": c.get("capacity_mah"), "tests": c.get("tests", []),
+                         "ir": c.get("ir", []), "cv_tail_min": c.get("cv_tail_min", [])}
+                  for code, c in mgr.data["cells"].items()},
+        "curves": mgr.curves,
+    })
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/logs", ENTRY: str})

@@ -43,6 +43,7 @@ SESSION_SAVE_S = 300
 # chart samples kept per run; halved when full, so long runs stay small
 LOG_EVERY_S = 30
 LOG_MAX = 400
+CURVE_POINTS = 150
 DAY = 86400
 
 # allowed range of the numeric settings
@@ -97,6 +98,12 @@ class MC3000Manager:
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}"
         )
+        # measured curves per cell (capacity tests and charges), kept in a
+        # separate file that is written only when a run ends
+        self._curves_store: Store[dict[str, Any]] = Store(
+            hass, 1, f"{DOMAIN}.{entry_id}.curves"
+        )
+        self.curves: dict[str, dict[str, list[dict[str, Any]]]] = {}
         self.data: dict[str, Any] = {}
         self.statuses: dict[int, p.SlotStatus] = {}
         self.basic: p.BasicSettings | None = None
@@ -117,6 +124,7 @@ class MC3000Manager:
     # ------------------------------------------------------------ lifecycle
 
     async def async_load(self) -> None:
+        self.curves = await self._curves_store.async_load() or {}
         stored = await self._store.async_load() or {}
         self.data = {
             "cells": stored.get("cells", {}),
@@ -167,6 +175,7 @@ class MC3000Manager:
         await self._store.async_save(self.data | {
             "sessions": {str(k): v for k, v in self.data["sessions"].items()}
         })
+        await self._curves_store.async_save(self.curves)
 
     @callback
     def wake(self) -> None:
@@ -343,6 +352,35 @@ class MC3000Manager:
         if st.voltage_mv >= cut - 20 and st.current_ma < int(params.get("charge_ma") or 0) * 0.9:
             sess["cv_since"] = now
 
+    def _keep_curve(self, code: str, kind: str, sess: dict[str, Any], cell: dict[str, Any], now: float) -> None:
+        """Store the measured curve of a finished run for this cell.
+
+        The second charge of a capacity test starts from empty, so it shows
+        which voltage belongs to which charged amount for this very cell.
+        Kept small: at most CURVE_POINTS samples, last two runs per kind.
+        """
+        log = sess.get("log") or []
+        if len(log) < 10:
+            return
+        step = max(1, -(-len(log) // CURVE_POINTS))
+        slim = log[::step]
+        if slim[-1] is not log[-1]:
+            slim.append(log[-1])
+        params = sess.get("params") or {}
+        runs = self.curves.setdefault(code, {}).setdefault(kind, [])
+        runs.append({
+            "ts": int(now),
+            "action": sess["action"],
+            "capacity_mah": int(cell.get("capacity_mah") or 0),
+            "charge_ma": params.get("charge_ma"),
+            "discharge_ma": params.get("discharge_ma"),
+            "ir": sess.get("ir"),
+            "cv_min": sess.get("cv_last_min"),
+            "log": slim,  # [seconds since start, mV, mA, mAh, status]
+        })
+        del runs[:-2]
+        self._curves_store.async_delay_save(lambda: self.curves, 10)
+
     def forecast(self, slot: int) -> dict[str, Any] | None:
         """Expected end of the run in a slot, rounded so it does not jump."""
         sess = self.data["sessions"].get(slot)
@@ -479,8 +517,11 @@ class MC3000Manager:
                         test["estimated"] = True
                     cell.setdefault("tests", []).append(test)
                     cell["charges_since_test"] = 0
+                    self._keep_curve(code, "tests", sess, cell, now)
                 elif action != r.ACTION_TEST:
                     cell["charges_since_test"] = int(cell.get("charges_since_test", 0)) + 1
+                    if action != r.ACTION_STORAGE:
+                        self._keep_curve(code, "charges", sess, cell, now)
         self._save()
 
         label = code or (model.label if model else "Akku")
@@ -877,6 +918,8 @@ class MC3000Manager:
             raise ValueError("Läuft gerade, erst stoppen: " + ", ".join(busy))
         for c in wanted:
             self.data["cells"].pop(c)
+            self.curves.pop(c, None)
+        self._curves_store.async_delay_save(lambda: self.curves, 10)
         self._save()
         self._notify_listeners()
         return wanted
