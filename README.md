@@ -20,6 +20,10 @@ Auf der Dashboard-Karte tippst du die Akkunummer ein (z. B. EneAA07), wählst di
 
 Im Panel „Ladegerät“ in der Seitenleiste (nur für Admins) bedienst du den Lader wie mit der Karte, legst Akkus an, änderst Ströme pro Akku und siehst Kapazitätsverlauf, Innenwiderstand und wann der nächste Test fällig ist. Karte und Panel übernehmen Farben und Hell/Dunkel aus deinem Theme.
 
+<img src="docs/assets/screenshot-wide.png" alt="Breite Laderansicht: Schächte und Infotafel links, je Schacht ein Verlaufsdiagramm rechts">
+
+<img src="docs/assets/screenshot-cells.png" alt="Akkuverwaltung: Liste der Akkus mit Gesundheit, Innenwiderstand, Zyklen und Fälligkeit">
+
 Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt, dazu Erinnerungen zur Akkupflege, etwa wenn ein Li-Ion-Akku sechs Monate nicht geladen wurde.
 
 ## Voraussetzungen
