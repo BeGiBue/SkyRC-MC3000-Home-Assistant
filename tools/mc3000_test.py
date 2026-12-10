@@ -136,8 +136,13 @@ async def main() -> None:
         await find(show_all=True)
         return
     address = args.address or await find()
+    # BlueZ (Linux) only connects to devices seen in a recent scan
+    print(f"Suche {address} …")
+    device = await BleakScanner.find_device_by_address(address, timeout=20)
+    if device is None:
+        sys.exit(f"{address} ist gerade nicht sichtbar. Ist der Lader noch mit dem Handy verbunden?")
 
-    async with BleakClient(address) as client:
+    async with BleakClient(device, timeout=20) as client:
         conn = Conn(client)
         await conn.open()
         print("Version:", p.parse_version(await conn.ask(p.cmd_version(), p.Op.VERSION)))
