@@ -41,7 +41,14 @@ function slotChart(o) {
   const t0 = rows[0][0];
   let t1 = Math.max(rows[rows.length - 1][0], t0 + 60);
   if (o.live) t1 = Math.max(t1, o.now);
-  if (o.finish && o.finish > t1) t1 = o.finish;
+  // Show the forecast, but don't give half the chart to empty future:
+  // at most a third of the elapsed time, the end time is labelled instead.
+  let cut = false;
+  if (o.finish && o.finish > t1) {
+    const room = Math.max(900, (t1 - t0) / 3);
+    if (o.finish - t1 > room) cut = true;
+    t1 = Math.min(o.finish, t1 + room);
+  }
   const X = (t) => L + ((t - t0) / (t1 - t0)) * PW;
   const vs = rows.map((r) => r[1]).filter((v) => v > 0);
   const vax = niceAxis(Math.min(...vs) / 1000, Math.max(...vs) / 1000, 4);
@@ -68,21 +75,23 @@ function slotChart(o) {
     i = j + 1;
   }
   if (o.finish && o.live && o.finish > o.now) {
-    g += `<rect x="${X(o.now).toFixed(1)}" y="${TOP}" width="${(X(o.finish) - X(o.now)).toFixed(1)}" height="${PH}" style="fill:var(--ink);fill-opacity:.05"/>`;
-    g += `<line x1="${X(o.finish).toFixed(1)}" x2="${X(o.finish).toFixed(1)}" y1="${TOP}" y2="${TOP + PH}" class="gl" stroke-dasharray="3 3"/>`;
+    const xe = X(Math.min(o.finish, t1));
+    g += `<rect x="${X(o.now).toFixed(1)}" y="${TOP}" width="${(xe - X(o.now)).toFixed(1)}" height="${PH}" style="fill:var(--ink);fill-opacity:.05"/>`;
+    if (!cut) g += `<line x1="${xe.toFixed(1)}" x2="${xe.toFixed(1)}" y1="${TOP}" y2="${TOP + PH}" class="gl" stroke-dasharray="3 3"/>`;
+    else g += `<text x="${(xe - 4).toFixed(1)}" y="${TOP + PH - 6}" class="ax" text-anchor="end">Ende ${hhmm(o.finish)} →</text>`;
   }
   // grid and axes
   for (const v of vax.ticks) {
     const y = Yv(v * 1000);
     g += `<line x1="${L}" x2="${L + PW}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/>`;
-    g += `<text x="${L - 6}" y="${(y + 3.5).toFixed(1)}" class="ax" text-anchor="end" style="fill:var(--c-volt)">${de(v, vax.step < 0.1 ? 2 : 1)}</text>`;
+    g += `<text x="${L - 6}" y="${(y + 3.5).toFixed(1)}" class="ax" text-anchor="end">${de(v, vax.step < 0.1 ? 2 : 1)}</text>`;
   }
   for (const v of rax.ticks) {
     const y = TOP + PH - ((v - rax.lo) / (rax.hi - rax.lo)) * PH;
-    g += `<text x="${L + PW + 6}" y="${(y + 3.5).toFixed(1)}" class="ax" style="fill:${rcolor}">${col === 2 ? de(v, rax.step < 1 ? 1 : 0) : Math.round(v)}</text>`;
+    g += `<text x="${L + PW + 6}" y="${(y + 3.5).toFixed(1)}" class="ax">${col === 2 ? de(v, rax.step < 1 ? 1 : 0) : Math.round(v)}</text>`;
   }
-  g += `<text x="${L - 6}" y="${TOP - 8}" class="ax" text-anchor="end" style="fill:var(--c-volt)">V</text>`;
-  g += `<text x="${L + PW + 6}" y="${TOP - 8}" class="ax" style="fill:${rcolor}">${col === 2 ? "A" : "mAh"}</text>`;
+  g += `<text x="${L - 6}" y="${TOP - 8}" class="ax" text-anchor="end" style="fill:var(--c-volt);font-weight:700">V</text>`;
+  g += `<text x="${L + PW + 6}" y="${TOP - 8}" class="ax" style="fill:${rcolor};font-weight:700">${col === 2 ? "A" : "mAh"}</text>`;
   // clock ticks aligned to local time
   const off = -new Date().getTimezoneOffset() * 60;
   const step = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200].find((st) => (t1 - t0) / st <= Math.max(2, Math.floor(PW / 70))) || 86400;
@@ -207,7 +216,7 @@ div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:in
 .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--raised);font-size:14px}
 .pl{border-top:1px solid var(--line);padding:8px 0}
 .chw{width:100%;overflow:hidden}
-.chw svg{display:block;touch-action:pan-y}
+.chw svg{display:block;touch-action:pan-y;width:100%;height:auto}
 svg .ax{font-size:10px;fill:var(--muted)}
 svg .tx{font-size:11px;fill:var(--ink)}
 svg .grid{stroke:var(--line);stroke-opacity:.35}
@@ -257,8 +266,18 @@ class MC3000Card extends HTMLElement {
     // details of one slot with charts right
     if (!this._ro && window.ResizeObserver) {
       this._ro = new ResizeObserver((es) => {
-        const wide = es[0].contentRect.width >= 760;
-        if (wide === !!this._wide) return;
+        const width = es[0].contentRect.width;
+        const wide = width >= 760;
+        if (wide === !!this._wide) {
+          // same layout, other width: redraw so the charts fit again
+          if (Math.abs(width - (this._hostW || 0)) > 8) {
+            this._hostW = width;
+            clearTimeout(this._rsz);
+            this._rsz = setTimeout(() => this._render(), 150);
+          }
+          return;
+        }
+        this._hostW = width;
         this._wide = wide;
         if (wide && this._view.name === "detail") {
           this._focus(this._view.slot);

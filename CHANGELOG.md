@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Diagramme: Achsenzahlen in normaler Textfarbe (im dunklen Theme besser lesbar), nur die Einheiten farbig. Die Prognose nimmt höchstens ein Drittel der bisherigen Laufzeit ein; liegt das Ende weiter weg, steht „Ende 00:30 →“ am Rand. Diagramme füllen immer die volle Breite, auch nach Größenänderungen.
+
 ## 0.4.5
 
 - Panel auf dem Handy: Die Akkuliste zeigt eine kompakte Zeile je Akku statt der breiten Tabelle; Akkutypen und Verlauf eines Akkus werden zu einem Kasten je Zeile. Suche und Knöpfe brechen sauber um.
