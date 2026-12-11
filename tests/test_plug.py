@@ -82,7 +82,7 @@ async def test_energy_and_auto_off(hass, setup):
     entry = mgr.data["cells"]["AA01"]["history"][-1]
     assert entry["energy_wh"] == 25.0
     msg = notify[-1].data
-    assert "25 Wh" in msg["message"] and "in 2 min ab" in msg["message"]
+    assert "Wh" not in msg["message"] and "in 2 min ab" in msg["message"]
     assert msg["data"]["url"] == "/akkus" and msg["data"]["clickAction"] == "/akkus"
     assert mgr.state()["plug"]["off_at"]
     await _later(hass, setup, 3)

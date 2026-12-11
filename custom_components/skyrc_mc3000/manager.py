@@ -725,8 +725,6 @@ class MC3000Manager:
         else:
             msg = f"Schacht {slot + 1} ({label}) ist fertig: {charged} mAh geladen."
             title = "Akku fertig"
-        if entry.get("energy_wh") is not None and not entry.get("energy_shared"):
-            msg += f" Verbrauch {entry['energy_wh']:.0f} Wh."
         if auto_off:
             msg += self._auto_off_text()
         actions = None
