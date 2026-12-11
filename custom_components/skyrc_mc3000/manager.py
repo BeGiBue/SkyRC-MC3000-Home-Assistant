@@ -651,6 +651,11 @@ class MC3000Manager:
         if auto_off:
             mins = int(self.data["settings"]["plug_off_delay_min"])
             msg += " Das Ladegerät schaltet sich " + (f"in {mins} min ab." if mins else "jetzt ab.")
+        actions = None
+        if self.plug.switch and self.plug.batch_error and self.plug.idle() and not self.plug.is_off:
+            # last run after an earlier error: no automatic switch-off, so offer it here
+            msg += " Wegen des Fehlers vorhin bleibt das Ladegerät an."
+            actions = [{"action": self.plug.action_id, "title": "Ladegerät ausschalten"}]
         self._banner("done", msg)
         self.hass.bus.async_fire(
             EVENT_SLOT_FINISHED,
@@ -664,7 +669,7 @@ class MC3000Manager:
                 "estimated": estimated,
             },
         )
-        self._send(title, msg, self.data["settings"]["notify_targets"])
+        self._send(title, msg, self.data["settings"]["notify_targets"], actions)
         self._notify_listeners()
 
     # ------------------------------------------------------------ notifications

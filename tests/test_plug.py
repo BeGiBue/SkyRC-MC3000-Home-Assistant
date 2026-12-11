@@ -111,6 +111,27 @@ async def test_error_offers_switch_off(hass, setup):
     assert calls == ["turn_off"]
 
 
+async def test_last_run_after_error_offers_switch_off(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    calls = await _plug(hass, mgr, plug_auto_off=True, notify_targets=["mobile_app_test"])
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    mgr.save_cell("1801", {})
+    assert (await mgr.start([{"slot": 1, "cell": "1801"}], "charge"))[0]["ok"]
+    assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
+    await _poll(hass, setup)
+    fake.slots[0].status = 0x84
+    await _poll(hass, setup)
+    fake.slots[1].status = p.STATUS_DONE
+    await _poll(hass, setup)
+    last = notify[-1].data
+    assert "bleibt das Ladegerät an" in last["message"]
+    assert last["data"]["actions"][0]["action"] == mgr.plug.action_id
+    assert mgr.plug.off_at is None and calls == []
+
+
 async def test_switch_on_from_card(hass, setup, hass_ws_client):
     mgr = setup.runtime_data
     calls = await _plug(hass, mgr)

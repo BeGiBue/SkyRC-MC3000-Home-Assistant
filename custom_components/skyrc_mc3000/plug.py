@@ -184,7 +184,7 @@ class Plug:
 
     # ------------------------------------------------------------ automatic switch-off
 
-    def _idle(self) -> bool:
+    def idle(self) -> bool:
         return (
             not self.mgr.data["sessions"]
             and not self.mgr.start_running
@@ -200,7 +200,7 @@ class Plug:
             self.had_done = True
         if not (self.switch and self._s.get("plug_auto_off")) or self.batch_error or not self.had_done:
             return False
-        if not self._idle() or self.is_off:
+        if not self.idle() or self.is_off:
             return False
         self.cancel_off()
         delay = int(self._s.get("plug_off_delay_min", 2)) * 60
@@ -218,13 +218,13 @@ class Plug:
     async def _fire(self, _now: Any) -> None:
         self._off_timer = None
         self.off_at = None
-        if not self._idle() or self.batch_error:
+        if not self.idle() or self.batch_error:
             self.mgr.notify()
             return
         try:
             # every slot's results and curves on disk first; if that fails, stay on
             await self.mgr.flush()
-            if not self._idle() or self.batch_error:
+            if not self.idle() or self.batch_error:
                 return
             await self.hass.services.async_call("switch", "turn_off", {"entity_id": self.switch}, blocking=True)
             self.had_done = False
