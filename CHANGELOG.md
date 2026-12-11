@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.4.8
 
 - Die Karte springt beim Aktualisieren nicht mehr: Das Kartenelement bleibt erhalten, nur der Inhalt wird ersetzt, und unveränderter Inhalt wird gar nicht neu gezeichnet.
 - Panel: Titel „SkyRC Ladegerät“, keine Kopfzeile mehr.
