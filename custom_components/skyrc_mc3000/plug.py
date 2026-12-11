@@ -23,8 +23,11 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 ACTION_OFF = "SKYRC_MC3000_OFF"
-ENERGY_FACTOR = {"wh": 1.0, "kwh": 1000.0, "mwh": 1_000_000.0}
-POWER_FACTOR = {"w": 1.0, "kw": 1000.0, "mw": 0.001}
+# case matters: mW is milli, MW is mega
+ENERGY_FACTOR = {"Wh": 1.0, "kWh": 1000.0, "MWh": 1_000_000.0, "mWh": 0.001}
+POWER_FACTOR = {"W": 1.0, "kW": 1000.0, "mW": 0.001}
+# a switch-off is assumed to be under way this long after the command
+OFF_PENDING_S = 30
 # longest gap between two power readings that is still integrated
 MAX_POWER_GAP_S = 6 * 3600
 # check again this long after a planned switch-off could not happen yet
@@ -40,7 +43,7 @@ def _num(state: Any) -> float | None:
 
 
 def _unit(state: Any, default: str) -> str:
-    return str(state.attributes.get("unit_of_measurement") or default).lower().replace(" ", "")
+    return str(state.attributes.get("unit_of_measurement") or default).replace(" ", "")
 
 
 class Plug:
@@ -52,6 +55,7 @@ class Plug:
         self._timer_switch = ""
         self._poll_seq = 0
         self._switching_off = False
+        self._off_requested = 0.0
         self._last_power: tuple[float, float] | None = None
         self._power_ent = ""
 
@@ -80,7 +84,8 @@ class Plug:
 
     @property
     def switching_off(self) -> bool:
-        return self._switching_off
+        # some plugs report "off" a moment after the command returned
+        return self._switching_off or time.time() - self._off_requested < OFF_PENDING_S
 
     # ------------------------------------------------------------ lifecycle
 
@@ -90,7 +95,7 @@ class Plug:
         if self.mgr.closed:
             return
         self._unsub()
-        if self._off_timer and self._timer_switch != self.switch:
+        if self._off_timer and (self._timer_switch != self.switch or not self._s.get("plug_auto_off")):
             self.cancel_off()  # never switch off a plug that is no longer ours
         power = self._s.get("plug_power") or ""
         if power != self._power_ent:
@@ -98,15 +103,17 @@ class Plug:
                 # close the open segment of the old sensor, then follow the new one
                 self._integrate(time.time(), None)
             self._power_ent = power
-        if self._last_power is None and (lp := self._st.get("last_power")):
-            self._last_power = (lp[0], lp[1])
+        # the reading from before a restart is not carried over: nobody knows
+        # what the charger drew while Home Assistant was down
         if self._last_power is None and (w := self._power_w()) is not None:
             self._set_last(time.time(), w)
         ids = [x for x in (self.switch, power, self._s.get("plug_energy")) if x]
         if ids:
             self._unsubs.append(async_track_state_change_event(self.hass, ids, self._changed))
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._action))
-        if self.off_at and not self._off_timer and self.switch:
+        if self.is_off and self.mgr.data["sessions"]:
+            self.mgr.power_lost()  # switched off while Home Assistant was down
+        if self.off_at and not self._off_timer and self.switch and self._s.get("plug_auto_off"):
             # planned before a restart: check again once the charger was read
             self._arm(max(self.off_at - time.time(), RETRY_S))
 
@@ -118,6 +125,8 @@ class Plug:
 
     @callback
     def teardown(self) -> None:
+        if self._power_ent and not self._s.get("plug_energy"):
+            self._integrate(time.time(), None)  # count up to now, then stop
         self._unsub()
         if self._off_timer:
             self._off_timer()  # off_at stays stored for the next start
@@ -154,7 +163,6 @@ class Plug:
 
     def _set_last(self, now: float, power: float | None) -> None:
         self._last_power = (now, power) if power is not None else None
-        self._st["last_power"] = list(self._last_power) if self._last_power else None
 
     def _integrate(self, now: float, power: float | None) -> None:
         if self._last_power is not None:
@@ -179,7 +187,7 @@ class Plug:
             "on": None if sw is None or sw.state not in ("on", "off") else sw.state == "on",
             "power": reading(self._s.get("plug_power")),
             "energy": reading(self._s.get("plug_energy")),
-            "off_at": self.off_at if self._off_timer else None,
+            "off_at": max(self.off_at, time.time()) if self._off_timer and self.off_at else None,
         }
 
     @callback
@@ -196,17 +204,27 @@ class Plug:
                 self.mgr.wake()
             elif new.state == "off" and (old is None or old.state != "off"):
                 self.cancel_off()
+                self._st["had_done"] = False
                 self.mgr.power_lost()
+                self.mgr.save()
         self.mgr.notify()
 
     @callback
     def new_batch_error(self) -> None:
         """A new round started while nothing ran: the old error is history."""
         self._st["batch_error"] = False
+        self.mgr.save()
 
     @callback
     def new_batch(self) -> None:
         self._st["batch_error"] = False
+        self._st["had_done"] = False
+        self._st["power_on"] = time.time()  # buttons of older notifications are void
+        self._off_requested = 0.0
+        self.mgr.save()
+
+    @callback
+    def forget_done(self) -> None:
         self._st["had_done"] = False
 
     # ------------------------------------------------------------ switching
@@ -228,6 +246,7 @@ class Plug:
                 await self.hass.services.async_call(
                     "switch", "turn_off", {"entity_id": self.switch}, blocking=True
                 )
+                self._off_requested = time.time()
             finally:
                 self._switching_off = False
 
@@ -240,9 +259,10 @@ class Plug:
         seq = int(self._st.get("offer_seq", 0)) + 1
         self._st["offer_seq"] = seq
         offers = self._st.setdefault("offers", {})
-        offers[str(seq)] = time.time()
+        offers[str(seq)] = {"ts": time.time(), "switch": self.switch}
         for k in sorted(offers, key=int)[:-OFFERS_KEPT]:
             offers.pop(k)
+        self.mgr.save()
         return [{"action": f"{ACTION_OFF}_{self.mgr.entry_id}_{seq}", "title": "Ladegerät ausschalten"}]
 
     @callback
@@ -251,10 +271,17 @@ class Plug:
         prefix = f"{ACTION_OFF}_{self.mgr.entry_id}_"
         if not action.startswith(prefix) or not self.switch:
             return
-        sent = self._st.get("offers", {}).get(action.removeprefix(prefix))
-        if sent is None:
-            return
+        offer = self._st.get("offers", {}).pop(action.removeprefix(prefix), None)
+        self.mgr.save()
+        if not isinstance(offer, dict) or offer.get("switch") != self.switch:
+            return  # used already, or for a plug that is no longer set up
+        sent = offer["ts"]
+        if sent < float(self._st.get("power_on", 0)):
+            return  # switched off and on since then: a new round
         newer = sorted(s + 1 for s, sess in self.mgr.data["sessions"].items() if sess.get("started", 0) > sent)
+        manual = [s + 1 for s, st in self.mgr.statuses.items() if st.is_working and s not in self.mgr.data["sessions"]]
+        if manual and not newer:
+            newer = sorted(manual)
         if newer:
             # a run was started after that notification: an old button must not cut it
             self.mgr.send_plain(
@@ -296,12 +323,22 @@ class Plug:
             return True
         if not (self.switch and self._s.get("plug_auto_off")) or self.batch_error or not self._st.get("had_done"):
             return False
-        if not self.idle() or self.is_off or self.mgr.closed:
+        if any(st.is_error for st in self.mgr.statuses.values()):
+            # also an error of a run started at the charger itself
+            self._st["batch_error"] = True
+            self.mgr.save()
+            return False
+        if not self.idle() or self.mgr.closed or self._switch_state() != "on":
             return False
         delay = int(self._s.get("plug_off_delay_min", 2)) * 60
         self._st["off_at"] = time.time() + delay
         self._arm(delay)
+        self.mgr.save()
         return True
+
+    def _switch_state(self) -> str | None:
+        st = self.hass.states.get(self.switch) if self.switch else None
+        return st.state if st else None
 
     def _arm(self, delay: float) -> None:
         self._timer_switch = self.switch
@@ -324,12 +361,18 @@ class Plug:
             or self._timer_switch != self.switch
             or self.is_off
             or self._busy()
+            or any(st.is_error for st in self.mgr.statuses.values())
         ):
             self.cancel_off()
             self.mgr.notify()
             return
         # +2: the read that planned it may have read some slots before the last finish
-        if self.mgr.poll_seq < self._poll_seq + 2 or not self.mgr.connected or self.mgr.start_lock.locked():
+        if (
+            self.mgr.poll_seq < self._poll_seq + 2
+            or not self.mgr.connected
+            or self.mgr.start_lock.locked()
+            or self._switch_state() != "on"  # e.g. plug unavailable: the call would do nothing
+        ):
             # every slot must have been read after the plan: look again shortly
             self._arm(RETRY_S)
             return
@@ -344,7 +387,7 @@ class Plug:
                     await self.hass.services.async_call(
                         "switch", "turn_off", {"entity_id": self.switch}, blocking=True
                     )
-                    self._st["had_done"] = False
+                    self._off_requested = time.time()
                 finally:
                     self._switching_off = False
         except Exception:  # noqa: BLE001

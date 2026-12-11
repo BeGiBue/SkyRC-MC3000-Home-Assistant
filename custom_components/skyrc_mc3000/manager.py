@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -333,6 +334,8 @@ class MC3000Manager:
         STOP is written without acknowledgement, so it can get lost on the
         Bluetooth link or a proxy. Only a status read proves it arrived.
         """
+        if self.plug.is_off:
+            return True  # no power, nothing runs
         for _ in range(3):
             if expect is not None and (self.data["sessions"].get(slot) is not expect or self._start_lock.locked()):
                 return False  # retry from the poll loop, but never against a new run
@@ -634,8 +637,9 @@ class MC3000Manager:
             if self.plug.switch and self.plug.batch_error and self.plug.idle() and not self.plug.is_off:
                 self.send_plain(
                     "Ladegerät fertig",
-                    f"Schacht {slot + 1} ({label}) wurde abgebrochen, alle Schächte sind fertig. "
-                    "Wegen des Fehlers vorhin bleibt das Ladegerät an.",
+                    f"Schacht {slot + 1} ({label}) wurde abgebrochen, alle Schächte sind fertig."
+                    + (" Wegen des Fehlers vorhin bleibt das Ladegerät an."
+                       if self.data["settings"].get("plug_auto_off") else ""),
                     self.plug.offer(),
                 )
             self._notify_listeners()
@@ -786,15 +790,19 @@ class MC3000Manager:
         try:
             async with self._start_lock:
                 # checked again: a switch-off may have held the lock until now
-                if self.plug.is_off:
+                if self.plug.is_off or self.plug.switching_off:
                     raise HomeAssistantError("Das Ladegerät ist an der Steckdose ausgeschaltet.")
-                if not self.data["sessions"] and not any(st.is_working for st in self.statuses.values()):
-                    self.plug.new_batch_error()  # a new round after an error
+                was_idle = not self.data["sessions"] and not any(
+                    st.is_working or st.is_error for st in self.statuses.values()
+                )
                 self._cancelled.clear()
                 try:
-                    return await self._start(requests, action, extra)
+                    results = await self._start(requests, action, extra)
                 finally:
                     self._cancelled.clear()
+                if was_idle and any(x.get("ok") for x in results):
+                    self.plug.new_batch_error()  # a new round really started after an error
+                return results
         finally:
             # a failed start must not swallow a planned switch-off
             self.plug.check()
@@ -1269,10 +1277,12 @@ class MC3000Manager:
                     if v is not None and not isinstance(v, str):
                         raise ValueError("Ziel der Nachricht: Pfad erwartet")
                     v = (v or "").strip() or "/mc3000"
-                    if not v.startswith("/") or v.startswith("//") or " " in v:
+                    if not re.fullmatch(r"/(?![/\\])[^\s\\]*", v):
                         raise ValueError("Ziel der Nachricht: Pfad wie /mc3000 oder /dashboard-akkus/laden erwartet")
                     new[k] = v
                 elif k in SETTING_RANGES:
+                    if isinstance(v, bool) or (isinstance(v, float) and not v.is_integer()):
+                        raise ValueError(f"{k}: ganze Zahl erwartet")
                     try:
                         val = int(v)
                     except (TypeError, ValueError) as err:
@@ -1285,6 +1295,8 @@ class MC3000Manager:
         if rules:
             self.data["rules"] = merged
         if settings:
+            if new.get("plug_auto_off") and not self.data["settings"].get("plug_auto_off"):
+                self.plug.forget_done()  # only runs finished from now on count
             self.data["settings"] = new
             self.plug.setup()
         self._save()

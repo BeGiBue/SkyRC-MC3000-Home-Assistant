@@ -63,7 +63,8 @@ async def test_settings_validated(hass, setup):
     mgr = setup.runtime_data
     for bad in ({"plug_switch": "light.x"}, {"plug_switch": 5}, {"notify_url": "lovelace"},
                 {"notify_url": "//evil.example"}, {"notify_url": ["x"]}, {"plug_auto_off": "false"},
-                {"plug_switch": "switch.mc3000_beeps"}):
+                {"plug_switch": "switch.mc3000_beeps"}, {"notify_url": "/\\evil.example"},
+                {"plug_off_delay_min": True}, {"plug_off_delay_min": 2.5}):
         with pytest.raises(ValueError):
             mgr.save_config(None, bad)
     mgr.save_config(None, {"notify_url": "/dashboard-akkus/laden"})
@@ -155,7 +156,8 @@ async def test_old_button_does_not_cut_a_new_run(hass, setup):
     action = _off_action(notify)
     fake.slots[0].status = p.STATUS_STANDBY
     await _poll(hass, setup)
-    mgr.data["plug"]["offers"] = {k: v - 10 for k, v in mgr.data["plug"]["offers"].items()}
+    for o in mgr.data["plug"]["offers"].values():
+        o["ts"] -= 10
     assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
     hass.bus.async_fire("mobile_app_notification_action", {"action": action})
     await hass.async_block_till_done()
@@ -230,6 +232,8 @@ async def test_energy_from_power_sensor(hass, setup):
     assert plug.energy_wh() == pytest.approx(10.0, abs=0.1)
     hass.states.async_set(PW, "5", {"unit_of_measurement": "mW"})
     assert plug._power_w() == pytest.approx(0.005)
+    hass.states.async_set(PW, "5", {"unit_of_measurement": "MW"})
+    assert plug._power_w() is None  # mega watt is no charger
     hass.states.async_set(PW, "5", {"unit_of_measurement": "PS"})
     assert plug._power_w() is None
     assert mgr.data["plug"]["int_wh"] > 0  # stored, survives a restart
@@ -275,3 +279,84 @@ async def test_off_only_after_all_slots_and_saved(hass, setup):
     assert calls == ["turn_off"]
     li = next(c for c in mgr.data["cells"].values() if c["model"] == "18")
     assert li["history"][-1]["result"] == "done"
+
+
+async def test_refused_start_keeps_error(hass, setup):
+    mgr = setup.runtime_data
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0, notify_targets=["mobile_app_test"])
+    fake = await _error_in_slot0(hass, setup, notify, also_slot1=True)
+    fake.slots[1].status = p.STATUS_DONE
+    await _poll(hass, setup)
+    fake.slots[0].status = p.STATUS_STANDBY  # error cell taken out
+    await _poll(hass, setup)
+    res = await mgr.start([{"slot": 3, "cell": "AA01"}], "charge")  # empty slot: refused
+    assert not res[0]["ok"]
+    assert mgr.plug.batch_error
+    await _later(hass, setup, 2)
+    assert calls == []
+
+
+async def test_error_at_the_charger_blocks_auto_off(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0)
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    await _charge_done(hass, setup)
+    fake.slots[2].status = 0x84  # run started at the charger, no session
+    await _later(hass, setup, 2)
+    assert calls == [] and mgr.plug.batch_error
+
+
+async def test_button_void_after_power_cycle(hass, setup):
+    mgr = setup.runtime_data
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    calls = await _plug(hass, mgr, notify_targets=["mobile_app_test"])
+    await _error_in_slot0(hass, setup, notify)
+    action = _off_action(notify)
+    for o in mgr.data["plug"]["offers"].values():
+        o["ts"] -= 10
+    hass.states.async_set(SW, "off")
+    hass.states.async_set(SW, "on")
+    await hass.async_block_till_done()
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    assert calls == []
+
+
+async def test_enabling_auto_off_later_does_not_switch_off(hass, setup):
+    mgr = setup.runtime_data
+    calls = await _plug(hass, mgr)
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    await _charge_done(hass, setup)
+    mgr.save_config(None, {"plug_auto_off": True, "plug_off_delay_min": 0})
+    await _later(hass, setup, 2)
+    assert calls == []
+
+
+async def test_milliwatt_hours(hass, setup):
+    mgr = setup.runtime_data
+    hass.states.async_set(EN, "5000", {"unit_of_measurement": "mWh"})
+    mgr.save_config(None, {"plug_energy": EN})
+    assert mgr.plug.energy_wh() == pytest.approx(5.0)
+
+
+async def test_no_pending_stop_without_power(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    await _plug(hass, mgr)
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
+
+    async def gone(*a):
+        raise TimeoutError
+
+    fake.get_status = gone
+    fake.stop = gone
+    hass.states.async_set(SW, "off")
+    await hass.async_block_till_done()
+    await mgr.stop(0)  # confirmed without asking the dead charger
+    assert not mgr.data["sessions"]
