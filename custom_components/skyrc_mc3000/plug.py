@@ -275,8 +275,9 @@ class Plug:
             # a run was started after that notification: an old button must not cut it
             self.mgr.send_plain(
                 "Ladegerät bleibt an",
-                f"Schacht {', '.join(map(str, newer))} wurde nach dieser Nachricht gestartet. "
-                "Zum Ausschalten bitte die Karte öffnen.",
+                (f"Schacht {newer[0]} wurde" if len(newer) == 1
+                 else f"Schacht {', '.join(map(str, newer[:-1]))} und {newer[-1]} wurden")
+                + " nach dieser Nachricht gestartet. Zum Ausschalten bitte die Karte öffnen.",
             )
             return
         _LOGGER.info("Charger switched off from a notification")
