@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Panel auf dem iPhone: Der Theme-Hintergrund reicht bis unter die Statusleiste, wie bei den Dashboards. Der helle Streifen oben verschwindet.
+
 ## 0.4.8
 
 - Die Karte springt beim Aktualisieren nicht mehr: Das Kartenelement bleibt erhalten, nur der Inhalt wird ersetzt, und unveränderter Inhalt wird gar nicht neu gezeichnet.

@@ -61,7 +61,11 @@ const WEAK_TEXT = {
 };
 
 const CSS = `
-:host{display:block;height:100vh;height:100dvh;overflow-y:auto;scrollbar-gutter:stable;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif);
+/* Reach up under the phone's status bar like a native dashboard: Home
+   Assistant keeps that strip free above custom panels, the theme background
+   (and glass effect) should fill it anyway. Browsers report 0 here. */
+:host{display:block;box-sizing:border-box;margin-top:calc(-1 * env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px);
+  height:calc(100vh + env(safe-area-inset-top,0px));height:calc(100dvh + env(safe-area-inset-top,0px));overflow-y:auto;scrollbar-gutter:stable;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif);
   /* everything from the Home Assistant theme */
   --surface:var(--primary-background-color,#fafafa);--raised:var(--card-background-color,var(--ha-card-background,#fff));
   --ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);--line:var(--outline-color,var(--divider-color,rgba(0,0,0,.12)));
@@ -71,7 +75,7 @@ const CSS = `
 /* no header bar; on phones the sidebar menu button sits in the tab row */
 .tabs .menu{background:none;border:none;color:var(--ink);font-size:22px;cursor:pointer;padding:6px 10px 6px 0}
 /* one width for all tabs, so the tab bar and content never move */
-.wrap{max-width:1400px;margin:0 auto;padding:16px;padding-top:max(16px,env(safe-area-inset-top))}
+.wrap{max-width:1400px;margin:0 auto;padding:16px}
 #ctl{max-width:520px}
 @media(min-width:900px){#ctl{max-width:none}}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
