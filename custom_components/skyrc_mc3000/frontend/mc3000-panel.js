@@ -64,7 +64,7 @@ const CSS = `
 /* Reach up under the phone's status bar like a native dashboard: Home
    Assistant keeps that strip free above custom panels, the theme background
    (and glass effect) should fill it anyway. Browsers report 0 here. */
-:host{display:block;box-sizing:border-box;margin-top:calc(-1 * env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px);
+:host{display:block;box-sizing:border-box;margin-top:calc(-1 * env(safe-area-inset-top,0px));
   height:calc(100vh + env(safe-area-inset-top,0px));height:calc(100dvh + env(safe-area-inset-top,0px));overflow-y:auto;scrollbar-gutter:stable;font-family:var(--ha-font-family-body,Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif);
   /* everything from the Home Assistant theme */
   --surface:var(--primary-background-color,#fafafa);--raised:var(--card-background-color,var(--ha-card-background,#fff));
@@ -73,14 +73,22 @@ const CSS = `
   --amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);--water-text:var(--info-color,#039be5);
   background:var(--lovelace-background,var(--surface));color:var(--ink)}
 /* no header bar; on phones the sidebar menu button sits in the tab row */
-.tabs .menu{background:none;border:none;color:var(--ink);font-size:22px;cursor:pointer;padding:6px 10px 6px 0}
+/* tab bar stays on top like the toolbar of a dashboard, in the theme's
+   header colours, and covers the status bar strip on phones */
+.top{position:sticky;top:0;z-index:3;padding-top:env(safe-area-inset-top,0px);
+  background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,var(--text-primary-color,#fff));
+  -webkit-backdrop-filter:var(--app-header-backdrop-filter,none);backdrop-filter:var(--app-header-backdrop-filter,none);
+  border-bottom:var(--app-header-border-bottom,1px solid var(--divider-color,transparent))}
+.top .tabs{max-width:1400px;margin:0 auto;padding:0 16px;border-bottom:none;margin-bottom:0}
+.tabs .menu{background:none;border:none;color:inherit;font-size:22px;cursor:pointer;padding:6px 10px 6px 0}
 /* one width for all tabs, so the tab bar and content never move */
 .wrap{max-width:1400px;margin:0 auto;padding:16px}
 #ctl{max-width:520px}
 @media(min-width:900px){#ctl{max-width:none}}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
-.tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:10px 14px;color:var(--muted);font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
-.tabs button.on{color:var(--petrol-text);border-bottom-color:var(--petrol);font-weight:500}
+.tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:14px 14px 11px;color:inherit;opacity:.75;font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.tabs button.on{opacity:1;border-bottom-color:currentColor;font-weight:500}
+.tabs button.menu{opacity:1}
 /* Panel cards become real <ha-card> elements after rendering (see
    _upgradeCards), so themes and card-mod reach them; the div rules are the
    fallback when ha-card is not available. */
@@ -226,9 +234,10 @@ class MC3000Panel extends HTMLElement {
     else body = this._settingsTab();
     const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <div class="wrap"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="Menü">☰</button>` : ""}${tabs
+      <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="Menü">☰</button>` : ""}${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
-        .join("")}</div>${msg}${body}</div>`;
+        .join("")}</div></div>
+      <div class="wrap">${msg}${body}</div>`;
     this._upgradeCards();
     this._mountCard();
   }
