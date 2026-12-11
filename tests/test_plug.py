@@ -119,3 +119,45 @@ async def test_switch_on_from_card(hass, setup, hass_ws_client):
     await ws.send_json({"id": 1, "type": f"{DOMAIN}/plug", "entry_id": setup.entry_id, "on": True})
     assert (await ws.receive_json())["success"]
     assert calls == ["turn_on"] and mgr.state()["plug"]["on"] is True
+
+
+async def test_off_only_after_all_slots_and_saved(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0)
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    mgr.save_cell("1801", {})
+    assert (await mgr.start([{"slot": 1, "cell": "1801"}], "charge"))[0]["ok"]
+    await _charge_done(hass, setup)  # slot 1 done, slot 2 still charging
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=1))
+    await hass.async_block_till_done()
+    assert calls == [] and mgr.plug.off_at is None
+
+    # last slot done, but saving fails: the charger stays on
+    async def broken():
+        raise OSError("disk full")
+
+    real = mgr.flush
+    mgr.flush = broken
+    fake.slots[1].status = p.STATUS_DONE
+    await _poll(hass, setup)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=2))
+    await hass.async_block_till_done()
+    assert calls == []
+
+    # saved: now it switches off
+    mgr.flush = real
+    saved = []
+
+    async def flush():
+        saved.append(True)
+        await real()
+
+    mgr.flush = flush
+    assert mgr.plug.run_ended("done")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=3))
+    await hass.async_block_till_done()
+    assert saved and calls == ["turn_off"]
+    li = next(c for c in mgr.data["cells"].values() if c["model"] == "18")
+    assert li["history"][-1]["result"] == "done"

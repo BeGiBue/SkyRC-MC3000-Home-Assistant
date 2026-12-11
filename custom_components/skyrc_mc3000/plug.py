@@ -222,8 +222,13 @@ class Plug:
             self.mgr.notify()
             return
         try:
-            await self.turn(False)
+            # every slot's results and curves on disk first; if that fails, stay on
+            await self.mgr.flush()
+            if not self._idle() or self.batch_error:
+                return
+            await self.hass.services.async_call("switch", "turn_off", {"entity_id": self.switch}, blocking=True)
+            self.had_done = False
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("Automatic switch-off failed", exc_info=True)
-        self.had_done = False
-        self.mgr.notify()
+            _LOGGER.warning("Automatic switch-off skipped", exc_info=True)
+        finally:
+            self.mgr.notify()
