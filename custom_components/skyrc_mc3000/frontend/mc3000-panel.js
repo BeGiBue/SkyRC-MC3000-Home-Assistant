@@ -457,10 +457,11 @@ class MC3000Panel extends HTMLElement {
     const hist = [...(c.history || [])].reverse();
     if (!hist.length) h += `<p class="muted">Noch keine Ladevorgänge.</p>`;
     else {
-      h += `<table class="stack"><tr><th>Datum</th><th>Aktion</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th></tr>`;
+      h += `<table class="stack"><tr><th>Datum</th><th>Aktion</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th><th class="hide-s">Energie</th></tr>`;
       for (const x of hist)
         h += `<tr><td data-label="Datum">${dt(x.ts)}</td><td data-label="Aktion">${ACTION_DE[x.action] || x.action}</td><td data-label="Ergebnis">${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
-          <td data-label="Geladen">${x.charged_mah ?? "–"} mAh</td><td data-label="Entladen">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td data-label="Innenwiderstand">${x.ir ? x.ir + " mΩ" : "–"}</td></tr>`;
+          <td data-label="Geladen">${x.charged_mah ?? "–"} mAh</td><td data-label="Entladen">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td data-label="Innenwiderstand">${x.ir ? x.ir + " mΩ" : "–"}</td>
+          <td data-label="Energie">${x.energy_wh != null ? `${Math.round(x.energy_wh)} Wh${x.energy_shared ? ` <span class="muted" title="Andere Schächte liefen gleichzeitig">(mit anderen)</span>` : ""}` : "–"}</td></tr>`;
       h += `</table>`;
     }
     return h + `</div>`;
@@ -540,9 +541,26 @@ class MC3000Panel extends HTMLElement {
         .join("");
     };
     const beep = this._beepState();
+    // entity choice for the smart plug; a saved entity that is gone stays listed
+    const pick = (key, test, none) => {
+      const ents = Object.values(this._hass.states).filter(test);
+      if (s[key] && !ents.some((e) => e.entity_id === s[key])) ents.push({ entity_id: s[key], attributes: {} });
+      return `<select data-s="${key}"><option value="">${none}</option>${ents
+        .sort((a, b) => a.entity_id.localeCompare(b.entity_id))
+        .map((e) => `<option value="${esc(e.entity_id)}" title="${esc(e.entity_id)}" ${s[key] === e.entity_id ? "selected" : ""}>${esc(e.attributes.friendly_name || e.entity_id)}</option>`)
+        .join("")}</select>`;
+    };
+    const dc = (cls) => (e) => e.entity_id.startsWith("sensor.") && e.attributes.device_class === cls;
+    const pages = Object.values(this._hass.panels || {})
+      .filter((x) => x.component_name === "lovelace" || x.url_path === "mc3000")
+      .map((x) => [`/${x.url_path}`, x.title || (x.url_path === "lovelace" ? "Übersicht" : x.url_path)]);
     return `<div class="card"><h2>Benachrichtigungen</h2>
       <h3>„Akku fertig“ und Fehler</h3>${boxes("notify_targets")}
       <h3>Erinnerungen zur Akkupflege</h3>${boxes("reminder_targets")}
+      <h3>Antippen öffnet</h3>
+      <label class="f">Dashboard oder Seite, z. B. /mc3000 oder /dashboard-akkus/laden
+        <input data-s="notify_url" list="mc-pages" value="${esc(s.notify_url || "/mc3000")}"></label>
+      <datalist id="mc-pages">${pages.map(([u, t]) => `<option value="${esc(u)}">${esc(t)}</option>`).join("")}</datalist>
       <h3>Erinnerungen</h3><div class="grid">
         <label class="f">Li-Ion nicht geladen seit (Tagen)<input type="number" data-n="li_idle_days" value="${s.li_idle_days}"></label>
         <label class="f">Kapazitätstest fällig nach (Tagen)<input type="number" data-n="test_due_days" value="${s.test_due_days}"></label>
@@ -553,6 +571,17 @@ class MC3000Panel extends HTMLElement {
       <p>Signaltöne: <b style="font-weight:500">${beep == null ? "unbekannt" : beep ? "an" : "aus"}</b>
       <button class="b" style="margin-left:8px" data-a="beep" data-on="${beep ? "0" : "1"}">${beep ? "Ausschalten" : "Einschalten"}</button></p>
       <p class="muted">Den Schalter gibt es auch als Entität, z. B. für eine Automation, die nachts stumm schaltet.</p></div>
+      <div class="card"><h2>Smarte Steckdose</h2>
+      <p class="muted">Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch je Ladung im Verlauf des Akkus.</p>
+      <div class="grid">
+        <label class="f">Schalter${pick("plug_switch", (e) => e.entity_id.startsWith("switch.") && !e.entity_id.includes("mc3000"), "keine Steckdose")}</label>
+        <label class="f">Leistung (optional)${pick("plug_power", dc("power"), "keine")}</label>
+        <label class="f">Energie (optional)${pick("plug_energy", dc("energy"), "keine")}</label>
+      </div>
+      <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>Ausschalten, wenn alle Ladungen fertig und gespeichert sind</label>
+      <div class="grid"><label class="f">Wartezeit (Minuten)<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
+      <p class="muted">Nach einem Fehler schaltet die Integration nie selbst ab. Die Fehlernachricht in der HA-App bietet dann „Ladegerät ausschalten“ an.</p>
+      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
       <div class="card"><h2>Messdaten</h2>
       <p class="muted">Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden.</p>
       <button class="b" data-a="curves-export">Messdaten herunterladen (JSON)</button></div>
@@ -749,6 +778,8 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           const settings = { notify_targets: [], reminder_targets: [] };
           this.shadowRoot.querySelectorAll("[data-set]").forEach((i) => i.checked && settings[i.dataset.set].push(i.value));
           this.shadowRoot.querySelectorAll("[data-n]").forEach((i) => i.value.trim() !== "" && (settings[i.dataset.n] = Number(i.value)));
+          this.shadowRoot.querySelectorAll("[data-s]").forEach((i) => (settings[i.dataset.s] = i.value.trim()));
+          this.shadowRoot.querySelectorAll("[data-b]").forEach((i) => (settings[i.dataset.b] = i.checked));
           await this._ws("config_save", { settings });
           await this._load();
           return this._flash("ok", "Einstellungen gespeichert.");

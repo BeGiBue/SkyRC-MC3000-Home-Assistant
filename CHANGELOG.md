@@ -2,6 +2,9 @@
 
 ## Unveröffentlicht
 
+- Smarte Steckdose (Einstellungen → Smarte Steckdose): Ladegerät in der Karte ein- und ausschalten, Leistung und Energie anzeigen, Verbrauch je Ladung im Verlauf des Akkus.
+- Optional schaltet die Steckdose ab, wenn alle Ladungen fertig und gespeichert sind, nach einstellbarer Wartezeit. Nach einem Fehler nie automatisch: Die Fehlernachricht in der HA-App bietet „Ladegerät ausschalten“ an.
+- Einstellbar, welches Dashboard oder welche Seite eine Nachricht beim Antippen öffnet (Standard: das Panel).
 - Akkus: Statusfilter mit „nur schwache“, „nur getestete“, „nur ungetestete“ und „Test fällig“ statt der Checkbox „nur schwache“.
 
 ## 0.4.9

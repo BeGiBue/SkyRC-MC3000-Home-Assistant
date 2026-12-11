@@ -238,6 +238,9 @@ svg .gl{stroke:var(--line)}
 .wide .s .v{font-size:22px}
 .wide .s .c{font-size:12px}
 .s.focus{outline:2px solid var(--petrol-text);outline-offset:2px}
+.pb{background:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin-left:8px;font:inherit;font-size:12px;color:var(--ink);cursor:pointer;white-space:nowrap}
+.ban button.pb{font-size:12px;line-height:1.4;border:1px solid currentColor;margin-left:6px;flex:none}
+.ban button.pb:first-of-type{margin-left:auto}
 .offline{border:1px dashed var(--line);border-radius:12px;padding:10px;margin-bottom:10px;font-size:13px;color:var(--muted)}
 `;
 
@@ -543,12 +546,45 @@ class MC3000Card extends HTMLElement {
     return h;
   }
 
+  // Smart plug: readings and the on/off button in the top line.
+  _plugLine(st) {
+    const pl = st.plug;
+    if (!pl) return "";
+    const num = (r) => `${r.value.toLocaleString("de-DE", { maximumFractionDigits: r.value < 10 ? 2 : r.value < 100 ? 1 : 0 })} ${esc(r.unit)}`;
+    const parts = [];
+    if (pl.on !== false && pl.power) parts.push(num(pl.power));
+    if (pl.energy) parts.push(num(pl.energy));
+    let btn = "";
+    if (pl.switch && pl.on != null)
+      btn = pl.on
+        ? `<button class="pb" data-a="plug" data-on="0">Ausschalten</button>`
+        : `<button class="pb" data-a="plug" data-on="1">Einschalten</button>`;
+    return `${parts.length ? ` · ${parts.join(" · ")}` : ""}${btn}`;
+  }
+
+  _plugNotes(st) {
+    const pl = st.plug;
+    let h = "";
+    if (pl?.off_at)
+      h += `<div class="ban"><span>Alles fertig. Das Ladegerät schaltet um ${clock(pl.off_at)} ab.</span><button class="pb" data-a="plug" data-on="1">Anlassen</button></div>`;
+    if (this._plugAsk) {
+      const run = this._slots().filter((s) => s.session || s.status?.is_working).map((s) => s.slot + 1);
+      h += `<div class="ban error"><span>Schacht ${run.join(", ")} läuft noch und bricht beim Ausschalten ab.</span>
+        <button class="pb" data-a="plugno">Abbrechen</button><button class="pb" data-a="plugyes">Trotzdem ausschalten</button></div>`;
+    }
+    return h;
+  }
+
   _main(st) {
     const v = this._view;
+    const off = st.plug?.on === false;
     let html = `<div class="top"><span class="ttl">${esc(this._config.title)}</span><span class="m">${
-      st.connected ? "verbunden" : "nicht verbunden"
-    }${st.beep === false ? " · Töne aus" : ""}</span></div>`;
-    if (!st.connected)
+      off ? "ausgeschaltet" : st.connected ? "verbunden" : "nicht verbunden"
+    }${st.beep === false && !off ? " · Töne aus" : ""}${this._plugLine(st)}</span></div>`;
+    html += this._plugNotes(st);
+    if (off)
+      html += `<div class="offline">Das Ladegerät ist an der Steckdose ausgeschaltet.</div>`;
+    else if (!st.connected)
       html += `<div class="offline">Lader nicht erreichbar. Ist er eingeschaltet und in Reichweite des Bluetooth-Proxys?</div>`;
     for (const b of st.banners || [])
       html += `<div class="ban ${b.kind === "error" ? "error" : ""}"><span>${esc(b.text)}</span><button data-a="ban" data-id="${b.id}" aria-label="Schließen">×</button></div>`;
@@ -786,6 +822,24 @@ class MC3000Card extends HTMLElement {
       case "ban":
         this._ws("banner_dismiss", { banner_id: Number(el.dataset.id) });
         return;
+      case "plug":
+      case "plugyes": {
+        const on = a === "plug" && el.dataset.on === "1";
+        if (a === "plug" && !on && this._slots().some((s) => s.session || s.status?.is_working)) {
+          this._plugAsk = true;
+          return this._render();
+        }
+        this._plugAsk = false;
+        try {
+          await this._ws("plug", { on });
+        } catch (err) {
+          return this._go({ name: "msg", lines: [{ ok: false, text: err.message }] });
+        }
+        return this._render();
+      }
+      case "plugno":
+        this._plugAsk = false;
+        return this._render();
       case "home":
         this._sel = null;
         return this._go({ name: "home" });

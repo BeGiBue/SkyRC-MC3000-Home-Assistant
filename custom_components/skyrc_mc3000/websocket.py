@@ -36,6 +36,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_curves_export,
         ws_banner_dismiss,
         ws_beep,
+        ws_plug,
         ws_cells,
         ws_cell_save,
         ws_cell_series,
@@ -169,6 +170,19 @@ def ws_banner_dismiss(hass, connection, msg):
 async def ws_beep(hass, connection, msg):
     try:
         await _mgr(hass, msg).set_beep(msg["on"])
+    except Exception as err:  # noqa: BLE001
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/plug", ENTRY: str, vol.Required("on"): bool}
+)
+@websocket_api.async_response
+async def ws_plug(hass, connection, msg):
+    try:
+        await _mgr(hass, msg).plug.turn(msg["on"])
     except Exception as err:  # noqa: BLE001
         _err(connection, msg, err)
         return

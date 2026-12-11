@@ -26,6 +26,8 @@ Im Panel „SkyRC Ladegerät“ in der Seitenleiste (nur für Admins) bedienst d
 
 Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt, dazu Erinnerungen zur Akkupflege, etwa wenn ein Li-Ion-Akku sechs Monate nicht geladen wurde.
 
+Hängt das Ladegerät an einer smarten Steckdose, schaltest du es in der Karte ein und aus und siehst Leistung und Verbrauch. Auf Wunsch schaltet die Steckdose ab, sobald alle Ladungen fertig und gespeichert sind. Nach einem Fehler bietet die Nachricht in der HA-App das Ausschalten an.
+
 ## Voraussetzungen
 
 Home Assistant 2025.6 oder neuer mit Bluetooth. Steht der Lader weit vom Home-Assistant-Rechner entfernt, reicht ein ESPHome-Bluetooth-Proxy in der Nähe, der aktive Verbindungen erlaubt (`bluetooth_proxy: active: true`, bei ESP32 voreingestellt). Proxys von Shelly-Geräten funktionieren nicht, weil sie nur mithören. Den Scan-Modus der Proxys kannst du auf „Auto“ lassen.
