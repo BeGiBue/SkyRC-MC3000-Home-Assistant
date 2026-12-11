@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.5.0
 
 - Akkus: Statusfilter mit „nur schwache“, „nur getestete“, „nur ungetestete“ und „Test fällig“ statt der Checkbox „nur schwache“. In der schmalen Ansicht steht er unter der Typauswahl.
 - Smarte Steckdose (Einstellungen → Smarte Steckdose): Ladegerät in der Karte ein- und ausschalten, Leistung und Energie anzeigen, Verbrauch je Ladung im Verlauf des Akkus.
