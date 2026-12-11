@@ -707,24 +707,22 @@ class MC3000Manager:
             self._notify_listeners()
             return
 
+        # short: the numbers are in the history of the cell
+        title = "Akku fertig"
+        msg = f"Schacht {slot + 1} ({label}) ist fertig."
         if action == r.ACTION_TEST:
             if test_ok:
-                extra = f"Kapazität {discharged} mAh"
-                if estimated:
-                    extra += " (aus der Ladung geschätzt)"
+                parts = []
                 if cell is not None:
                     h = r.cell_health(cell)
                     if h["health_pct"] is not None:
-                        extra += f", {h['health_pct']} %"
+                        parts.append(f"{h['health_pct']} %" + (" (geschätzt)" if estimated else ""))
                     if self._is_weak(code, cell):
-                        extra += ", schwach"
+                        parts.append("schwach")
+                if parts:
+                    msg += f" Test: {', '.join(parts)}."
             else:
-                extra = "Kapazität nicht sicher gemessen, Home Assistant war am Ende der Entladung offline. Bitte Test wiederholen"
-            msg = f"Schacht {slot + 1} ({label}) ist fertig: {extra}."
-            title = "Kapazitätstest fertig"
-        else:
-            msg = f"Schacht {slot + 1} ({label}) ist fertig: {charged} mAh geladen."
-            title = "Akku fertig"
+                msg += " Kapazität nicht sicher gemessen, bitte Test wiederholen."
         if auto_off:
             msg += self._auto_off_text()
         actions = None
