@@ -56,6 +56,8 @@ SETTING_RANGES = {"li_idle_days": (7, 730), "test_due_days": (30, 1825), "ni_ref
 ENTITY_SETTINGS = {"plug_switch": "switch", "plug_power": "sensor", "plug_energy": "sensor"}
 # a session that never got going is dropped after this time
 START_TIMEOUT_S = 120
+# notify when the charger stays out of reach this long during a run
+LOST_NOTIFY_S = 120
 # wait before reading a slot back after STOP
 STOP_CHECK_S = 0.5
 
@@ -142,6 +144,9 @@ class MC3000Manager:
         self.plug = Plug(hass, self)
         # full reads of all slots so far (the plug waits for a fresh one)
         self.poll_seq = 0
+        # charger out of reach while runs are going
+        self._lost_since: float | None = None
+        self._lost_sent = False
 
     # ------------------------------------------------------------ lifecycle
 
@@ -158,7 +163,10 @@ class MC3000Manager:
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
             "flags": stored.get("flags", []),
             "plug": stored.get("plug", {}),
+            # error notices stay until confirmed in the card (also over restarts)
+            "errors": stored.get("errors", []),
         }
+        self._banner_seq = max([b.get("id", 0) for b in self.data["errors"]] + [0])
         # LiFePO4 was removed in 0.3.3 (it could not be told from Li-Ion by voltage)
         self.data["types"] = [t for t in self.data["types"] if t.get("chem") in r.CHEM_BY_NAME]
         for t in self.data["types"]:
@@ -226,6 +234,26 @@ class MC3000Manager:
 
     def send_plain(self, title: str, message: str, actions: list[dict[str, str]] | None = None) -> None:
         self._send(title, message, self.data["settings"]["notify_targets"], actions)
+
+    @callback
+    def _check_lost(self) -> None:
+        """Tell once when the charger stays out of reach during a run."""
+        if self.connected or not self.data["sessions"] or self.plug.is_off or self.plug.switching_off:
+            self._lost_since = None
+            self._lost_sent = False
+            return
+        now = time.time()
+        if self._lost_since is None:
+            self._lost_since = now
+        elif not self._lost_sent and now - self._lost_since >= LOST_NOTIFY_S:
+            self._lost_sent = True
+            running = ", ".join(str(s + 1) for s in sorted(self.data["sessions"]))
+            msg = (
+                f"Seit {int((now - self._lost_since) // 60)} min keine Verbindung zum Ladegerät, "
+                f"Schacht {running} lief noch. Ist der Bluetooth-Proxy erreichbar?"
+            )
+            self._banner("error", msg)
+            self.send_plain("Ladegerät: Verbindung verloren", msg, self.plug.offer())
 
     @callback
     def power_lost(self) -> None:
@@ -322,6 +350,7 @@ class MC3000Manager:
                     await self.client.disconnect()
                     delay = RECONNECT_DELAY_S
                 self._notify_listeners()
+            self._check_lost()
             self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), delay)
@@ -634,14 +663,6 @@ class MC3000Manager:
 
         label = code or (model.label if model else "Akku")
         if aborted:
-            if self.plug.switch and self.plug.batch_error and self.plug.idle() and not self.plug.is_off:
-                self.send_plain(
-                    "Ladegerät fertig",
-                    f"Schacht {slot + 1} ({label}) wurde abgebrochen, alle Schächte sind fertig."
-                    + (" Wegen des Fehlers vorhin bleibt das Ladegerät an."
-                       if self.data["settings"].get("plug_auto_off") else ""),
-                    self.plug.offer(),
-                )
             self._notify_listeners()
             return
         if error:
@@ -657,6 +678,8 @@ class MC3000Manager:
                 running = [str(s + 1) for s in self.data["sessions"]]
                 if running:
                     msg += f" Schacht {', '.join(running)} läuft noch und würde beim Ausschalten abbrechen."
+                elif auto_off:
+                    msg += self._auto_off_text()
                 actions = self.plug.offer()
             self._send("Ladegerät: Fehler", msg, self.data["settings"]["notify_targets"], actions)
             self._notify_listeners()
@@ -683,14 +706,8 @@ class MC3000Manager:
         if entry.get("energy_wh") is not None and not entry.get("energy_shared"):
             msg += f" Verbrauch {entry['energy_wh']:.0f} Wh."
         if auto_off:
-            mins = int(self.data["settings"]["plug_off_delay_min"])
-            msg += " Das Ladegerät schaltet sich " + (f"in {mins} min ab." if mins else "jetzt ab.")
+            msg += self._auto_off_text()
         actions = None
-        if self.plug.switch and self.plug.batch_error and self.plug.idle() and not self.plug.is_off:
-            # last run after an earlier error: no automatic switch-off, so offer it here
-            if self.data["settings"].get("plug_auto_off"):
-                msg += " Wegen des Fehlers vorhin bleibt das Ladegerät an."
-            actions = self.plug.offer()
         self._banner("done", msg)
         self.hass.bus.async_fire(
             EVENT_SLOT_FINISHED,
@@ -711,13 +728,28 @@ class MC3000Manager:
 
     def _banner(self, kind: str, text: str) -> None:
         self._banner_seq += 1
-        self.banners.append({"id": self._banner_seq, "kind": kind, "text": text, "ts": time.time()})
-        del self.banners[:-10]
+        b = {"id": self._banner_seq, "kind": kind, "text": text, "ts": time.time()}
+        if kind == "error":
+            errors = self.data["errors"]
+            errors.append(b)
+            del errors[:-20]
+            self._save()
+        else:
+            self.banners.append(b)
+            del self.banners[:-10]
 
     @callback
     def dismiss_banner(self, banner_id: int) -> None:
         self.banners = [b for b in self.banners if b["id"] != banner_id]
+        before = len(self.data["errors"])
+        self.data["errors"] = [b for b in self.data["errors"] if b["id"] != banner_id]
+        if len(self.data["errors"]) != before:
+            self._save()  # confirmed: no need to keep it
         self._notify_listeners()
+
+    def _auto_off_text(self) -> str:
+        mins = int(self.data["settings"]["plug_off_delay_min"])
+        return " Das Ladegerät schaltet sich " + (f"in {mins} min ab." if mins else "jetzt ab.")
 
     def _energy(self, sess: dict[str, Any] | None) -> dict[str, Any]:
         """Energy the whole charger drew during a run, if the plug measures it."""
@@ -792,17 +824,11 @@ class MC3000Manager:
                 # checked again: a switch-off may have held the lock until now
                 if self.plug.is_off or self.plug.switching_off:
                     raise HomeAssistantError("Das Ladegerät ist an der Steckdose ausgeschaltet.")
-                was_idle = not self.data["sessions"] and not any(
-                    st.is_working or st.is_error for st in self.statuses.values()
-                )
                 self._cancelled.clear()
                 try:
-                    results = await self._start(requests, action, extra)
+                    return await self._start(requests, action, extra)
                 finally:
                     self._cancelled.clear()
-                if was_idle and any(x.get("ok") for x in results):
-                    self.plug.new_batch_error()  # a new round really started after an error
-                return results
         finally:
             # a failed start must not swallow a planned switch-off
             self.plug.check()
@@ -1400,7 +1426,7 @@ class MC3000Manager:
             "beep": self.basic.beep if self.basic else None,
             "plug": self.plug.view(),
             "slots": slots,
-            "banners": self.banners,
+            "banners": self.data["errors"] + self.banners,
             "models": [
                 {"key": m.key, "label": m.label, "family": m.family, "numbered": m.numbered,
                  "actions": [{"key": a, "label": r.ACTION_LABEL[a]} for a in r.FAMILY_ACTIONS[m.family]]}

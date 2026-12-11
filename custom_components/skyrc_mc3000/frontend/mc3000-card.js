@@ -588,7 +588,11 @@ class MC3000Card extends HTMLElement {
     else if (!st.connected)
       html += `<div class="offline">Lader nicht erreichbar. Ist er eingeschaltet und in Reichweite des Bluetooth-Proxys?</div>`;
     for (const b of st.banners || [])
-      html += `<div class="ban ${b.kind === "error" ? "error" : ""}"><span>${esc(b.text)}</span><button data-a="ban" data-id="${b.id}" aria-label="Schließen">×</button></div>`;
+      html +=
+        b.kind === "error"
+          ? // errors stay (also over restarts) until confirmed here
+            `<div class="ban error"><span><span class="m">${new Date(b.ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> ${esc(b.text)}</span><button class="pb" data-a="ban" data-id="${b.id}">Bestätigen</button></div>`
+          : `<div class="ban"><span>${esc(b.text)}</span><button data-a="ban" data-id="${b.id}" aria-label="Schließen">×</button></div>`;
     if (this._wide) {
       if (!this._fv) {
         const run = this._slots().find((s) => s.status?.is_working || s.session);

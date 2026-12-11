@@ -580,9 +580,9 @@ class MC3000Panel extends HTMLElement {
         <label class="f">Leistung (optional)${pick("plug_power", dc("power", ["W", "kW"]), "keine")}</label>
         <label class="f">Energie (optional)${pick("plug_energy", dc("energy", ["Wh", "kWh"]), "keine")}</label>
       </div>
-      <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>Ausschalten, wenn alle Schächte fertig sind und ihre Daten gespeichert sind</label>
+      <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>Ausschalten, wenn alle Schächte fertig sind (auch nach einem Fehler) und ihre Daten gespeichert sind</label>
       <div class="grid"><label class="f">Wartezeit (Minuten)<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
-      <p class="muted">Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Nach einem Fehler schaltet die Integration nie selbst ab. Die Fehlernachricht in der HA-App bietet dann „Ladegerät ausschalten“ an. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen.</p>
+      <p class="muted">Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Bei einem Fehler oder Verbindungsabbruch bietet die Nachricht in der HA-App „Ladegerät ausschalten“ an. Fehler bleiben in der Karte stehen, bis du sie bestätigst. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen.</p>
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
       <div class="card"><h2>Messdaten</h2>
       <p class="muted">Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden.</p>

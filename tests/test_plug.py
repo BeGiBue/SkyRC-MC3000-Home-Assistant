@@ -136,18 +136,6 @@ async def _error_in_slot0(hass, setup, notify, also_slot1=False):
     return fake
 
 
-async def test_error_offers_switch_off(hass, setup):
-    mgr = setup.runtime_data
-    notify = async_mock_service(hass, "notify", "mobile_app_test")
-    calls = await _plug(hass, mgr, plug_auto_off=True, notify_targets=["mobile_app_test"])
-    await _error_in_slot0(hass, setup, notify)
-    action = _off_action(notify)
-    assert mgr.plug.off_at is None  # never automatically after an error
-    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
-    await hass.async_block_till_done()
-    assert calls == ["turn_off"]
-
-
 async def test_old_button_does_not_cut_a_new_run(hass, setup):
     mgr = setup.runtime_data
     notify = async_mock_service(hass, "notify", "mobile_app_test")
@@ -165,34 +153,6 @@ async def test_old_button_does_not_cut_a_new_run(hass, setup):
     hass.bus.async_fire("mobile_app_notification_action", {"action": "SKYRC_MC3000_OFF_other_1"})
     await hass.async_block_till_done()
     assert calls == []
-
-
-async def test_unavailable_plug_keeps_error(hass, setup):
-    mgr = setup.runtime_data
-    notify = async_mock_service(hass, "notify", "mobile_app_test")
-    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0, notify_targets=["mobile_app_test"])
-    fake = await _error_in_slot0(hass, setup, notify, also_slot1=True)
-    hass.states.async_set(SW, "unavailable")
-    hass.states.async_set(SW, "on")
-    await hass.async_block_till_done()
-    assert mgr.plug.batch_error
-    fake.slots[1].status = p.STATUS_DONE
-    await _poll(hass, setup)
-    last = notify[-1].data
-    assert "bleibt das Ladegerät an" in last["message"] and last["data"]["actions"]
-    await _later(hass, setup, 2)
-    assert calls == []
-
-
-async def test_error_survives_restart(hass, setup):
-    mgr = setup.runtime_data
-    notify = async_mock_service(hass, "notify", "mobile_app_test")
-    await _plug(hass, mgr, plug_auto_off=True, notify_targets=["mobile_app_test"])
-    await _error_in_slot0(hass, setup, notify, also_slot1=True)
-    await mgr.flush()
-    assert await hass.config_entries.async_reload(setup.entry_id)
-    await hass.async_block_till_done()
-    assert setup.runtime_data.plug.batch_error
 
 
 async def test_power_cut_ends_runs(hass, setup):
@@ -281,34 +241,6 @@ async def test_off_only_after_all_slots_and_saved(hass, setup):
     assert li["history"][-1]["result"] == "done"
 
 
-async def test_refused_start_keeps_error(hass, setup):
-    mgr = setup.runtime_data
-    notify = async_mock_service(hass, "notify", "mobile_app_test")
-    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0, notify_targets=["mobile_app_test"])
-    fake = await _error_in_slot0(hass, setup, notify, also_slot1=True)
-    fake.slots[1].status = p.STATUS_DONE
-    await _poll(hass, setup)
-    fake.slots[0].status = p.STATUS_STANDBY  # error cell taken out
-    await _poll(hass, setup)
-    res = await mgr.start([{"slot": 3, "cell": "AA01"}], "charge")  # empty slot: refused
-    assert not res[0]["ok"]
-    assert mgr.plug.batch_error
-    await _later(hass, setup, 2)
-    assert calls == []
-
-
-async def test_error_at_the_charger_blocks_auto_off(hass, setup):
-    mgr = setup.runtime_data
-    fake = FakeClient.instances[-1]
-    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0)
-    await _poll(hass, setup)
-    mgr.save_cell("AA01", {})
-    await _charge_done(hass, setup)
-    fake.slots[2].status = 0x84  # run started at the charger, no session
-    await _later(hass, setup, 2)
-    assert calls == [] and mgr.plug.batch_error
-
-
 async def test_button_void_after_power_cycle(hass, setup):
     mgr = setup.runtime_data
     notify = async_mock_service(hass, "notify", "mobile_app_test")
@@ -360,3 +292,84 @@ async def test_no_pending_stop_without_power(hass, setup):
     await hass.async_block_till_done()
     await mgr.stop(0)  # confirmed without asking the dead charger
     assert not mgr.data["sessions"]
+
+
+async def test_error_offers_off_and_auto_off_follows(hass, setup):
+    mgr = setup.runtime_data
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=10, notify_targets=["mobile_app_test"])
+    await _error_in_slot0(hass, setup, notify)
+    msg = notify[-1].data
+    assert "in 10 min ab" in msg["message"] and msg["data"]["actions"]
+    assert mgr.state()["plug"]["off_at"]  # also after an error
+    hass.bus.async_fire("mobile_app_notification_action", {"action": _off_action(notify)})
+    await hass.async_block_till_done()
+    assert calls == ["turn_off"]  # right away from the button
+
+
+async def test_auto_off_after_error_waits_for_all_slots(hass, setup):
+    mgr = setup.runtime_data
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0, notify_targets=["mobile_app_test"])
+    fake = await _error_in_slot0(hass, setup, notify, also_slot1=True)
+    assert "läuft noch" in notify[-1].data["message"] and notify[-1].data["data"]["actions"]
+    await _later(hass, setup, 2)
+    assert calls == []  # slot 2 still charging
+    fake.slots[1].status = p.STATUS_DONE
+    await _poll(hass, setup)
+    await _later(hass, setup, 2)
+    assert calls == ["turn_off"]
+
+
+async def test_planned_off_survives_restart(hass, setup):
+    mgr = setup.runtime_data
+    calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=2)
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    await _charge_done(hass, setup)
+    assert mgr.plug.off_at
+    await mgr.flush()
+    assert await hass.config_entries.async_reload(setup.entry_id)
+    await hass.async_block_till_done()
+    assert setup.runtime_data.plug.off_at
+    await _later(hass, setup, 3)
+    assert calls == ["turn_off"]
+
+
+async def test_connection_loss_is_reported(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    await _plug(hass, mgr, notify_targets=["mobile_app_test"])
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
+    fake.connected = False
+    mgr._check_lost()
+    assert not notify
+    mgr._lost_since -= 200
+    mgr._check_lost()
+    mgr._check_lost()
+    await hass.async_block_till_done()
+    assert len(notify) == 1
+    assert "keine Verbindung" in notify[0].data["message"] and notify[0].data["data"]["actions"]
+    fake.connected = True
+    mgr._check_lost()
+    assert mgr._lost_since is None
+
+
+async def test_error_kept_until_confirmed(hass, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    await _plug(hass, mgr, notify_targets=["mobile_app_test"])
+    await _error_in_slot0(hass, setup, notify)
+    await mgr.flush()
+    assert await hass.config_entries.async_reload(setup.entry_id)
+    await hass.async_block_till_done()
+    mgr = setup.runtime_data
+    errs = [b for b in mgr.state()["banners"] if b["kind"] == "error"]
+    assert len(errs) == 1 and "Schacht 1" in errs[0]["text"]
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/banner_dismiss", "entry_id": setup.entry_id, "banner_id": errs[0]["id"]})
+    assert (await ws.receive_json())["success"]
+    assert not mgr.data["errors"]

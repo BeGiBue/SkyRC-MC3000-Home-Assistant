@@ -26,7 +26,7 @@ Im Panel „SkyRC Ladegerät“ in der Seitenleiste (nur für Admins) bedienst d
 
 Benachrichtigungen kommen, wenn ein Akku fertig ist oder ein Fehler auftritt, dazu Erinnerungen zur Akkupflege, etwa wenn ein Li-Ion-Akku sechs Monate nicht geladen wurde.
 
-Hängt das Ladegerät an einer smarten Steckdose, schaltest du es in der Karte ein und aus und siehst Leistung und Verbrauch. Auf Wunsch schaltet die Steckdose ab, sobald alle Ladungen fertig und gespeichert sind. Nach einem Fehler bietet die Nachricht in der HA-App das Ausschalten an.
+Hängt das Ladegerät an einer smarten Steckdose, schaltest du es in der Karte ein und aus und siehst Leistung und Verbrauch. Auf Wunsch schaltet die Steckdose ab, sobald alle Schächte fertig und die Daten gespeichert sind. Bei einem Fehler oder Verbindungsabbruch bietet die Nachricht in der HA-App das Ausschalten an.
 
 ## Voraussetzungen
 

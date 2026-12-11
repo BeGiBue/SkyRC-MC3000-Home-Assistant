@@ -2,8 +2,8 @@
 
 Switches the charger on and off, shows power and energy if the plug has
 sensors for them, and can switch off once every slot is finished and all
-results are saved. After an error it never switches off by itself; the
-notification offers it instead.
+results are saved, errors included. Error notifications offer to switch
+off right away.
 """
 
 from __future__ import annotations
@@ -65,10 +65,6 @@ class Plug:
     def _st(self) -> dict[str, Any]:
         """Kept in the store, so a restart remembers errors and plans."""
         return self.mgr.data.setdefault("plug", {})
-
-    @property
-    def batch_error(self) -> bool:
-        return bool(self._st.get("batch_error"))
 
     @property
     def off_at(self) -> float | None:
@@ -210,14 +206,7 @@ class Plug:
         self.mgr.notify()
 
     @callback
-    def new_batch_error(self) -> None:
-        """A new round started while nothing ran: the old error is history."""
-        self._st["batch_error"] = False
-        self.mgr.save()
-
-    @callback
     def new_batch(self) -> None:
-        self._st["batch_error"] = False
         self._st["had_done"] = False
         self._st["power_on"] = time.time()  # buttons of older notifications are void
         self._off_requested = 0.0
@@ -310,9 +299,8 @@ class Plug:
     @callback
     def run_ended(self, result: str) -> bool:
         """Called after a run is saved; True if a switch-off is planned."""
-        if result == "error":
-            self._st["batch_error"] = True
-        elif result == "done":
+        if result in ("done", "error"):
+            # an error ends a run too; errors and data are saved either way
             self._st["had_done"] = True
         return self.check()
 
@@ -321,12 +309,7 @@ class Plug:
         """Plan the switch-off if everything is finished; True if planned."""
         if self._off_timer:
             return True
-        if not (self.switch and self._s.get("plug_auto_off")) or self.batch_error or not self._st.get("had_done"):
-            return False
-        if any(st.is_error for st in self.mgr.statuses.values()):
-            # also an error of a run started at the charger itself
-            self._st["batch_error"] = True
-            self.mgr.save()
+        if not (self.switch and self._s.get("plug_auto_off")) or not self._st.get("had_done"):
             return False
         if not self.idle() or self.mgr.closed or self._switch_state() != "on":
             return False
@@ -355,13 +338,11 @@ class Plug:
     async def _fire(self, _now: Any) -> None:
         self._off_timer = None
         if (
-            self.batch_error
-            or not self._st.get("had_done")
+            not self._st.get("had_done")
             or not self._s.get("plug_auto_off")
             or self._timer_switch != self.switch
             or self.is_off
             or self._busy()
-            or any(st.is_error for st in self.mgr.statuses.values())
         ):
             self.cancel_off()
             self.mgr.notify()

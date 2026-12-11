@@ -2,13 +2,13 @@
 
 ## Unveröffentlicht
 
+- Akkus: Statusfilter mit „nur schwache“, „nur getestete“, „nur ungetestete“ und „Test fällig“ statt der Checkbox „nur schwache“. In der schmalen Ansicht steht er unter der Typauswahl.
 - Smarte Steckdose (Einstellungen → Smarte Steckdose): Ladegerät in der Karte ein- und ausschalten, Leistung und Energie anzeigen, Verbrauch je Ladung im Verlauf des Akkus.
-- Optional schaltet die Steckdose ab, wenn alle Ladungen fertig und gespeichert sind, nach einstellbarer Wartezeit. Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt es an. Nach einem Fehler nie automatisch: Die Fehlernachricht in der HA-App bietet „Ladegerät ausschalten“ an, ebenso die Fertig-Nachricht des letzten Schachts.
+- Optional schaltet die Steckdose ab, wenn alle Schächte fertig sind (auch nach einem Fehler) und alle Daten gespeichert sind, nach einstellbarer Wartezeit. Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt sie an.
+- Fehler und Verbindungsabbrüche während einer Ladung: Die Nachricht in der HA-App bietet „Ladegerät ausschalten“ an. Jeder Button gilt nur einmal und schneidet keinen später gestarteten Lauf ab.
+- Fehler bleiben in der Karte stehen, auch über Neustarts, bis du sie bestätigst. Danach werden sie gelöscht.
 - Steckdose ausgeschaltet, während Schächte laufen: Die Läufe werden als abgebrochen („Strom an der Steckdose abgeschaltet“) im Verlauf gespeichert.
-- Ein Ausschalt-Button aus einer älteren Nachricht schaltet nicht ab, wenn danach ein Schacht gestartet wurde.
-- Fehlerstatus und geplantes Abschalten überstehen einen Neustart von Home Assistant.
 - Einstellbar, welches Dashboard oder welche Seite eine Nachricht beim Antippen öffnet (Standard: das Panel).
-- Akkus: Statusfilter mit „nur schwache“, „nur getestete“, „nur ungetestete“ und „Test fällig“ statt der Checkbox „nur schwache“.
 
 ## 0.4.9
 
