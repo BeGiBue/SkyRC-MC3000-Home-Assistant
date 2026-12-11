@@ -762,6 +762,15 @@ class MC3000Manager:
             out["energy_shared"] = True
         return out
 
+    def _is_android(self, svc: str) -> bool:
+        """Android shows notification buttons right away, iOS only on a long press."""
+        from homeassistant.util import slugify
+
+        for entry in self.hass.config_entries.async_entries("mobile_app"):
+            if f"mobile_app_{slugify(entry.data.get('device_name', ''))}" == svc:
+                return str(entry.data.get("os_name", "")).lower() == "android"
+        return False
+
     def _send(
         self, title: str, message: str, targets: list[str], actions: list[dict[str, str]] | None = None
     ) -> None:
@@ -777,6 +786,10 @@ class MC3000Manager:
                 data: dict[str, Any] = {"url": url, "clickAction": url}
                 if actions:
                     data["actions"] = actions
+                    # errors come through focus modes; iOS shows buttons only on a long press
+                    data["push"] = {"interruption-level": "time-sensitive"}
+                    if not self._is_android(svc):
+                        call["message"] = f"{message} Zum Ausschalten lange drücken."
                 call["data"] = data
             self.hass.async_create_task(
                 self.hass.services.async_call("notify", svc, call, blocking=False)

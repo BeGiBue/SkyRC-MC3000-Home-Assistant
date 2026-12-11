@@ -301,6 +301,8 @@ async def test_error_offers_off_and_auto_off_follows(hass, setup):
     await _error_in_slot0(hass, setup, notify)
     msg = notify[-1].data
     assert "in 10 min ab" in msg["message"] and msg["data"]["actions"]
+    assert msg["message"].endswith("Zum Ausschalten lange drücken.")
+    assert msg["data"]["push"]["interruption-level"] == "time-sensitive"
     assert mgr.state()["plug"]["off_at"]  # also after an error
     hass.bus.async_fire("mobile_app_notification_action", {"action": _off_action(notify)})
     await hass.async_block_till_done()

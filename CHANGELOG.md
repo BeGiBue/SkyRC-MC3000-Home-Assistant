@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Fehler- und Verbindungsnachrichten sind auf dem iPhone „zeitkritisch“ und kommen damit auch durch einen Fokus-Modus. Sie enden mit „Zum Ausschalten lange drücken.“ (nicht bei Android-Geräten, dort stehen die Buttons direkt da).
+
 ## 0.5.1
 
 - Behoben: In Schacht 2 bis 4 meldete jeder Start „Lader hat das Profil abgelehnt“ (seit 0.4.8). Die Bestätigung des Laders enthält die Schachtmaske, das wurde als Ablehnung gelesen.
