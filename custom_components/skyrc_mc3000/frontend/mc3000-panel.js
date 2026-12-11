@@ -147,7 +147,7 @@ code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monosp
 @media(max-width:700px){
   .tbl{display:none}.lst{display:block}
   .fbar input[data-f="q"]{flex:1 1 100%;width:auto}
-  .fbar select{flex:1 1 auto;min-width:0}
+  .fbar select{flex:1 1 100%;min-width:0}
   .fbar .sp{display:none}
   .fbar button{flex:1 1 40%}
   .wrap{padding:12px}
