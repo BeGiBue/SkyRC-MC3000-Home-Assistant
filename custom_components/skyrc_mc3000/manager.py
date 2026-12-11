@@ -78,6 +78,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 
+def _slots_text(slots: list[int], one: str, many: str) -> str:
+    """'Schacht 2 läuft' / 'Schacht 2 und 3 laufen' (slots zero-based)."""
+    nums = [str(s + 1) for s in slots]
+    if len(nums) == 1:
+        return f"Schacht {nums[0]} {one}"
+    return f"Schacht {', '.join(nums[:-1])} und {nums[-1]} {many}"
+
+
 def _now() -> float:
     """Wall clock; a function so tests can move time forward."""
     return time.time()
@@ -247,10 +255,10 @@ class MC3000Manager:
             self._lost_since = now
         elif not self._lost_sent and now - self._lost_since >= LOST_NOTIFY_S:
             self._lost_sent = True
-            running = ", ".join(str(s + 1) for s in sorted(self.data["sessions"]))
+            slots = sorted(self.data["sessions"])
             msg = (
                 f"Seit {int((now - self._lost_since) // 60)} min keine Verbindung zum Ladegerät, "
-                f"Schacht {running} lief noch. Ist der Bluetooth-Proxy erreichbar?"
+                f"{_slots_text(slots, 'lief', 'liefen')} noch. Ist der Bluetooth-Proxy erreichbar?"
             )
             self._banner("error", msg)
             self.send_plain("Ladegerät: Verbindung verloren", msg, self.plug.offer())
@@ -677,7 +685,9 @@ class MC3000Manager:
             if self.plug.switch:
                 running = [str(s + 1) for s in self.data["sessions"]]
                 if running:
-                    msg += f" Schacht {', '.join(running)} läuft noch und würde beim Ausschalten abbrechen."
+                    n = len(running)
+                    msg += (f" {_slots_text(sorted(self.data['sessions']), 'läuft', 'laufen')} noch und "
+                            f"{'würde' if n == 1 else 'würden'} beim Ausschalten abbrechen.")
                 elif auto_off:
                     msg += self._auto_off_text()
                 actions = self.plug.offer()
