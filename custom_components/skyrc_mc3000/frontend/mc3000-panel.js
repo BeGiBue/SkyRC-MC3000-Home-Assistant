@@ -54,6 +54,15 @@ function dueText(d, short = false) {
   return parts.join(short ? " · " : "<br>");
 }
 
+// Status filter of the cell list: label and test.
+const testDue = (c) => !!c.due && (c.due.test_charges_left === 0 || c.due.test_ts <= Date.now() / 1000);
+const CELL_FILTERS = {
+  weak: ["nur schwache", (c) => c.weak],
+  tested: ["nur getestete", (c) => !!c.last_test],
+  untested: ["nur ungetestete", (c) => !c.last_test],
+  due: ["Test fällig", testDue],
+};
+
 const WEAK_TEXT = {
   capacity: (c) => `Kapazität bei ${c.health_pct} % der Nennkapazität`,
   ir_rise: (c) => `Innenwiderstand von ${c.ir_base_mohm} auf ${c.ir_mohm} mΩ gestiegen`,
@@ -140,7 +149,6 @@ code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monosp
   .fbar input[data-f="q"]{flex:1 1 100%;width:auto}
   .fbar select{flex:1 1 auto;min-width:0}
   .fbar .sp{display:none}
-  .fbar .chk{flex:1 1 100%}
   .fbar button{flex:1 1 40%}
   .wrap{padding:12px}
   /* editable and history tables become one box per row */
@@ -158,7 +166,7 @@ class MC3000Panel extends HTMLElement {
   constructor() {
     super();
     this._tab = "control";
-    this._filter = { q: "", model: "", weak: false };
+    this._filter = { q: "", model: "", state: "" };
     this._picked = new Set();
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
@@ -309,14 +317,16 @@ class MC3000Panel extends HTMLElement {
       (c) =>
         (!f.q || c.code.toLowerCase().includes(f.q.toLowerCase()) || (c.note || "").toLowerCase().includes(f.q.toLowerCase())) &&
         (!f.model || c.model === f.model) &&
-        (!f.weak || c.weak)
+        (!f.state || CELL_FILTERS[f.state][1](c))
     );
     let h = `<div class="card"><div class="bar fbar">
       <input data-f="q" placeholder="Suchen: AAP, 18, Notiz …" value="${esc(f.q)}">
       <select data-f="model"><option value="">Alle Typen</option>${this._models().map(
         (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`
       ).join("")}</select>
-      <label class="chk"><input type="checkbox" data-f="weak" ${f.weak ? "checked" : ""}>nur schwache</label>
+      <select data-f="state"><option value="">Alle Akkus</option>${Object.entries(CELL_FILTERS).map(
+        ([k, [l]]) => `<option value="${k}" ${f.state === k ? "selected" : ""}>${l}</option>`
+      ).join("")}</select>
       <span class="sp"></span><button class="b" data-a="single">Akku anlegen</button><button class="b p" data-a="series">Serie anlegen</button></div>`;
     if (this._series) h += this._seriesForm();
     if (!this._cells.length)

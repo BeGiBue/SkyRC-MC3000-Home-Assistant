@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Akkus: Statusfilter mit „nur schwache“, „nur getestete“, „nur ungetestete“ und „Test fällig“ statt der Checkbox „nur schwache“.
+
 ## 0.4.9
 
 - Panel auf dem iPhone: Der Theme-Hintergrund reicht bis unter die Statusleiste, wie bei den Dashboards. Der helle Streifen oben verschwindet.
