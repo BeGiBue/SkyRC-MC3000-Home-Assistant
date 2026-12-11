@@ -2,7 +2,7 @@
 
 ## Unveröffentlicht
 
-- Fehler- und Verbindungsnachrichten sind auf dem iPhone „zeitkritisch“ und kommen damit auch durch einen Fokus-Modus. Sie enden mit „Zum Ausschalten lange drücken.“ (nicht bei Android-Geräten, dort stehen die Buttons direkt da).
+- Fehler- und Verbindungsnachrichten sind kürzer: Schacht und Fehler stehen im Titel, z. B. „Schacht 2: Akku zu heiß“ mit „AAA03 · Schacht 3 lädt noch. Ausschalten: lange drücken“. Auf dem iPhone sind sie „zeitkritisch“ und kommen durch einen Fokus-Modus. Den Hinweis zum langen Drücken bekommen Android-Geräte nicht, dort stehen die Buttons direkt da.
 
 ## 0.5.1
 

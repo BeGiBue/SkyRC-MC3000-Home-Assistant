@@ -300,8 +300,8 @@ async def test_error_offers_off_and_auto_off_follows(hass, setup):
     calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=10, notify_targets=["mobile_app_test"])
     await _error_in_slot0(hass, setup, notify)
     msg = notify[-1].data
-    assert "in 10 min ab" in msg["message"] and msg["data"]["actions"]
-    assert msg["message"].endswith("Zum Ausschalten lange drücken.")
+    assert msg["title"].startswith("Schacht 1: ") and msg["data"]["actions"]
+    assert msg["message"] == "AA01 · Aus in 10 min. Sofort: lange drücken"
     assert msg["data"]["push"]["interruption-level"] == "time-sensitive"
     assert mgr.state()["plug"]["off_at"]  # also after an error
     hass.bus.async_fire("mobile_app_notification_action", {"action": _off_action(notify)})
@@ -314,7 +314,8 @@ async def test_auto_off_after_error_waits_for_all_slots(hass, setup):
     notify = async_mock_service(hass, "notify", "mobile_app_test")
     calls = await _plug(hass, mgr, plug_auto_off=True, plug_off_delay_min=0, notify_targets=["mobile_app_test"])
     fake = await _error_in_slot0(hass, setup, notify, also_slot1=True)
-    assert "läuft noch" in notify[-1].data["message"] and notify[-1].data["data"]["actions"]
+    assert notify[-1].data["message"] == "AA01 · Schacht 2 lädt noch. Ausschalten: lange drücken"
+    assert notify[-1].data["data"]["actions"]
     await _later(hass, setup, 2)
     assert calls == []  # slot 2 still charging
     fake.slots[1].status = p.STATUS_DONE
@@ -354,7 +355,9 @@ async def test_connection_loss_is_reported(hass, setup):
     mgr._check_lost()
     await hass.async_block_till_done()
     assert len(notify) == 1
-    assert "keine Verbindung" in notify[0].data["message"] and notify[0].data["data"]["actions"]
+    assert notify[0].data["title"] == "Ladegerät nicht erreichbar"
+    assert notify[0].data["message"] == "Seit 3 min · Schacht 1 lief noch. Ausschalten: lange drücken"
+    assert notify[0].data["data"]["actions"]
     fake.connected = True
     mgr._check_lost()
     assert mgr._lost_since is None

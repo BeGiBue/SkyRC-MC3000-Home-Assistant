@@ -240,8 +240,10 @@ class MC3000Manager:
     def start_lock(self) -> asyncio.Lock:
         return self._start_lock
 
-    def send_plain(self, title: str, message: str, actions: list[dict[str, str]] | None = None) -> None:
-        self._send(title, message, self.data["settings"]["notify_targets"], actions)
+    def send_plain(
+        self, title: str, message: str, actions: list[dict[str, str]] | None = None, hint: str | None = None
+    ) -> None:
+        self._send(title, message, self.data["settings"]["notify_targets"], actions, hint)
 
     @callback
     def _check_lost(self) -> None:
@@ -256,12 +258,19 @@ class MC3000Manager:
         elif not self._lost_sent and now - self._lost_since >= LOST_NOTIFY_S:
             self._lost_sent = True
             slots = sorted(self.data["sessions"])
-            msg = (
-                f"Seit {int((now - self._lost_since) // 60)} min keine Verbindung zum Ladegerät, "
-                f"{_slots_text(slots, 'lief', 'liefen')} noch. Ist der Bluetooth-Proxy erreichbar?"
+            mins = int((now - self._lost_since) // 60)
+            self._banner(
+                "error",
+                f"Seit {mins} min keine Verbindung zum Ladegerät, {_slots_text(slots, 'lief', 'liefen')} noch. "
+                "Ist der Bluetooth-Proxy erreichbar?",
             )
-            self._banner("error", msg)
-            self.send_plain("Ladegerät: Verbindung verloren", msg, self.plug.offer())
+            actions = self.plug.offer()
+            self.send_plain(
+                "Ladegerät nicht erreichbar",
+                f"Seit {mins} min · {_slots_text(slots, 'lief', 'liefen')} noch.",
+                actions,
+                "Ausschalten: lange drücken" if actions else None,
+            )
 
     @callback
     def power_lost(self) -> None:
@@ -681,17 +690,20 @@ class MC3000Manager:
                 EVENT_SLOT_ERROR,
                 {"entry_id": self.entry_id, "slot": slot + 1, "cell": code, "error": st.status_text},
             )
-            actions = None
+            # push: slot and error in the title, the rest short
+            body, actions, hint = label, None, None
             if self.plug.switch:
-                running = [str(s + 1) for s in self.data["sessions"]]
+                running = sorted(self.data["sessions"])
                 if running:
-                    n = len(running)
-                    msg += (f" {_slots_text(sorted(self.data['sessions']), 'läuft', 'laufen')} noch und "
-                            f"{'würde' if n == 1 else 'würden'} beim Ausschalten abbrechen.")
+                    body += f" · {_slots_text(running, 'lädt', 'laden')} noch."
+                    hint = "Ausschalten: lange drücken"
                 elif auto_off:
-                    msg += self._auto_off_text()
+                    body += f" · {self._auto_off_short()}."
+                    hint = "Sofort: lange drücken"
+                else:
+                    hint = "Ausschalten: lange drücken"
                 actions = self.plug.offer()
-            self._send("Ladegerät: Fehler", msg, self.data["settings"]["notify_targets"], actions)
+            self._send(f"Schacht {slot + 1}: {reason}", body, self.data["settings"]["notify_targets"], actions, hint)
             self._notify_listeners()
             return
 
@@ -757,6 +769,10 @@ class MC3000Manager:
             self._save()  # confirmed: no need to keep it
         self._notify_listeners()
 
+    def _auto_off_short(self) -> str:
+        mins = int(self.data["settings"]["plug_off_delay_min"])
+        return f"Aus in {mins} min" if mins else "Wird ausgeschaltet"
+
     def _auto_off_text(self) -> str:
         mins = int(self.data["settings"]["plug_off_delay_min"])
         return " Das Ladegerät schaltet sich " + (f"in {mins} min ab." if mins else "jetzt ab.")
@@ -782,7 +798,12 @@ class MC3000Manager:
         return False
 
     def _send(
-        self, title: str, message: str, targets: list[str], actions: list[dict[str, str]] | None = None
+        self,
+        title: str,
+        message: str,
+        targets: list[str],
+        actions: list[dict[str, str]] | None = None,
+        hint: str | None = None,
     ) -> None:
         url = self.data["settings"].get("notify_url") or "/mc3000"
         for target in targets:
@@ -798,8 +819,9 @@ class MC3000Manager:
                     data["actions"] = actions
                     # errors come through focus modes; iOS shows buttons only on a long press
                     data["push"] = {"interruption-level": "time-sensitive"}
-                    if not self._is_android(svc):
-                        call["message"] = f"{message} Zum Ausschalten lange drücken."
+                    if hint and not self._is_android(svc):
+                        sep = " " if message.endswith(".") else " · "
+                        call["message"] = f"{message}{sep}{hint}"
                 call["data"] = data
             self.hass.async_create_task(
                 self.hass.services.async_call("notify", svc, call, blocking=False)
