@@ -567,8 +567,9 @@ class MC3000Card extends HTMLElement {
     let h = "";
     if (pl?.off_at)
       h += `<div class="ban"><span>Alles fertig. Das Ladegerät schaltet um ${clock(pl.off_at)} ab.</span><button class="pb" data-a="plug" data-on="1">Anlassen</button></div>`;
+    const run = this._slots().filter((s) => s.session || s.status?.is_working).map((s) => s.slot + 1);
+    if (!run.length) this._plugAsk = false;
     if (this._plugAsk) {
-      const run = this._slots().filter((s) => s.session || s.status?.is_working).map((s) => s.slot + 1);
       h += `<div class="ban error"><span>Schacht ${run.join(", ")} läuft noch und bricht beim Ausschalten ab.</span>
         <button class="pb" data-a="plugno">Abbrechen</button><button class="pb" data-a="plugyes">Trotzdem ausschalten</button></div>`;
     }

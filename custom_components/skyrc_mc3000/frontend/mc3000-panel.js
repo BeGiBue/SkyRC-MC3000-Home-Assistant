@@ -550,7 +550,9 @@ class MC3000Panel extends HTMLElement {
         .map((e) => `<option value="${esc(e.entity_id)}" title="${esc(e.entity_id)}" ${s[key] === e.entity_id ? "selected" : ""}>${esc(e.attributes.friendly_name || e.entity_id)}</option>`)
         .join("")}</select>`;
     };
-    const dc = (cls) => (e) => e.entity_id.startsWith("sensor.") && e.attributes.device_class === cls;
+    // by device class, or by unit for plugs that set none
+    const dc = (cls, units) => (e) =>
+      e.entity_id.startsWith("sensor.") && (e.attributes.device_class === cls || units.includes(e.attributes.unit_of_measurement));
     const pages = Object.values(this._hass.panels || {})
       .filter((x) => x.component_name === "lovelace" || x.url_path === "mc3000")
       .map((x) => [`/${x.url_path}`, x.title || (x.url_path === "lovelace" ? "Übersicht" : x.url_path)]);
@@ -575,12 +577,12 @@ class MC3000Panel extends HTMLElement {
       <p class="muted">Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch je Ladung im Verlauf des Akkus.</p>
       <div class="grid">
         <label class="f">Schalter${pick("plug_switch", (e) => e.entity_id.startsWith("switch.") && !e.entity_id.includes("mc3000"), "keine Steckdose")}</label>
-        <label class="f">Leistung (optional)${pick("plug_power", dc("power"), "keine")}</label>
-        <label class="f">Energie (optional)${pick("plug_energy", dc("energy"), "keine")}</label>
+        <label class="f">Leistung (optional)${pick("plug_power", dc("power", ["W", "kW"]), "keine")}</label>
+        <label class="f">Energie (optional)${pick("plug_energy", dc("energy", ["Wh", "kWh"]), "keine")}</label>
       </div>
       <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>Ausschalten, wenn alle Schächte fertig sind und ihre Daten gespeichert sind</label>
       <div class="grid"><label class="f">Wartezeit (Minuten)<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
-      <p class="muted">Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Nach einem Fehler schaltet die Integration nie selbst ab. Die Fehlernachricht in der HA-App bietet dann „Ladegerät ausschalten“ an.</p>
+      <p class="muted">Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Nach einem Fehler schaltet die Integration nie selbst ab. Die Fehlernachricht in der HA-App bietet dann „Ladegerät ausschalten“ an. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen.</p>
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
       <div class="card"><h2>Messdaten</h2>
       <p class="muted">Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden.</p>

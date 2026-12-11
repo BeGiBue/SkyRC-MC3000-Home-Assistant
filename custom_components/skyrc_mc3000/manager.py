@@ -139,6 +139,8 @@ class MC3000Manager:
         self._wake = asyncio.Event()
         self._banner_seq = 0
         self.plug = Plug(hass, self)
+        # full reads of all slots so far (the plug waits for a fresh one)
+        self.poll_seq = 0
 
     # ------------------------------------------------------------ lifecycle
 
@@ -154,6 +156,7 @@ class MC3000Manager:
             "reminder_sent": stored.get("reminder_sent", {}),
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
             "flags": stored.get("flags", []),
+            "plug": stored.get("plug", {}),
         }
         # LiFePO4 was removed in 0.3.3 (it could not be told from Li-Ion by voltage)
         self.data["types"] = [t for t in self.data["types"] if t.get("chem") in r.CHEM_BY_NAME]
@@ -217,8 +220,26 @@ class MC3000Manager:
         self._notify_listeners()
 
     @property
-    def start_running(self) -> bool:
-        return self._start_lock.locked()
+    def start_lock(self) -> asyncio.Lock:
+        return self._start_lock
+
+    def send_plain(self, title: str, message: str, actions: list[dict[str, str]] | None = None) -> None:
+        self._send(title, message, self.data["settings"]["notify_targets"], actions)
+
+    @callback
+    def power_lost(self) -> None:
+        """The plug cut the power: running sessions cannot finish any more."""
+        for slot, sess in list(self.data["sessions"].items()):
+            self.data["sessions"].pop(slot, None)
+            if not sess.get("seen_working"):
+                if not sess.get("cell") and self.data["unlabeled"]:
+                    self.data["unlabeled"].pop()
+                continue
+            self._record_end(slot, sess, "aborted", "Strom an der Steckdose abgeschaltet")
+        # the last readings are from before the power cut
+        self.statuses.clear()
+        self._save()
+        self._notify_listeners()
 
     async def flush(self) -> None:
         """Write everything now, e.g. before the plug cuts the power."""
@@ -342,6 +363,8 @@ class MC3000Manager:
             prev = self.statuses.get(slot)
             self.statuses[slot] = st
             self._track(slot, prev, st)
+        self.poll_seq += 1
+        self.plug.check()
         self._notify_listeners()
 
     # ------------------------------------------------------------ sessions
@@ -608,6 +631,13 @@ class MC3000Manager:
 
         label = code or (model.label if model else "Akku")
         if aborted:
+            if self.plug.switch and self.plug.batch_error and self.plug.idle() and not self.plug.is_off:
+                self.send_plain(
+                    "Ladegerät fertig",
+                    f"Schacht {slot + 1} ({label}) wurde abgebrochen, alle Schächte sind fertig. "
+                    "Wegen des Fehlers vorhin bleibt das Ladegerät an.",
+                    self.plug.offer(),
+                )
             self._notify_listeners()
             return
         if error:
@@ -623,7 +653,7 @@ class MC3000Manager:
                 running = [str(s + 1) for s in self.data["sessions"]]
                 if running:
                     msg += f" Schacht {', '.join(running)} läuft noch und würde beim Ausschalten abbrechen."
-                actions = [{"action": self.plug.action_id, "title": "Ladegerät ausschalten"}]
+                actions = self.plug.offer()
             self._send("Ladegerät: Fehler", msg, self.data["settings"]["notify_targets"], actions)
             self._notify_listeners()
             return
@@ -654,8 +684,9 @@ class MC3000Manager:
         actions = None
         if self.plug.switch and self.plug.batch_error and self.plug.idle() and not self.plug.is_off:
             # last run after an earlier error: no automatic switch-off, so offer it here
-            msg += " Wegen des Fehlers vorhin bleibt das Ladegerät an."
-            actions = [{"action": self.plug.action_id, "title": "Ladegerät ausschalten"}]
+            if self.data["settings"].get("plug_auto_off"):
+                msg += " Wegen des Fehlers vorhin bleibt das Ladegerät an."
+            actions = self.plug.offer()
         self._banner("done", msg)
         self.hass.bus.async_fire(
             EVENT_SLOT_FINISHED,
@@ -750,14 +781,23 @@ class MC3000Manager:
     async def start(
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
-        if self.plug.is_off:
+        if self.plug.is_off or self.plug.switching_off:
             raise HomeAssistantError("Das Ladegerät ist an der Steckdose ausgeschaltet.")
-        async with self._start_lock:
-            self._cancelled.clear()
-            try:
-                return await self._start(requests, action, extra)
-            finally:
+        try:
+            async with self._start_lock:
+                # checked again: a switch-off may have held the lock until now
+                if self.plug.is_off:
+                    raise HomeAssistantError("Das Ladegerät ist an der Steckdose ausgeschaltet.")
+                if not self.data["sessions"] and not any(st.is_working for st in self.statuses.values()):
+                    self.plug.new_batch_error()  # a new round after an error
                 self._cancelled.clear()
+                try:
+                    return await self._start(requests, action, extra)
+                finally:
+                    self._cancelled.clear()
+        finally:
+            # a failed start must not swallow a planned switch-off
+            self.plug.check()
 
     async def _start(
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None
@@ -962,27 +1002,35 @@ class MC3000Manager:
             self._save()
             self._wake.set()
             return
-        self._keep_log(slot, sess)
-        if sess and sess.get("cell"):
-            cell = self.data["cells"].get(sess["cell"])
-            if cell is not None:
-                cell.setdefault("history", []).append(
-                    {
-                        "ts": time.time(),
-                        "slot": slot,
-                        "action": sess["action"],
-                        "result": "stopped",
-                        "charged_mah": sess.get("max_chg"),
-                        "discharged_mah": sess.get("max_dis"),
-                        "ir": sess.get("ir"),
-                        "duration_s": int(time.time() - sess.get("started", time.time())),
-                        **self._energy(sess),
-                    }
-                )
+        if sess:
+            self._record_end(slot, sess, "stopped")
         self._save()
         self.plug.run_ended("stopped")
         self._notify_listeners()
         self._wake.set()
+
+    def _record_end(self, slot: int, sess: dict[str, Any], result: str, note: str | None = None) -> None:
+        """History entry for a run that ended without a result of its own."""
+        self._keep_log(slot, sess)
+        cell = self.data["cells"].get(sess["cell"]) if sess.get("cell") else None
+        if cell is None:
+            return
+        entry = {
+            "ts": time.time(),
+            "slot": slot,
+            "action": sess["action"],
+            "result": result,
+            "charged_mah": sess.get("max_chg"),
+            "discharged_mah": sess.get("max_dis"),
+            "ir": sess.get("ir"),
+            "duration_s": int(time.time() - sess.get("started", time.time())),
+            **self._energy(sess),
+        }
+        if note:
+            entry["note"] = note
+        hist = cell.setdefault("history", [])
+        hist.append(entry)
+        del hist[:-HISTORY_MAX]
 
     async def set_beep(self, on: bool) -> None:
         basic = await self.client.get_basic()  # always read first, change one field
@@ -1177,6 +1225,12 @@ class MC3000Manager:
             used[c["model"]] = used.get(c["model"], 0) + 1
         return [{**t, "numbered": t.get("numbered", True), "used": used.get(t["key"], 0)} for t in self.data["types"]]
 
+    def _own_entity(self, entity_id: str) -> bool:
+        from homeassistant.helpers import entity_registry as er
+
+        ent = er.async_get(self.hass).async_get(entity_id)
+        return ent is not None and ent.config_entry_id == self.entry_id
+
     def save_config(self, rules: dict[str, Any] | None, settings: dict[str, Any] | None) -> None:
         if rules:
             merged = {**self.data["rules"]}
@@ -1199,15 +1253,23 @@ class MC3000Manager:
                         raise ValueError(f"{k}: Liste von Diensten erwartet")
                     new[k] = [x.removeprefix("notify.") for x in v]
                 elif k in ENTITY_SETTINGS:
+                    if v is not None and not isinstance(v, str):
+                        raise ValueError(f"{k}: Entität erwartet")
                     v = (v or "").strip()
-                    if v and not (isinstance(v, str) and v.startswith(ENTITY_SETTINGS[k] + ".")):
+                    if v and not v.startswith(ENTITY_SETTINGS[k] + "."):
                         raise ValueError(f"{k}: {ENTITY_SETTINGS[k]}.… erwartet")
+                    if v and self._own_entity(v):
+                        raise ValueError(f"{v} gehört zu dieser Integration und kann nicht die Steckdose sein")
                     new[k] = v
                 elif k == "plug_auto_off":
-                    new[k] = bool(v)
+                    if not isinstance(v, bool):
+                        raise ValueError("plug_auto_off: true oder false erwartet")
+                    new[k] = v
                 elif k == "notify_url":
+                    if v is not None and not isinstance(v, str):
+                        raise ValueError("Ziel der Nachricht: Pfad erwartet")
                     v = (v or "").strip() or "/mc3000"
-                    if not isinstance(v, str) or not v.startswith("/") or " " in v:
+                    if not v.startswith("/") or v.startswith("//") or " " in v:
                         raise ValueError("Ziel der Nachricht: Pfad wie /mc3000 oder /dashboard-akkus/laden erwartet")
                     new[k] = v
                 elif k in SETTING_RANGES:
