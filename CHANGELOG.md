@@ -1,5 +1,10 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Behoben: In Schacht 2 bis 4 meldete jeder Start „Lader hat das Profil abgelehnt“ (seit 0.4.8). Die Bestätigung des Laders enthält die Schachtmaske, das wurde als Ablehnung gelesen.
+- Ladeprofile heißen jetzt „Schonend laden“, „Normal laden“ und „Schnell laden“ (vorher Schonend, Schnell, Superschnell).
+
 ## 0.5.0
 
 - Akkus: Statusfilter mit „nur schwache“, „nur getestete“, „nur ungetestete“ und „Test fällig“ statt der Checkbox „nur schwache“. In der schmalen Ansicht steht er unter der Typauswahl.

@@ -14,16 +14,16 @@ const FIELD_LABEL = {
   keep_mv: "Lagerspannung (mV)",
 };
 const RESULT_DE = { done: "fertig", error: "Fehler", aborted: "abgebrochen", stopped: "gestoppt" };
-const ACTION_DE = { charge: "Schonend laden", fast: "Schnell laden", turbo: "Superschnell laden", storage: "Lagerspannung", test: "Kapazitätstest" };
+const ACTION_DE = { charge: "Schonend laden", fast: "Normal laden", turbo: "Schnell laden", storage: "Lagerspannung", test: "Kapazitätstest" };
 const codeOf = (key, n) => `${key}${/\d$/.test(key) ? "-" : ""}${String(n).padStart(2, "0")}`;
 const RULE_LABELS = [
   ["Li-Ion (18650, 21700)", [
-    ["li_charge_c", "Schonend laden (C)"], ["li_fast_c", "Schnell laden (C)"], ["li_turbo_c", "Superschnell laden (C)"],
+    ["li_charge_c", "Schonend laden (C)"], ["li_fast_c", "Normal laden (C)"], ["li_turbo_c", "Schnell laden (C)"],
     ["li_term_ma", "Ladeschluss-Strom mindestens (mA, sonst 10 %)"], ["li_test_c", "Test-Entladen (C)"],
     ["li_charge_cut_mv", "Ladeschluss (mV)"], ["li_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["li_storage_mv", "Lagerspannung (mV)"],
   ]],
   ["NiMH (Ladertyp Eneloop oder NiMH)", [
-    ["ni_charge_c", "Schonend laden (C)"], ["ni_fast_c", "Schnell laden (C)"], ["ni_turbo_c", "Superschnell laden (C)"],
+    ["ni_charge_c", "Schonend laden (C)"], ["ni_fast_c", "Normal laden (C)"], ["ni_turbo_c", "Schnell laden (C)"],
     ["ni_test_c", "Test-Entladen (C)"], ["ni_charge_cut_mv", "Ladeschluss (mV)"],
     ["ni_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["ni_delta_v_mv", "−ΔV (mV, 0 = 0dV)"],
   ]],

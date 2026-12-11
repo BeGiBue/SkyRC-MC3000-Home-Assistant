@@ -50,8 +50,8 @@ ACTION_TEST = "test"
 
 ACTION_LABEL = {
     ACTION_CHARGE: "Schonend laden",
-    ACTION_FAST: "Schnell laden",
-    ACTION_TURBO: "Superschnell laden",
+    ACTION_FAST: "Normal laden",
+    ACTION_TURBO: "Schnell laden",
     ACTION_STORAGE: "Lagerspannung",
     ACTION_TEST: "Kapazitätstest",
 }

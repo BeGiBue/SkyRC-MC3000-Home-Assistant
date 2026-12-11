@@ -186,3 +186,13 @@ def test_cutoffs_and_no_trickle():
 
 def test_nimh_zero_dv_default():
     assert r.compute_params(r.MODELS["AA"], 1900, "charge").delta_v_mv == 0
+
+
+def test_profile_ack_echoes_slot_mask():
+    # real reply for slot 2 (mask 2): 0f 11 02 f0 ff ff 00 ... checksum
+    frame = bytearray(20)
+    frame[:6] = bytes([0x0F, 0x11, 0x02, 0xF0, 0xFF, 0xFF])
+    frame[19] = sum(frame[:19]) & 0xFF
+    assert p.is_ack(bytes(frame), p.Op.SET_PROFILE, 2) is True
+    assert p.is_ack(bytes(frame), p.Op.SET_PROFILE, 1) is None  # for another slot
+    assert p.is_ack(bytes(frame), p.Op.SET_PROFILE) is True

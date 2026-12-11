@@ -377,8 +377,16 @@ def parse_version(data: bytes) -> dict[str, str]:
     return {"firmware": f"{fw:.2f}", "hardware": f"{hw:.1f}"}
 
 
-def is_ack(data: bytes, op: int) -> bool | None:
-    """Return True/False for an ACK of `op`, None if `data` is not one."""
+def is_ack(data: bytes, op: int, mask: int | None = None) -> bool | None:
+    """True for an ACK of `op`, None if `data` is not one.
+
+    The charger answers `0f <op> <byte 2 of the request> f0 ff ff ...`, so
+    byte 2 is the echoed slot mask, not a result code (firmware 1.27, see
+    the reverse notes of mc3000-mcp). An ACK for another slot mask is no
+    answer to this request.
+    """
     if len(data) >= 3 and data[0] == HEADER and data[1] == op:
-        return data[2] == 1
+        if mask is not None and data[2] != mask:
+            return None
+        return True
     return None

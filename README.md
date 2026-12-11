@@ -72,8 +72,8 @@ Aus der Kapazität des Akkus ergeben sich:
 | | Li-Ion | NiMH (Eneloop, LADDA) |
 |---|---|---|
 | Schonend laden | 0,3 C bis 4,20 V | 0,5 C bis 1,65 V |
-| Schnell laden | 0,5 C | 0,75 C |
-| Superschnell laden | 1 C | 1 C |
+| Normal laden | 0,5 C | 0,75 C |
+| Schnell laden | 1 C | 1 C |
 | Lagerspannung | 3,80 V | – |
 | Kapazitätstest | laden, mit 0,2 C bis 3,00 V entladen, laden | dasselbe bis 1,00 V |
 

@@ -177,8 +177,8 @@ class MC3000Client:
             await self._write(second)
             try:
                 data = await self._wait(
-                    lambda d: p.is_ack(d, p.Op.SET_PROFILE) is not None, 2.0
+                    lambda d: p.is_ack(d, p.Op.SET_PROFILE, mask) is not None, 2.0
                 )
-                return p.is_ack(data, p.Op.SET_PROFILE)
+                return p.is_ack(data, p.Op.SET_PROFILE, mask)
             except TimeoutError:
                 return None
