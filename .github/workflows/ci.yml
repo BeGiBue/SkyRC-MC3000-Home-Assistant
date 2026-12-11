@@ -44,5 +44,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # topics are set in the GitHub repo settings; remove once they exist
-          ignore: topics

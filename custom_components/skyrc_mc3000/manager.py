@@ -264,13 +264,15 @@ class MC3000Manager:
             except TimeoutError:
                 pass
 
-    async def _stop_slot(self, slot: int) -> bool:
+    async def _stop_slot(self, slot: int, expect: dict[str, Any] | None = None) -> bool:
         """Send STOP and read the slot back; True once it no longer runs.
 
         STOP is written without acknowledgement, so it can get lost on the
         Bluetooth link or a proxy. Only a status read proves it arrived.
         """
         for _ in range(3):
+            if expect is not None and (self.data["sessions"].get(slot) is not expect or self._start_lock.locked()):
+                return False  # retry from the poll loop, but never against a new run
             try:
                 await self.client.stop(1 << slot)
                 await asyncio.sleep(STOP_CHECK_S)
@@ -287,8 +289,10 @@ class MC3000Manager:
         for slot, sess in list(self.data["sessions"].items()):
             if not sess.get("stop_pending") or self._start_lock.locked():
                 continue
-            if await self._stop_slot(slot) and self.data["sessions"].get(slot) is sess:
+            if await self._stop_slot(slot, expect=sess) and self.data["sessions"].get(slot) is sess:
                 self.data["sessions"].pop(slot, None)
+                if not sess.get("cell") and not sess.get("seen_working") and self.data["unlabeled"]:
+                    self.data["unlabeled"].pop()
                 _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
                 self._save()
         for slot in SLOTS:
@@ -865,8 +869,8 @@ class MC3000Manager:
                 "bitte im Zweifel am Lader stoppen."
             )
         sess = self.data["sessions"].pop(slot, None)
-        if sess and not sess.get("seen_working") and self._start_lock.locked():
-            # stopped before it ever ran (start still in progress): no history
+        if sess and not sess.get("seen_working"):
+            # stopped before it ever ran: no history entry
             if not sess.get("cell") and self.data["unlabeled"]:
                 self.data["unlabeled"].pop()
             self._save()

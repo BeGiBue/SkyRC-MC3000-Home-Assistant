@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+- Die Karte springt beim Aktualisieren nicht mehr: Das Kartenelement bleibt erhalten, nur der Inhalt wird ersetzt, und unveränderter Inhalt wird gar nicht neu gezeichnet.
+- Panel: Titel „SkyRC Ladegerät“, keine Kopfzeile mehr.
 Korrekturen aus dem zweiten unabhängigen Review:
 
 - Start: Jeder Fehler beim Prüfen nach dem Start stoppt die nicht geprüften Schächte. Bisher lief bei einem unerwarteten Fehler ein falsches Programm weiter.

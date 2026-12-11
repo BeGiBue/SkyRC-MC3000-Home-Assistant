@@ -453,8 +453,21 @@ class MC3000Card extends HTMLElement {
     if (this._error) body = `<div class="offline">${esc(this._error)}</div>`;
     else if (!st) body = `<div class="m">Verbinde …</div>`;
     else body = this._main(st);
+    // The card element stays; only its content is replaced. Creating a new
+    // ha-card every few seconds made themes (card-mod) restyle it each time,
+    // and the card visibly jumped.
     const tag = customElements.get("ha-card") ? "ha-card" : "div";
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><${tag} class="dev ${this._wide ? "wide" : ""}">${body}</${tag}>`;
+    if (!this._root || this._root.localName !== tag || !this._root.isConnected) {
+      this.shadowRoot.innerHTML = `<style>${CSS}</style>`;
+      this._root = document.createElement(tag);
+      this.shadowRoot.appendChild(this._root);
+    }
+    const cls = `dev ${this._wide ? "wide" : ""}`;
+    if (this._root.className !== cls) this._root.className = cls;
+    if (body !== this._lastBody) {
+      this._lastBody = body;
+      this._root.innerHTML = body;
+    }
     // charts are drawn at their real width so text stays sharp
     const w = this.shadowRoot.querySelector(".chw")?.clientWidth;
     if (w && Math.abs(w - (this._cw || 0)) > 8 && !this._measuring) {
