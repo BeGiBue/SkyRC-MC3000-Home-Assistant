@@ -177,6 +177,7 @@ class MC3000Panel extends HTMLElement {
     const first = !this._hass;
     this._hass = h;
     if (this._card) this._card.hass = h;
+    if (this._plugForm) this._plugForm.hass = h;
     if (first) this._load();
   }
   set panel(p) {
@@ -248,6 +249,56 @@ class MC3000Panel extends HTMLElement {
       <div class="wrap">${msg}${body}</div>`;
     this._upgradeCards();
     this._mountCard();
+    this._mountPlugForm();
+  }
+
+  // Smart plug entities with Home Assistant's own entity pickers (ha-form).
+  // The form element is kept, so a re-render does not reset an open picker.
+  async _mountPlugForm() {
+    const slot = this.shadowRoot.getElementById("plugform");
+    if (!slot) return;
+    if (!customElements.get("ha-form") || !customElements.get("ha-entity-picker")) {
+      // custom panels get these only once some editor loaded them
+      if (!this._formLoading) {
+        this._formLoading = (async () => {
+          try {
+            const helpers = await window.loadCardHelpers?.();
+            const card = await helpers?.createCardElement({ type: "entities", entities: [] });
+            await card?.constructor?.getConfigElement?.();
+          } catch (e) {
+            /* fall through: the panel shows a hint */
+          }
+          await Promise.race([customElements.whenDefined("ha-form"), new Promise((r) => setTimeout(r, 5000))]);
+        })();
+      }
+      slot.innerHTML = `<p class="muted">Auswahl lädt …</p>`;
+      await this._formLoading;
+      if (!customElements.get("ha-form")) {
+        slot.innerHTML = `<p class="muted">Die Entitätenauswahl von Home Assistant ließ sich nicht laden. Seite neu laden.</p>`;
+        return;
+      }
+      if (!this.shadowRoot.contains(slot)) return;
+      slot.innerHTML = "";
+    }
+    const own = Object.keys(this._hass.entities || {}).filter((e) => this._hass.entities[e]?.platform === D);
+    if (!this._plugForm) {
+      const f = document.createElement("ha-form");
+      f.computeLabel = (x) => ({ plug_switch: "Schalter", plug_power: "Leistung (optional)", plug_energy: "Energie (optional)" })[x.name];
+      f.computeHelper = (x) => (x.name === "plug_switch" ? "Steckdose oder Schalter, an dem das Ladegerät hängt" : undefined);
+      f.addEventListener("value-changed", (e) => (this._plugDraft = { ...this._plugDraft, ...e.detail.value }));
+      this._plugForm = f;
+    }
+    const s = this._cfg?.settings || {};
+    if (!this._plugDraft) this._plugDraft = { plug_switch: s.plug_switch || "", plug_power: s.plug_power || "", plug_energy: s.plug_energy || "" };
+    // switch domain covers plugs (device class outlet) and plain switches
+    this._plugForm.schema = [
+      { name: "plug_switch", selector: { entity: { domain: "switch", exclude_entities: own } } },
+      { name: "plug_power", selector: { entity: { filter: [{ domain: "sensor", device_class: "power" }] } } },
+      { name: "plug_energy", selector: { entity: { filter: [{ domain: "sensor", device_class: "energy" }] } } },
+    ];
+    this._plugForm.hass = this._hass;
+    this._plugForm.data = this._plugDraft;
+    slot.appendChild(this._plugForm);
   }
 
   // Turn the rendered card boxes into <ha-card> so the theme (and card-mod
@@ -541,18 +592,6 @@ class MC3000Panel extends HTMLElement {
         .join("");
     };
     const beep = this._beepState();
-    // entity choice for the smart plug; a saved entity that is gone stays listed
-    const pick = (key, test, none) => {
-      const ents = Object.values(this._hass.states).filter(test);
-      if (s[key] && !ents.some((e) => e.entity_id === s[key])) ents.push({ entity_id: s[key], attributes: {} });
-      return `<select data-s="${key}"><option value="">${none}</option>${ents
-        .sort((a, b) => a.entity_id.localeCompare(b.entity_id))
-        .map((e) => `<option value="${esc(e.entity_id)}" title="${esc(e.entity_id)}" ${s[key] === e.entity_id ? "selected" : ""}>${esc(e.attributes.friendly_name || e.entity_id)}</option>`)
-        .join("")}</select>`;
-    };
-    // by device class, or by unit for plugs that set none
-    const dc = (cls, units) => (e) =>
-      e.entity_id.startsWith("sensor.") && (e.attributes.device_class === cls || units.includes(e.attributes.unit_of_measurement));
     const pages = Object.values(this._hass.panels || {})
       .filter((x) => x.component_name === "lovelace" || x.url_path === "mc3000")
       .map((x) => [`/${x.url_path}`, x.title || (x.url_path === "lovelace" ? "Übersicht" : x.url_path)]);
@@ -575,11 +614,7 @@ class MC3000Panel extends HTMLElement {
       <p class="muted">Den Schalter gibt es auch als Entität, z. B. für eine Automation, die nachts stumm schaltet.</p></div>
       <div class="card"><h2>Smarte Steckdose</h2>
       <p class="muted">Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch je Ladung im Verlauf des Akkus.</p>
-      <div class="grid">
-        <label class="f">Schalter${pick("plug_switch", (e) => e.entity_id.startsWith("switch.") && !e.entity_id.includes("mc3000"), "keine Steckdose")}</label>
-        <label class="f">Leistung (optional)${pick("plug_power", dc("power", ["W", "kW"]), "keine")}</label>
-        <label class="f">Energie (optional)${pick("plug_energy", dc("energy", ["Wh", "kWh"]), "keine")}</label>
-      </div>
+      <div id="plugform"></div>
       <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>Ausschalten, wenn alle Schächte fertig sind (auch nach einem Fehler) und ihre Daten gespeichert sind</label>
       <div class="grid"><label class="f">Wartezeit (Minuten)<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
       <p class="muted">Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Bei einem Fehler oder Verbindungsabbruch bietet die Nachricht in der HA-App „Ladegerät ausschalten“ an. Fehler bleiben in der Karte stehen, bis du sie bestätigst. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen.</p>
@@ -782,7 +817,9 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this.shadowRoot.querySelectorAll("[data-n]").forEach((i) => i.value.trim() !== "" && (settings[i.dataset.n] = Number(i.value)));
           this.shadowRoot.querySelectorAll("[data-s]").forEach((i) => (settings[i.dataset.s] = i.value.trim()));
           this.shadowRoot.querySelectorAll("[data-b]").forEach((i) => (settings[i.dataset.b] = i.checked));
+          for (const k of ["plug_switch", "plug_power", "plug_energy"]) settings[k] = this._plugDraft?.[k] || "";
           await this._ws("config_save", { settings });
+          this._plugDraft = null;
           await this._load();
           return this._flash("ok", "Einstellungen gespeichert.");
         }

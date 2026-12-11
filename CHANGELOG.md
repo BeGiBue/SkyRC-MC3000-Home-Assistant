@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Steckdose: Schalter, Leistung und Energie wählst du jetzt mit der Entitätenauswahl von Home Assistant (mit Suche). Zur Wahl stehen alle Schalter, also Steckdosen und normale Schalter; Leistung und Energie zeigen Sensoren der passenden Geräteklasse.
+
 ## 1.0.0
 
 - Fehler- und Verbindungsnachrichten sind kürzer: Schacht und Fehler stehen im Titel, z. B. „Schacht 2: Akku zu heiß“ mit „AAA03 · Schacht 3 lädt noch. Ausschalten: lange drücken“. Auf dem iPhone sind sie „zeitkritisch“ und kommen durch einen Fokus-Modus. Den Hinweis zum langen Drücken bekommen Android-Geräte nicht, dort stehen die Buttons direkt da.
