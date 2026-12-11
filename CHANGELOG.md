@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.4.9
 
 - Panel auf dem iPhone: Der Theme-Hintergrund reicht bis unter die Statusleiste, wie bei den Dashboards. Der helle Streifen oben verschwindet.
 - Panel: Die Tab-Leiste bleibt beim Scrollen oben stehen, in den Kopfzeilenfarben des Themes wie bei einem Dashboard.
