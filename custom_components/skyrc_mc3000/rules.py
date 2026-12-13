@@ -135,7 +135,7 @@ CHEMISTRIES: dict[str, Chemistry] = {
     "lto": Chemistry(
         "lto", "LTO (Lithiumtitanat)", FAMILY_LI,
         (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
-        (0.5, 1.0, 5.0), 0.5,
+        (0.5, 1.0, 2.0), 0.5,
         (2850, 2600, 2900), (1800, 1500, 2250),
         (1500, 2900), (1500, 3000), 80,
         storage_mv=(2400, 2250, 2600), term_ma=100, nominal_mv=2400, max_c=5.0,
