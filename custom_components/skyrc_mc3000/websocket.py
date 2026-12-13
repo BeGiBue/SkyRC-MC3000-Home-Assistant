@@ -297,7 +297,7 @@ def ws_cell_preview(hass, connection, msg):
 @callback
 def ws_config_get(hass, connection, msg):
     mgr = _mgr(hass, msg)
-    from .rules import CHEM_LABEL, chemistries_view
+    from .rules import CHEM_BY_NAME, CHEM_LABEL, chemistries_view
 
     connection.send_result(
         msg["id"],
@@ -307,6 +307,7 @@ def ws_config_get(hass, connection, msg):
             "types": mgr.types_view(),
             "chem_labels": CHEM_LABEL,
             "chemistries": chemistries_view(),
+            "chem_groups": {k: v[0] for k, v in CHEM_BY_NAME.items()},
         },
     )
 

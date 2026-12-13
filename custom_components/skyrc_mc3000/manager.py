@@ -71,6 +71,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "li_idle_days": 180,
     "test_due_days": 365,
     "ni_refresh_after": 10,  # manual: Refresh about every ten cycles
+    # chemistries offered in profiles, program choice and for new cells
+    "chemistries": ["ni", "li"],
     # page a notification opens on the phone (panel or a dashboard)
     "notify_url": "/mc3000",
     # smart plug in front of the charger (all optional)
@@ -244,6 +246,12 @@ class MC3000Manager:
     @callback
     def notify(self) -> None:
         self._notify_listeners()
+
+    def chem_enabled(self, chemistry: str) -> bool:
+        return chemistry in self.data["settings"].get("chemistries", list(r.CHEMISTRIES))
+
+    def chem_off_reason(self, model: r.BatteryModel) -> str:
+        return f"{r.CHEMISTRIES[model.chemistry].label} ist in den Einstellungen abgeschaltet"
 
     @property
     def start_lock(self) -> asyncio.Lock:
@@ -855,6 +863,12 @@ class MC3000Manager:
         )
         # a slot with a session (running, or a stop still pending) is busy
         for pl in plans:
+            m = r.MODELS.get(pl.model) if pl.model else None
+            if pl.ok and m is not None and not self.chem_enabled(m.chemistry):
+                pl.ok = False
+                pl.params = None
+                pl.reason = self.chem_off_reason(m)
+                continue
             sess = self.data["sessions"].get(pl.slot)
             if pl.ok and sess is not None:
                 pl.ok = False
@@ -1204,6 +1218,8 @@ class MC3000Manager:
         model_key, num = r.parse_code(code)
         code = r.make_code(model_key, num)
         model = r.MODELS[model_key]
+        if code not in self.data["cells"] and not self.chem_enabled(model.chemistry):
+            raise ValueError(f"{self.chem_off_reason(model)}, neue Akkus lassen sich nicht anlegen")
         cell = self.data["cells"].get(code, {"created": time.time()})
         cell["model"] = model_key
         nominal = int(payload.get("nominal_mah") or cell.get("nominal_mah") or model.default_mah)
@@ -1302,6 +1318,11 @@ class MC3000Manager:
             clean.append(item)
         r.validate_types(clean)
         new = {t["key"]: t for t in clean}
+        old_keys = {t["key"] for t in self.data["types"]}
+        for t in clean:
+            ck = r.CHEM_BY_NAME[t["chem"]][0]
+            if t["key"] not in old_keys and not self.chem_enabled(ck):
+                raise ValueError(f"{t['key']}: {r.CHEMISTRIES[ck].label} ist in den Einstellungen abgeschaltet")
         for code, c in self.data["cells"].items():
             t = new.get(c["model"])
             if t is None:
@@ -1326,7 +1347,11 @@ class MC3000Manager:
         used: dict[str, int] = {}
         for c in self.data["cells"].values():
             used[c["model"]] = used.get(c["model"], 0) + 1
-        return [{**t, "numbered": t.get("numbered", True), "used": used.get(t["key"], 0)} for t in self.data["types"]]
+        return [
+            {**t, "numbered": t.get("numbered", True), "used": used.get(t["key"], 0),
+             "chemistry": r.CHEM_BY_NAME[t["chem"]][0]}
+            for t in self.data["types"]
+        ]
 
     def _own_entity(self, entity_id: str) -> bool:
         from homeassistant.helpers import entity_registry as er
@@ -1364,6 +1389,12 @@ class MC3000Manager:
                     if v and self._own_entity(v):
                         raise ValueError(f"{v} gehört zu dieser Integration und kann nicht die Steckdose sein")
                     new[k] = v
+                elif k == "chemistries":
+                    if not isinstance(v, list) or not all(x in r.CHEMISTRIES for x in v):
+                        raise ValueError("Akkuchemien: unbekannte Auswahl")
+                    if not v:
+                        raise ValueError("Mindestens eine Akkuchemie muss eingeschaltet sein")
+                    new[k] = [x for x in r.CHEMISTRIES if x in v]
                 elif k == "plug_auto_off":
                     if not isinstance(v, bool):
                         raise ValueError("plug_auto_off: true oder false erwartet")
@@ -1498,7 +1529,11 @@ class MC3000Manager:
             "banners": self.data["errors"] + self.banners,
             "models": [
                 {"key": m.key, "label": m.label, "family": m.family, "numbered": m.numbered,
-                 "actions": [{"key": a, "label": r.ACTION_LABEL[a]} for a in r.actions_for(m)]}
+                 "chemistry": m.chemistry,
+                 # a switched-off chemistry offers no programs; the card says why
+                 "off": None if self.chem_enabled(m.chemistry) else self.chem_off_reason(m),
+                 "actions": [{"key": a, "label": r.ACTION_LABEL[a]} for a in r.actions_for(m)]
+                 if self.chem_enabled(m.chemistry) else []}
                 for m in r.MODELS.values()
             ],
             "cells": self.cells_index(),

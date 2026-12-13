@@ -436,3 +436,24 @@ async def test_plug_off_at_startup_keeps_runs(hass, setup):
     hass.states.async_set(SW, "off")  # None -> off, as while a plug integration starts
     await hass.async_block_till_done()
     assert mgr.data["sessions"]
+
+
+async def test_chemistry_switched_off(hass, setup):
+    mgr = setup.runtime_data
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    with pytest.raises(ValueError):
+        mgr.save_config(None, {"chemistries": []})
+    with pytest.raises(ValueError):
+        mgr.save_config(None, {"chemistries": ["xx"]})
+    mgr.save_config(None, {"chemistries": ["li"]})
+    st = mgr.state()
+    aa = next(m for m in st["models"] if m["key"] == "AA")
+    assert aa["actions"] == [] and "abgeschaltet" in aa["off"]
+    plans = mgr.plan([{"slot": 0, "cell": "AA01"}], "charge")
+    assert not plans[0].ok and "abgeschaltet" in plans[0].reason
+    with pytest.raises(ValueError):
+        mgr.save_cell("AA02", {})  # no new cells of a switched-off chemistry
+    mgr.save_cell("AA01", {"note": "bleibt"})  # existing ones can be edited
+    with pytest.raises(ValueError):
+        mgr.save_types(mgr.data["types"] + [{"key": "NEU", "label": "Neu", "chem": "eneloop", "mah": 2000}])

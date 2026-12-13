@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Regeln je Akkuchemie
+- Akkuchemien in den Einstellungen ein- und ausschaltbar
+- Profile & Regeln: einklappbares Feld je Chemie mit Kurzübersicht
+
 ## 1.1.0
 
 - Programmwahl mit Vorschlag: Kapazitätstest bei ungetesteten oder fälligen Akkus, sonst schonend laden

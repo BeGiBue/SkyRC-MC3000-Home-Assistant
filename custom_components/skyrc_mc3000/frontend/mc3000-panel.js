@@ -119,6 +119,14 @@ tr.click{cursor:pointer}tr.click:hover{background:color-mix(in srgb,var(--ink) 6
 .t-run{color:var(--on-petrol);background:var(--petrol);border-color:var(--petrol)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+details.fold{border:1px solid var(--line);border-radius:10px;margin:10px 0;padding:0 12px}
+details.fold>summary{cursor:pointer;padding:12px 0;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;list-style:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"›";display:inline-block;width:12px;color:var(--muted);transition:transform .15s}
+details.fold[open]>summary::before{transform:rotate(90deg)}
+details.fold>summary b{font-weight:500;font-size:15px;color:var(--ink)}
+details.fold>summary .muted{font-size:13px}
+details.fold[open]>.grid{padding-bottom:12px}
 .plugbox{max-width:560px;display:flex;flex-direction:column;gap:12px}
 .pq{position:relative}
 .pq input{width:100%;box-sizing:border-box}
@@ -170,6 +178,17 @@ class MC3000Panel extends HTMLElement {
     this._picked = new Set();
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
+    // folds of "Profile & Regeln" stay open or closed over re-renders
+    this.shadowRoot.addEventListener(
+      "toggle",
+      (e) => {
+        const k = e.target?.dataset?.fold;
+        if (!k || !this._openChem) return;
+        if (e.target.open) this._openChem.add(k);
+        else this._openChem.delete(k);
+      },
+      true
+    );
     this.shadowRoot.addEventListener("input", (e) => this._input(e));
     this.shadowRoot.addEventListener("change", (e) => this._input(e));
   }
@@ -428,8 +447,14 @@ class MC3000Panel extends HTMLElement {
     this._card.hass = this._hass;
   }
 
-  _models() {
-    return (this._cfg?.types || []).filter((t) => t.numbered !== false);
+  _chemOn(key) {
+    return (this._cfg?.settings?.chemistries || ["ni", "li"]).includes(key);
+  }
+
+  // numbered types; for new cells only switched-on chemistries, for lists
+  // also switched-off ones as long as cells of them exist
+  _models(forList = false) {
+    return (this._cfg?.types || []).filter((t) => t.numbered !== false && (this._chemOn(t.chemistry) || (forList && t.used > 0)));
   }
 
   /* ------------------------------------------------------------- types */
@@ -441,12 +466,17 @@ class MC3000Panel extends HTMLElement {
       <p class="muted">„NiMH (Eneloop-Typ)“ ist für Akkus mit geringer Selbstentladung wie Eneloop und LADDA, „NiMH“ für herkömmliche NiMH-Akkus.</p>
       <p class="muted">Max. Ladestrom aus dem Datenblatt begrenzt alle Ladestufen (der MC3000 schafft höchstens 3000 mA). Testende ist die Spannung, bis zu der der Kapazitätstest entlädt. Leer lassen heißt: Wert aus „Profile &amp; Regeln“.</p>
       <table class="stack"><tr><th>Kürzel</th><th>Bezeichnung</th><th>Ladertyp</th><th>Kapazität (mAh)</th><th>Max. Ladestrom (mA)</th><th>Testende (mV)</th><th>Akkus</th><th></th></tr>`;
+    const groups = this._cfg.chem_groups || {};
     this._types.forEach((t, i) => {
       const used = t.used > 0;
+      // a switched-off chemistry stays listed while cells of it exist; new
+      // or unused types of it are hidden (and kept when saving)
+      if (!used && groups[t.chem] && !this._chemOn(groups[t.chem])) return;
       h += `<tr>
         <td data-label="Kürzel"><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
         <td data-label="Bezeichnung"><input data-t="${i}.label" value="${esc(t.label)}" style="width:150px"></td>
         <td data-label="Ladertyp" class="full"><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
+          .filter(([k]) => k === t.chem || this._chemOn(groups[k]))
           .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(l)}</option>`)
           .join("")}</select></td>
         <td data-label="Kapazität (mAh)"><input type="number" step="10" min="0" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
@@ -471,7 +501,7 @@ class MC3000Panel extends HTMLElement {
     );
     let h = `<div class="card"><div class="bar fbar">
       <input data-f="q" placeholder="Suchen: AAP, 18, Notiz …" value="${esc(f.q)}">
-      <select data-f="model"><option value="">Alle Typen</option>${this._models().map(
+      <select data-f="model"><option value="">Alle Typen</option>${this._models(true).map(
         (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`
       ).join("")}</select>
       <select data-f="state"><option value="">Alle Akkus</option>${Object.entries(CELL_FILTERS).map(
@@ -658,12 +688,22 @@ class MC3000Panel extends HTMLElement {
     let h = `<div class="card"><h2>Regeln für neue und bestehende Akkus</h2>
       <p class="muted">Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Werte, die du bei einem Akku von Hand eingetragen hast, bleiben davon unberührt.</p>`;
     const field = (k, l) => `<label class="f">${esc(l)}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
-    for (const c of this._cfg.chemistries || []) {
-      h += `<h3>${esc(c.label)}</h3><div class="grid">`;
+    // one fold per switched-on chemistry; with only one it starts open
+    const on = (this._cfg.chemistries || []).filter((c) => this._chemOn(c.key));
+    if (!this._openChem) this._openChem = new Set(on.length === 1 ? [on[0].key] : []);
+    const v = (mv) => `${(mv / 1000).toFixed(2).replace(".", ",")} V`;
+    const c3 = (k) => (r[k] == null ? "–" : String(r[k]).replace(".", ","));
+    for (const c of on) {
+      const k = c.key;
+      const brief = `${c3(`${k}_charge_c`)} / ${c3(`${k}_fast_c`)} / ${c3(`${k}_turbo_c`)} C · Test bis ${v(r[`${k}_discharge_cut_mv`])}`;
+      h += `<details class="fold" data-fold="${esc(k)}" ${this._openChem.has(k) ? "open" : ""}><summary><b>${esc(c.label)}</b><span class="muted">${esc(brief)}</span></summary><div class="grid">`;
       for (const f of c.fields) h += field(f.key, f.label);
       h += field(c.weak_key, "Schwach unter (% der Nennkapazität)");
-      h += `</div>`;
+      h += `</div></details>`;
     }
+    // hidden chemistries keep their values when saving
+    for (const c of (this._cfg.chemistries || []).filter((x) => !this._chemOn(x.key)))
+      for (const f of [...c.fields.map((x) => x.key), c.weak_key]) h += `<input type="hidden" data-r="${f}" value="${r[f]}">`;
     for (const [title, fields] of RULE_LABELS) {
       h += `<h3>${title}</h3><div class="grid">`;
       for (const [k, l] of fields)
@@ -701,7 +741,14 @@ class MC3000Panel extends HTMLElement {
     const pages = Object.values(this._hass.panels || {})
       .filter((x) => x.component_name === "lovelace" || x.url_path === "mc3000")
       .map((x) => [`/${x.url_path}`, x.title || (x.url_path === "lovelace" ? "Übersicht" : x.url_path)]);
-    return `<div class="card"><h2>Benachrichtigungen</h2>
+    const chemBoxes = (this._cfg.chemistries || [])
+      .map((c) => `<label class="chk"><input type="checkbox" data-chem="${esc(c.key)}" ${this._chemOn(c.key) ? "checked" : ""}>${esc(c.label)}</label>`)
+      .join("");
+    return `<div class="card"><h2>Akkuchemien</h2>
+      <p class="muted">Nur eingeschaltete Chemien erscheinen unter „Profile &amp; Regeln“, in der Programmwahl und beim Anlegen von Akkus und Akkutypen. Vorhandene Akkus einer abgeschalteten Chemie bleiben in der Akkuliste, lassen sich aber nicht starten.</p>
+      ${chemBoxes}
+      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
+      <div class="card"><h2>Benachrichtigungen</h2>
       <h3>„Akku fertig“ und Fehler</h3>${boxes("notify_targets")}
       <h3>Erinnerungen zur Akkupflege</h3>${boxes("reminder_targets")}
       <h3>Antippen öffnet</h3>
@@ -894,7 +941,11 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           return this._flash("ok", `${code} gelöscht.`);
         }
         case "type-add":
-          this._types.push({ key: "", label: "", chem: "eneloop", mah: 2000, used: 0 });
+          {
+            const groups = this._cfg.chem_groups || {};
+            const chem = Object.keys(this._cfg.chem_labels || {}).find((k) => this._chemOn(groups[k])) || "eneloop";
+            this._types.push({ key: "", label: "", chem, mah: 2000, used: 0 });
+          }
           return this._render();
         case "type-del":
           this._types.splice(Number(el.dataset.i), 1);
@@ -924,8 +975,11 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this.shadowRoot.querySelectorAll("[data-u]").forEach((i) => (settings[i.dataset.u] = i.value.trim()));
           this.shadowRoot.querySelectorAll("[data-b]").forEach((i) => (settings[i.dataset.b] = i.checked));
           for (const k of ["plug_switch", "plug_power", "plug_energy"]) settings[k] = this._plugDraft?.[k] || "";
+          const chemBoxes = [...this.shadowRoot.querySelectorAll("[data-chem]")];
+          if (chemBoxes.length) settings.chemistries = chemBoxes.filter((i) => i.checked).map((i) => i.dataset.chem);
           await this._ws("config_save", { settings });
           this._plugDraft = null;
+          this._openChem = null; // chemistries may have changed
           this._plugBox = null; // rebuilt from the saved settings
           this._plugNote = "";
           await this._load();

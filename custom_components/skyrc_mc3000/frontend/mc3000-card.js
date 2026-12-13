@@ -738,7 +738,8 @@ class MC3000Card extends HTMLElement {
 
   _types() {
     let h = `<p class="h">Akkutyp für Schacht ${this._view.slots.map((s) => s + 1).join(", ")}</p><div class="g" style="grid-template-columns:1fr 1fr">`;
-    for (const m of this._state.models || [])
+    // only switched-on chemistries can be started
+    for (const m of (this._state.models || []).filter((x) => !x.off))
       h += `<button class="k tile" style="border-color:${FAMILY_COLOR[m.family]}" data-a="type" data-k="${m.key}">${esc(m.label)}</button>`;
     return h + `</div><button class="btn ghost" style="margin-top:10px" data-a="home">Abbrechen</button>`;
   }
@@ -771,7 +772,12 @@ class MC3000Card extends HTMLElement {
             }`
           : ""
       }</button>`;
-    if (!acts.length) h += `<p class="bad">Keine gemeinsame Aktion für diese Akkus.</p>`;
+    if (!acts.length) {
+      const off = [...new Set(models.filter((m) => m.off).map((m) => m.off))];
+      h += off.length
+        ? off.map((t) => `<p class="bad">${esc(t)}. Einschalten unter Einstellungen → Akkuchemien.</p>`).join("")
+        : `<p class="bad">Keine gemeinsame Aktion für diese Akkus.</p>`;
+    }
     return h + `</div><button class="btn ghost" style="margin-top:10px" data-a="home">Abbrechen</button>`;
   }
 
