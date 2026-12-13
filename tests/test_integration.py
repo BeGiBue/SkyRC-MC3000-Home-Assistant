@@ -453,3 +453,13 @@ def test_current_verdict_soft_charge():
     assert _current_verdict("li", li, 920, False) == "wait"  # normal range: too low
     li.voltage_mv, li.current_ma = 2820, 2000
     assert _current_verdict("li", li, 920, False) == "high"
+
+
+def test_deep_discharge_hint():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    r.set_models([dict(t) for t in r.DEFAULT_TYPES])
+    li, ni = r.MODELS["18"], r.MODELS["AA"]
+    assert "Tiefentladen" in r.voltage_reason(2310, li)
+    assert "Tiefentladen" not in r.voltage_reason(4400, li)
+    assert "Tiefentladen" not in r.voltage_reason(300, ni)

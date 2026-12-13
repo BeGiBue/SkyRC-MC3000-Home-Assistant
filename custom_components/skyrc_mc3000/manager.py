@@ -1017,7 +1017,7 @@ class MC3000Manager:
                     if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
                         reason = "Lader hat das Profil nicht übernommen"
                     elif not lo <= st.voltage_mv <= hi:
-                        reason = f"{r._v(st.voltage_mv)} passt nicht zu {model.label}"
+                        reason = r.voltage_reason(st.voltage_mv, model)
                     else:
                         want = (
                             pl.params.discharge_ma

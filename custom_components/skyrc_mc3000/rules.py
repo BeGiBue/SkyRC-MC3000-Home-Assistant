@@ -33,6 +33,17 @@ VOLTAGE_WINDOW = {
     FAMILY_LI: (2500, 4250),
 }
 
+def voltage_reason(mv: int, model: BatteryModel) -> str:
+    """Why a voltage does not fit; for deeply discharged Li-Ion with a hint."""
+    text = f"{_v(mv)} passt nicht zu {model.label}"
+    if model.family == FAMILY_LI and 0 < mv < VOLTAGE_WINDOW[FAMILY_LI][0]:
+        text += (
+            ". Tiefentladen: Die Zelle kann beschädigt sein und wird nicht automatisch geladen. "
+            "Nur unter Aufsicht direkt am Lader wiederbeleben, sonst aussortieren"
+        )
+    return text
+
+
 # Plausible voltage in the first seconds of a run (mV), checked after start
 # because the charger reports stale values in standby.
 RUNNING_WINDOW = {
@@ -591,7 +602,7 @@ def plan_start(
             continue
         lo, hi = VOLTAGE_WINDOW[model.family]
         if not st.stale and not lo <= st.voltage_mv <= hi:
-            plan.reason = f"{_v(st.voltage_mv)} passt nicht zu {model.label}"
+            plan.reason = voltage_reason(st.voltage_mv, model)
             continue
         cap = int(cell["capacity_mah"]) if cell else model.default_mah
         overrides = (cell or {}).get("overrides", {}).get(action, {})

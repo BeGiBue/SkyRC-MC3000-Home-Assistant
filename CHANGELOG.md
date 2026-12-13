@@ -3,6 +3,7 @@
 ## Unveröffentlicht
 
 - Behoben: Start eines tief entladenen Li-Ion-Akkus (unter 3,3 V) scheiterte an der Startprüfung, weil der Lader zuerst mit kleinem Strom vorlädt („Soft Charge“). Dieser kleinere Strom gilt jetzt als richtig.
+- Li-Ion unter 2,5 V: Die Meldung weist darauf hin, dass die Zelle tiefentladen und vielleicht beschädigt ist und nicht automatisch geladen wird.
 
 ## 1.0.1
 
