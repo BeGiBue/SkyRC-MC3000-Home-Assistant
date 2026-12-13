@@ -1,10 +1,11 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.3.0
 
 - Neue Akkuchemien: NiCd, NiZn, RAM, Li-Ion 4,35 V, LiFePO4, LTO, Na-Ion (#2)
-- Warnhinweis vor dem Start, wenn die Spannung zu mehreren eingeschalteten Chemien passt
-- Einstellungen: Bereiche einklappbar, standardmäßig zu
+- Ladewerte und Spannungsbereiche nach Handbuch V1.30
+- Warnhinweis vor dem Start, wenn die Spannung zu mehreren Chemien passt
+- Einstellungen: Bereiche einklappbar
 
 ## 1.2.0
 
