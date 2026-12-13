@@ -88,10 +88,9 @@ CHEMISTRIES: dict[str, Chemistry] = {
         "li", "Li-Ion 4,2 V", FAMILY_LI,
         (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
         (0.3, 0.5, 1.0), 0.2,
-        # the charger allows up to 4.25 V; the integration stays at 4.20 V
-        (4200, 4000, 4200), (3000, 2500, 3300),
+        (4200, 4000, 4250), (3000, 2500, 3650),
         (2500, 4250), (2500, 4350), 80,
-        storage_mv=(3800, 3600, 4000), term_ma=100, nominal_mv=3700,
+        storage_mv=(3800, 3650, 4000), term_ma=100, nominal_mv=3700,
         cv_mv=4000, soft_mv=3300, lithium=True, ocv=True,
     ),
     "nicd": Chemistry(
@@ -119,8 +118,7 @@ CHEMISTRIES: dict[str, Chemistry] = {
         "lihv", "Li-Ion 4,35 V (HV)", FAMILY_LI,
         (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
         (0.3, 0.5, 1.0), 0.2,
-        # the charger allows up to 4.40 V; the integration stays at 4.35 V
-        (4350, 4100, 4350), (3300, 2650, 3750),
+        (4350, 4100, 4400), (3300, 2650, 3750),
         (2650, 4400), (2650, 4450), 80,
         storage_mv=(3900, 3750, 4100), term_ma=100, nominal_mv=3800,
         cv_mv=4150, soft_mv=3300, lithium=True,
