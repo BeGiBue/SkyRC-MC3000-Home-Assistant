@@ -127,6 +127,15 @@ tr.click{cursor:pointer}tr.click:hover{background:color-mix(in srgb,var(--ink) 6
 .t-run{color:var(--on-petrol);background:var(--petrol);border-color:var(--petrol)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.plugbox{max-width:560px}
+.pq{position:relative}
+.pq input{width:100%;box-sizing:border-box}
+.pql{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:var(--card-background-color,var(--surface));border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.15);max-height:320px;overflow:auto}
+.pql button{display:flex;flex-direction:column;align-items:flex-start;width:100%;background:none;border:none;border-bottom:1px solid var(--line);padding:8px 10px;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.pql button:hover{background:var(--raised)}
+.pql button span{font-size:12px;color:var(--muted)}
+.pfound{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:14px}
+.pfound .b{align-self:flex-start;margin-top:6px}
 .msg{padding:10px 12px;border-radius:12px;margin-bottom:12px;font-size:14px;border:1px solid var(--line);background:var(--raised)}
 .msg.err{color:var(--alarm);border-color:var(--alarm)}
 .msg.ok{color:var(--petrol-text);border-color:var(--petrol)}
@@ -177,7 +186,6 @@ class MC3000Panel extends HTMLElement {
     const first = !this._hass;
     this._hass = h;
     if (this._card) this._card.hass = h;
-    if (this._plugForm) this._plugForm.hass = h;
     if (first) this._load();
   }
   set panel(p) {
@@ -252,53 +260,128 @@ class MC3000Panel extends HTMLElement {
     this._mountPlugForm();
   }
 
-  // Smart plug entities with Home Assistant's own entity pickers (ha-form).
-  // The form element is kept, so a re-render does not reset an open picker.
-  async _mountPlugForm() {
+  // Smart plug: one text field that searches the switches of Home Assistant
+  // (name, entity id, device, area). Picking one also looks on the same device
+  // for power and energy sensors. The box is kept over re-renders.
+  _mountPlugForm() {
     const slot = this.shadowRoot.getElementById("plugform");
     if (!slot) return;
-    if (!customElements.get("ha-form") || !customElements.get("ha-entity-picker")) {
-      // custom panels get these only once some editor loaded them
-      if (!this._formLoading) {
-        this._formLoading = (async () => {
-          try {
-            const helpers = await window.loadCardHelpers?.();
-            const card = await helpers?.createCardElement({ type: "entities", entities: [] });
-            await card?.constructor?.getConfigElement?.();
-          } catch (e) {
-            /* fall through: the panel shows a hint */
-          }
-          await Promise.race([customElements.whenDefined("ha-form"), new Promise((r) => setTimeout(r, 5000))]);
-        })();
-      }
-      slot.innerHTML = `<p class="muted">Auswahl lädt …</p>`;
-      await this._formLoading;
-      if (!customElements.get("ha-form")) {
-        slot.innerHTML = `<p class="muted">Die Entitätenauswahl von Home Assistant ließ sich nicht laden. Seite neu laden.</p>`;
-        return;
-      }
-      if (!this.shadowRoot.contains(slot)) return;
-      slot.innerHTML = "";
-    }
-    const own = Object.keys(this._hass.entities || {}).filter((e) => this._hass.entities[e]?.platform === D);
-    if (!this._plugForm) {
-      const f = document.createElement("ha-form");
-      f.computeLabel = (x) => ({ plug_switch: "Schalter", plug_power: "Leistung (optional)", plug_energy: "Energie (optional)" })[x.name];
-      f.computeHelper = (x) => (x.name === "plug_switch" ? "Steckdose oder Schalter, an dem das Ladegerät hängt" : undefined);
-      f.addEventListener("value-changed", (e) => (this._plugDraft = { ...this._plugDraft, ...e.detail.value }));
-      this._plugForm = f;
-    }
     const s = this._cfg?.settings || {};
     if (!this._plugDraft) this._plugDraft = { plug_switch: s.plug_switch || "", plug_power: s.plug_power || "", plug_energy: s.plug_energy || "" };
-    // switch domain covers plugs (device class outlet) and plain switches
-    this._plugForm.schema = [
-      { name: "plug_switch", selector: { entity: { domain: "switch", exclude_entities: own } } },
-      { name: "plug_power", selector: { entity: { filter: [{ domain: "sensor", device_class: "power" }] } } },
-      { name: "plug_energy", selector: { entity: { filter: [{ domain: "sensor", device_class: "energy" }] } } },
-    ];
-    this._plugForm.hass = this._hass;
-    this._plugForm.data = this._plugDraft;
-    slot.appendChild(this._plugForm);
+    if (!this._plugBox) {
+      const box = document.createElement("div");
+      box.className = "plugbox";
+      box.innerHTML = `<label class="f">Steckdose oder Schalter
+          <div class="pq"><input class="pqi" type="search" autocomplete="off" placeholder="Name, Raum oder Entität suchen"><div class="pql" hidden></div></div></label>
+        <div class="pinfo"></div>`;
+      const inp = box.querySelector(".pqi");
+      const list = box.querySelector(".pql");
+      inp.addEventListener("input", (e) => {
+        e.stopPropagation();
+        this._plugShowMatches(inp.value);
+      });
+      inp.addEventListener("change", (e) => e.stopPropagation());
+      inp.addEventListener("focus", () => this._plugShowMatches(inp.value));
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const first = list.querySelector("button");
+          if (first) this._plugPick(first.dataset.e);
+        } else if (e.key === "Escape") list.hidden = true;
+      });
+      list.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus while picking
+      list.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const b = e.target.closest("button[data-e]");
+        if (b) this._plugPick(b.dataset.e);
+      });
+      inp.addEventListener("blur", () => setTimeout(() => (list.hidden = true), 150));
+      box.querySelector(".pinfo").addEventListener("click", (e) => {
+        if (!e.target.closest("[data-pclear]")) return;
+        e.stopPropagation();
+        this._plugDraft = { plug_switch: "", plug_power: "", plug_energy: "" };
+        inp.value = "";
+        this._plugInfo();
+      });
+      this._plugBox = box;
+      inp.value = this._plugName(this._plugDraft.plug_switch);
+    }
+    this._plugInfo();
+    slot.appendChild(this._plugBox);
+  }
+
+  _plugName(eid) {
+    if (!eid) return "";
+    return this._hass.states[eid]?.attributes.friendly_name || eid;
+  }
+
+  _plugCandidates() {
+    const h = this._hass;
+    return Object.keys(h.states)
+      .filter((e) => e.startsWith("switch.") && h.entities?.[e]?.platform !== D)
+      .map((e) => {
+        const ent = h.entities?.[e] || {};
+        const dev = ent.device_id ? h.devices?.[ent.device_id] : null;
+        const area = h.areas?.[ent.area_id || dev?.area_id]?.name || "";
+        const name = h.states[e].attributes.friendly_name || e;
+        return { e, name, sub: [area, dev && (dev.name_by_user || dev.name)].filter(Boolean).join(" · "), outlet: h.states[e].attributes.device_class === "outlet" };
+      });
+  }
+
+  _plugShowMatches(q) {
+    const list = this._plugBox.querySelector(".pql");
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = this._plugCandidates()
+      .filter((c) => words.every((w) => `${c.name} ${c.e} ${c.sub}`.toLowerCase().includes(w)))
+      // plugs (device class outlet) first, then by name
+      .sort((a, b) => b.outlet - a.outlet || a.name.localeCompare(b.name))
+      .slice(0, 8);
+    list.innerHTML = hits.length
+      ? hits.map((c) => `<button type="button" data-e="${esc(c.e)}"><b>${esc(c.name)}</b><span>${esc(c.e)}${c.sub ? ` · ${esc(c.sub)}` : ""}</span></button>`).join("")
+      : `<div class="muted" style="padding:8px 10px">Kein Schalter gefunden</div>`;
+    list.hidden = false;
+  }
+
+  // power and energy sensors of the device the switch belongs to
+  _plugSensors(eid) {
+    const h = this._hass;
+    const dev = h.entities?.[eid]?.device_id;
+    if (!dev) return { device: false, power: "", energy: "" };
+    const sib = Object.values(h.entities || {})
+      .filter((x) => x.device_id === dev && x.entity_id.startsWith("sensor.") && h.states[x.entity_id])
+      .map((x) => h.states[x.entity_id]);
+    const is = (st, cls, units) => st.attributes.device_class === cls || units.includes(st.attributes.unit_of_measurement);
+    const power = sib.filter((st) => is(st, "power", ["W", "kW"]));
+    // a lifetime counter beats a daily one; the integration only uses differences
+    const energy = sib
+      .filter((st) => is(st, "energy", ["Wh", "kWh"]))
+      .sort((a, b) => (b.attributes.state_class === "total_increasing") - (a.attributes.state_class === "total_increasing") || a.entity_id.length - b.entity_id.length);
+    return { device: true, power: power[0]?.entity_id || "", energy: energy[0]?.entity_id || "" };
+  }
+
+  _plugPick(eid) {
+    const found = this._plugSensors(eid);
+    this._plugDraft = { plug_switch: eid, plug_power: found.power, plug_energy: found.energy };
+    this._plugFound = found;
+    const inp = this._plugBox.querySelector(".pqi");
+    inp.value = this._plugName(eid);
+    this._plugBox.querySelector(".pql").hidden = true;
+    this._plugInfo();
+  }
+
+  _plugInfo() {
+    const d = this._plugDraft;
+    const el = this._plugBox.querySelector(".pinfo");
+    if (!d.plug_switch) {
+      el.innerHTML = `<p class="muted">Keine Steckdose eingerichtet.</p>`;
+      return;
+    }
+    const line = (label, eid) =>
+      `<div>${label}: ${eid ? `<b>${esc(this._plugName(eid))}</b> <span class="muted">${esc(eid)}</span>` : `<span class="muted">nicht vorhanden</span>`}</div>`;
+    const noDev = this._plugFound && !this._plugFound.device;
+    el.innerHTML = `<div class="pfound">${line("Schalter", d.plug_switch)}${line("Leistungsmessung", d.plug_power)}${line("Energiezähler", d.plug_energy)}
+      ${noDev ? `<p class="muted">Der Schalter gehört zu keinem Gerät, deshalb ließen sich keine Messwerte zuordnen.</p>` : ""}
+      <button class="b" type="button" data-pclear>Steckdose entfernen</button></div>`;
   }
 
   // Turn the rendered card boxes into <ha-card> so the theme (and card-mod

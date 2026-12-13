@@ -2,7 +2,7 @@
 
 ## Unveröffentlicht
 
-- Steckdose: Schalter, Leistung und Energie wählst du jetzt mit der Entitätenauswahl von Home Assistant (mit Suche). Zur Wahl stehen alle Schalter, also Steckdosen und normale Schalter; Leistung und Energie zeigen Sensoren der passenden Geräteklasse.
+- Steckdose: Ein Suchfeld findet Schalter und Steckdosen nach Name, Raum, Gerät oder Entität. Nach der Auswahl sucht die Integration am selben Gerät nach Leistungsmessung und Energiezähler und zeigt, was sie gefunden hat.
 
 ## 1.0.0
 
