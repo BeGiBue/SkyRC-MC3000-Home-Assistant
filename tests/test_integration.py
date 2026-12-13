@@ -446,7 +446,7 @@ def test_current_verdict_soft_charge():
 
     # Samsung at 2.82 V: the charger soft-charges with 150 mA instead of 920 mA
     li = p.SlotStatus(0, 0, 0, 0, p.STATUS_CHARGE, 0, 2820, 150, 1, 27, None, 0)
-    assert _current_verdict("li", li, 920, False) == "ok"
+    assert _current_verdict("li", li, 920, False) == "soft"  # keep reading, then ok
     li.current_ma = 0
     assert _current_verdict("li", li, 920, False) == "wait"  # nothing flows yet
     li.voltage_mv, li.current_ma = 3600, 150

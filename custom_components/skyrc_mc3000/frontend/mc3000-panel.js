@@ -293,7 +293,8 @@ class MC3000Panel extends HTMLElement {
           if (e.key === "Enter") {
             e.preventDefault();
             const first = list.querySelector("button");
-            if (first) this._plugPick(key, first.dataset.e);
+            // only from a visible list for a typed search, never "the first of all"
+            if (first && !list.hidden && inp.value.trim()) this._plugPick(key, first.dataset.e);
           } else if (e.key === "Escape") list.hidden = true;
         });
         inp.addEventListener("blur", () =>
@@ -395,8 +396,10 @@ class MC3000Panel extends HTMLElement {
   }
 
   _plugPick(key, eid) {
+    const changed = this._plugDraft[key] !== eid;
     this._plugSet(key, eid);
-    if (key === "plug_switch") {
+    if (key === "plug_switch" && changed) {
+      // another plug: its sensors replace the old ones, filled only when clear
       const g = this._plugGuess(eid);
       this._plugDraft = { ...this._plugDraft, plug_power: g.power, plug_energy: g.energy };
       this._plugNote = g.note;
@@ -704,7 +707,7 @@ class MC3000Panel extends HTMLElement {
       <h3>Erinnerungen zur Akkupflege</h3>${boxes("reminder_targets")}
       <h3>Antippen öffnet</h3>
       <label class="f">Dashboard oder Seite, z. B. /mc3000 oder /dashboard-akkus/laden
-        <input data-s="notify_url" list="mc-pages" value="${esc(s.notify_url || "/mc3000")}"></label>
+        <input data-u="notify_url" list="mc-pages" value="${esc(s.notify_url || "/mc3000")}"></label>
       <datalist id="mc-pages">${pages.map(([u, t]) => `<option value="${esc(u)}">${esc(t)}</option>`).join("")}</datalist>
       <h3>Erinnerungen</h3><div class="grid">
         <label class="f">Li-Ion nicht geladen seit (Tagen)<input type="number" data-n="li_idle_days" value="${s.li_idle_days}"></label>
@@ -919,11 +922,13 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           const settings = { notify_targets: [], reminder_targets: [] };
           this.shadowRoot.querySelectorAll("[data-set]").forEach((i) => i.checked && settings[i.dataset.set].push(i.value));
           this.shadowRoot.querySelectorAll("[data-n]").forEach((i) => i.value.trim() !== "" && (settings[i.dataset.n] = Number(i.value)));
-          this.shadowRoot.querySelectorAll("[data-s]").forEach((i) => (settings[i.dataset.s] = i.value.trim()));
+          this.shadowRoot.querySelectorAll("[data-u]").forEach((i) => (settings[i.dataset.u] = i.value.trim()));
           this.shadowRoot.querySelectorAll("[data-b]").forEach((i) => (settings[i.dataset.b] = i.checked));
           for (const k of ["plug_switch", "plug_power", "plug_energy"]) settings[k] = this._plugDraft?.[k] || "";
           await this._ws("config_save", { settings });
           this._plugDraft = null;
+          this._plugBox = null; // rebuilt from the saved settings
+          this._plugNote = "";
           await this._load();
           return this._flash("ok", "Einstellungen gespeichert.");
         }

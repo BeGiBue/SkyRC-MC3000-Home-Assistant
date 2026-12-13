@@ -42,8 +42,15 @@ def _num(state: Any) -> float | None:
         return None
 
 
-def _unit(state: Any, default: str) -> str:
-    return str(state.attributes.get("unit_of_measurement") or default).replace(" ", "")
+def _factor(state: Any, table: dict[str, float], default: str) -> float | None:
+    """Factor for the unit; case only matters to tell milli from mega."""
+    unit = str(state.attributes.get("unit_of_measurement") or default).replace(" ", "")
+    if unit in table:
+        return table[unit]
+    low = unit.lower()
+    if low.startswith("m"):
+        return None  # mW or MW, mWh or MWh: ambiguous without the case
+    return {k.lower(): v for k, v in table.items() if not k.lower().startswith("m")}.get(low)
 
 
 class Plug:
@@ -107,8 +114,6 @@ class Plug:
         if ids:
             self._unsubs.append(async_track_state_change_event(self.hass, ids, self._changed))
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._action))
-        if self.is_off and self.mgr.data["sessions"]:
-            self.mgr.power_lost()  # switched off while Home Assistant was down
         if self.off_at and not self._off_timer and self.switch and self._s.get("plug_auto_off"):
             # planned before a restart: check again once the charger was read
             self._arm(max(self.off_at - time.time(), RETRY_S))
@@ -141,7 +146,7 @@ class Plug:
         ent = self._s.get("plug_power")
         st = self.hass.states.get(ent) if ent else None
         val = _num(st)
-        factor = POWER_FACTOR.get(_unit(st, "W")) if val is not None else None
+        factor = _factor(st, POWER_FACTOR, "W") if val is not None else None
         return None if factor is None else val * factor
 
     def energy_wh(self) -> float | None:
@@ -150,7 +155,7 @@ class Plug:
         if ent:
             st = self.hass.states.get(ent)
             val = _num(st)
-            factor = ENERGY_FACTOR.get(_unit(st, "kWh")) if val is not None else None
+            factor = _factor(st, ENERGY_FACTOR, "kWh") if val is not None else None
             return None if factor is None else val * factor
         if self._s.get("plug_power"):
             self._integrate(time.time(), self._power_w())
@@ -198,7 +203,9 @@ class Plug:
             if new.state == "on" and old is not None and old.state == "off":
                 self.new_batch()
                 self.mgr.wake()
-            elif new.state == "off" and (old is None or old.state != "off"):
+            elif new.state == "off" and old is not None and old.state == "on":
+                # only a real on -> off; a plug that reports "off" while it starts
+                # up must not end the runs (they end at the next read otherwise)
                 self.cancel_off()
                 self._st["had_done"] = False
                 self.mgr.power_lost()
@@ -218,7 +225,7 @@ class Plug:
 
     # ------------------------------------------------------------ switching
 
-    async def turn(self, on: bool) -> None:
+    async def turn(self, on: bool, not_after: float | None = None) -> None:
         if not self.switch:
             raise HomeAssistantError("Keine Steckdose eingerichtet")
         self.cancel_off()
@@ -229,6 +236,12 @@ class Plug:
             return
         # no start may slip in between saving and cutting the power
         async with self.mgr.start_lock:
+            if not_after is not None and any(
+                sess.get("started", 0) > not_after for sess in self.mgr.data["sessions"].values()
+            ):
+                # a start got in while the button was on its way
+                self.mgr.send_plain("Ladegerät bleibt an", "Gerade wurde ein Schacht gestartet. Zum Ausschalten bitte die Karte öffnen.")
+                return
             self._switching_off = True
             try:
                 await self.mgr.flush()
@@ -241,14 +254,14 @@ class Plug:
 
     # ------------------------------------------------------------ notification action
 
-    def offer(self) -> list[dict[str, str]] | None:
+    def offer(self, kind: str = "error") -> list[dict[str, str]] | None:
         """Action for a notification; each one has its own id."""
         if not self.switch:
             return None
         seq = int(self._st.get("offer_seq", 0)) + 1
         self._st["offer_seq"] = seq
         offers = self._st.setdefault("offers", {})
-        offers[str(seq)] = {"ts": time.time(), "switch": self.switch}
+        offers[str(seq)] = {"ts": time.time(), "switch": self.switch, "kind": kind}
         for k in sorted(offers, key=int)[:-OFFERS_KEPT]:
             offers.pop(k)
         self.mgr.save()
@@ -267,6 +280,9 @@ class Plug:
         sent = offer["ts"]
         if sent < float(self._st.get("power_on", 0)):
             return  # switched off and on since then: a new round
+        if offer.get("kind") == "lost" and self.mgr.connected:
+            self.mgr.send_plain("Ladegerät bleibt an", "Die Verbindung ist wieder da, die Ladung läuft weiter.")
+            return
         newer = sorted(s + 1 for s, sess in self.mgr.data["sessions"].items() if sess.get("started", 0) > sent)
         manual = [s + 1 for s, st in self.mgr.statuses.items() if st.is_working and s not in self.mgr.data["sessions"]]
         if manual and not newer:
@@ -281,11 +297,18 @@ class Plug:
             )
             return
         _LOGGER.info("Charger switched off from a notification")
-        self.hass.async_create_task(self._off_from_action())
+        self.hass.async_create_task(self._off_from_action(sent))
 
-    async def _off_from_action(self) -> None:
+    @callback
+    def drop_lost_offers(self) -> None:
+        """The charger answers again: "connection lost" buttons are void."""
+        offers = self._st.get("offers", {})
+        for k in [k for k, o in offers.items() if isinstance(o, dict) and o.get("kind") == "lost"]:
+            offers.pop(k)
+
+    async def _off_from_action(self, sent: float) -> None:
         try:
-            await self.turn(False)
+            await self.turn(False, not_after=sent)
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Switch-off from notification failed", exc_info=True)
 

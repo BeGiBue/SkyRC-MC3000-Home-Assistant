@@ -393,3 +393,46 @@ async def test_program_suggestion(hass, setup):
     mgr.data["cells"][code]["tests"][0]["ts"] -= 400 * 86400  # overdue
     assert mgr.cells_index()[code]["suggest"] == "test"
     assert mgr.cells_index()[code]["suggest_why"].startswith("Test fällig seit ")
+
+
+async def test_lost_button_void_after_reconnect(hass, setup):
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    notify = async_mock_service(hass, "notify", "mobile_app_test")
+    calls = await _plug(hass, mgr, notify_targets=["mobile_app_test"])
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
+    fake.connected = False
+    mgr._check_lost()
+    mgr._lost_since -= 200
+    mgr._check_lost()
+    action = _off_action(notify)
+    fake.connected = True
+    mgr._check_lost()  # back: the button is void
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    assert calls == [] and mgr.data["sessions"]
+
+
+async def test_units_lowercase(hass, setup):
+    mgr = setup.runtime_data
+    hass.states.async_set(PW, "20", {"unit_of_measurement": "w"})
+    hass.states.async_set(EN, "2", {"unit_of_measurement": "kwh"})
+    mgr.save_config(None, {"plug_power": PW, "plug_energy": EN})
+    assert mgr.plug._power_w() == 20
+    assert mgr.plug.energy_wh() == 2000
+    hass.states.async_set(PW, "20", {"unit_of_measurement": "mw"})
+    assert mgr.plug._power_w() is None  # milli or mega? unclear
+
+
+async def test_plug_off_at_startup_keeps_runs(hass, setup):
+    mgr = setup.runtime_data
+    await _plug(hass, mgr)
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
+    hass.states.async_remove(SW)
+    hass.states.async_set(SW, "off")  # None -> off, as while a plug integration starts
+    await hass.async_block_till_done()
+    assert mgr.data["sessions"]

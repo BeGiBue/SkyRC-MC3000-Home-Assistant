@@ -758,7 +758,7 @@ class MC3000Card extends HTMLElement {
     // why the test is suggested, in short, one per cell
     const why = reqs.map((r) => {
       const c = r.cell ? this._state.cells?.[r.cell] : null;
-      const text = c ? c.suggest_why : "ohne Nummer, kein Testverlauf";
+      const text = c?.suggest_why || "";
       return reqs.length > 1 ? `${r.cell || `S${r.slot + 1}`}: ${text}` : text;
     });
 
@@ -767,7 +767,7 @@ class MC3000Card extends HTMLElement {
       h += `<button class="k tile${a.key === sug ? " sug" : ""}" data-a="act" data-k="${a.key}">${esc(a.label)}${
         a.key === sug
           ? `<span class="sugl">Vorschlag</span>${
-              sug === "test" ? `<ul class="sugw">${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""
+              sug === "test" ? `<ul class="sugw">${why.filter(Boolean).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""
             }`
           : ""
       }</button>`;

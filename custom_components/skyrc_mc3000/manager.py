@@ -108,8 +108,9 @@ def _current_verdict(family: str, st: p.SlotStatus, want_ma: int, power_limited:
         return "ok"  # constant-voltage phase, current falls on purpose
     if family == "li" and st.status == p.STATUS_CHARGE and st.voltage_mv < LI_SOFT_CHARGE_MV and have > 0:
         # deeply discharged: the charger's own soft charge uses a small current
-        # until the cell passes its threshold (device setting "Soft Charge")
-        return "ok"
+        # until the cell passes its threshold (device setting "Soft Charge").
+        # Keep reading, so a current that later turns out too high is caught.
+        return "soft"
     return "wait"  # still ramping up; too low if it stays like this
 
 
@@ -256,6 +257,8 @@ class MC3000Manager:
     @callback
     def _check_lost(self) -> None:
         """Tell once when the charger stays out of reach during a run."""
+        if self.connected and self._lost_sent:
+            self.plug.drop_lost_offers()
         if self.connected or not self.data["sessions"] or self.plug.is_off or self.plug.switching_off:
             self._lost_since = None
             self._lost_sent = False
@@ -272,7 +275,7 @@ class MC3000Manager:
                 f"Seit {mins} min keine Verbindung zum Ladegerät, {_slots_text(slots, 'lief', 'liefen')} noch. "
                 "Ist der Bluetooth-Proxy erreichbar?",
             )
-            actions = self.plug.offer()
+            actions = self.plug.offer("lost")
             self.send_plain(
                 "Ladegerät nicht erreichbar",
                 f"Seit {mins} min · {_slots_text(slots, 'lief', 'liefen')} noch.",
@@ -1026,8 +1029,10 @@ class MC3000Manager:
                             else pl.params.charge_ma
                         )
                         verdict = _current_verdict(model.family, st, want, power_limited)
-                        if verdict == "wait" and not last_try:
+                        if verdict in ("wait", "soft") and not last_try:
                             continue
+                        if verdict == "soft":
+                            verdict = "ok"
                         if verdict != "ok":
                             reason = (
                                 f"Lader hat das Profil nicht übernommen: "
@@ -1179,7 +1184,8 @@ class MC3000Manager:
             if not c.get("tests"):
                 why = "noch nie getestet"
             elif due["test_charges_left"] == 0:
-                why = f"{int(c.get('charges_since_test', 0))} Ladungen seit dem letzten Test"
+                n = int(c.get("charges_since_test", 0))
+                why = f"{n} {'Ladung' if n == 1 else 'Ladungen'} seit dem letzten Test"
             elif due["test_ts"] <= time.time():
                 why = f"Test fällig seit {day(due['test_ts'])}"
             else:
