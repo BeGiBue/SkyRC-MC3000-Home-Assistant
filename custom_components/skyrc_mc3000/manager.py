@@ -1017,7 +1017,7 @@ class MC3000Manager:
                             continue
                         reason = "Schacht ist nicht angelaufen"
                 elif st.is_working:
-                    lo, hi = r.RUNNING_WINDOW[model.family]
+                    lo, hi = r.chemistry_of(model).running_window
                     if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
                         reason = "Lader hat das Profil nicht übernommen"
                     elif not lo <= st.voltage_mv <= hi:
@@ -1215,13 +1215,13 @@ class MC3000Manager:
         overrides = payload.get("overrides", cell.get("overrides", {})) or {}
         clean: dict[str, dict[str, int]] = {}
         for action, fields in overrides.items():
-            if action not in r.FAMILY_ACTIONS[model.family]:
+            if action not in r.actions_for(model):
                 continue
             vals = {k: int(v) for k, v in (fields or {}).items() if k in r.EDITABLE_FIELDS and v not in (None, "")}
             if vals:
                 clean[action] = vals
         # validate every action with the new values before saving
-        for action in r.FAMILY_ACTIONS[model.family]:
+        for action in r.actions_for(model):
             r.compute_params(model, cap, action, self.data["rules"], clean.get(action))
         cell.update(
             nominal_mah=nominal,
@@ -1268,7 +1268,7 @@ class MC3000Manager:
     def preview(self, model_key: str, capacity: int, overrides: dict[str, Any]) -> dict[str, Any]:
         model = r.MODELS[model_key]
         out = {}
-        for action in r.FAMILY_ACTIONS[model.family]:
+        for action in r.actions_for(model):
             rule = r.compute_params(model, capacity, action, self.data["rules"])
             ov = (overrides or {}).get(action) or {}
             try:
@@ -1306,14 +1306,14 @@ class MC3000Manager:
             t = new.get(c["model"])
             if t is None:
                 raise ValueError(f"Typ {c['model']} wird noch von {code} benutzt")
-            if r.CHEM_BY_NAME[t["chem"]][0] != r.MODELS[c["model"]].family:
-                raise ValueError(f"{c['model']}: Akkufamilie kann nicht geändert werden, {code} existiert")
+            if r.CHEM_BY_NAME[t["chem"]][0] != r.MODELS[c["model"]].chemistry:
+                raise ValueError(f"{c['model']}: Akkuchemie kann nicht geändert werden, {code} existiert")
         old_types = self.data["types"]
         r.set_models(clean)
         try:
             for code, c in self.data["cells"].items():
                 m = r.MODELS[c["model"]]
-                for a in r.FAMILY_ACTIONS[m.family]:
+                for a in r.actions_for(m):
                     r.compute_params(m, int(c["capacity_mah"]), a, self.data["rules"], c.get("overrides", {}).get(a))
         except ValueError as err:
             r.set_models(old_types)
@@ -1343,7 +1343,7 @@ class MC3000Manager:
             # make sure every cell still validates with the new rules
             for code, c in self.data["cells"].items():
                 m = r.MODELS[c["model"]]
-                for a in r.FAMILY_ACTIONS[m.family]:
+                for a in r.actions_for(m):
                     try:
                         r.compute_params(m, int(c["capacity_mah"]), a, merged, c.get("overrides", {}).get(a))
                     except ValueError as err:
@@ -1498,7 +1498,7 @@ class MC3000Manager:
             "banners": self.data["errors"] + self.banners,
             "models": [
                 {"key": m.key, "label": m.label, "family": m.family, "numbered": m.numbered,
-                 "actions": [{"key": a, "label": r.ACTION_LABEL[a]} for a in r.FAMILY_ACTIONS[m.family]]}
+                 "actions": [{"key": a, "label": r.ACTION_LABEL[a]} for a in r.actions_for(m)]}
                 for m in r.MODELS.values()
             ],
             "cells": self.cells_index(),

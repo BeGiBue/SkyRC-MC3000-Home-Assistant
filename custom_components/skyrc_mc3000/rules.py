@@ -24,34 +24,10 @@ MIN_MA = 50
 
 # ---------------------------------------------------------------- families
 
+# A family is the charging algorithm the integration reasons about (forecast,
+# start checks): Ni = constant current with voltage peak, Li = CC-CV.
 FAMILY_NI = "ni"
 FAMILY_LI = "li"
-
-# Plausible resting voltage before a start, per family (mV).
-VOLTAGE_WINDOW = {
-    FAMILY_NI: (500, 1550),
-    FAMILY_LI: (2500, 4250),
-}
-
-def voltage_reason(mv: int, model: BatteryModel) -> str:
-    """Why a voltage does not fit; for deeply discharged Li-Ion with a hint."""
-    text = f"{_v(mv)} passt nicht zu {model.label}"
-    if model.family == FAMILY_LI and 0 < mv < VOLTAGE_WINDOW[FAMILY_LI][0]:
-        text += (
-            ". Tiefentladen: Die Zelle kann beschädigt sein und wird nicht automatisch geladen. "
-            "Nur unter Aufsicht direkt am Lader wiederbeleben, sonst aussortieren"
-        )
-    return text
-
-
-# Plausible voltage in the first seconds of a run (mV), checked after start
-# because the charger reports stale values in standby.
-RUNNING_WINDOW = {
-    FAMILY_NI: (800, 1850),
-    FAMILY_LI: (2500, 4350),
-}
-
-FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion"}
 
 ACTION_CHARGE = "charge"
 ACTION_FAST = "fast"
@@ -67,10 +43,86 @@ ACTION_LABEL = {
     ACTION_TEST: "Kapazitätstest",
 }
 
-FAMILY_ACTIONS = {
-    FAMILY_NI: [ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_TEST],
-    FAMILY_LI: [ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST],
+# ---------------------------------------------------------------- chemistries
+
+# A chemistry has its own rule set (keys "<key>_charge_c" …) and limits.
+# Defaults and ranges follow the voltage table of the MC3000 manual V1.30;
+# where the integration is stricter than the charger, that is noted.
+
+
+@dataclass(frozen=True, slots=True)
+class Chemistry:
+    key: str  # rule prefix, e.g. "li"
+    label: str
+    family: str
+    actions: tuple[str, ...]
+    rates: tuple[float, float, float]  # gentle, normal, fast in C
+    test_c: float  # discharge in the capacity test
+    charge_mv: tuple[int, int, int]  # default, min, max
+    discharge_mv: tuple[int, int, int]  # default, min, max (test end)
+    voltage_window: tuple[int, int]  # resting voltage before a start
+    running_window: tuple[int, int]  # voltage in the first seconds of a run
+    weak_pct: int  # below this share of the nominal capacity a cell is weak
+    storage_mv: tuple[int, int, int] | None = None  # default, min, max
+    term_ma: int | None = None  # CC-CV: minimum stop current
+    delta_v: bool = False  # Ni: -dV setting (0 = 0dV)
+
+
+CHEMISTRIES: dict[str, Chemistry] = {
+    "ni": Chemistry(
+        "ni", "NiMH / Eneloop", FAMILY_NI,
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_TEST),
+        (0.5, 0.75, 1.0), 0.2,
+        (1650, 1470, 1800), (1000, 500, 1100),
+        (500, 1550), (800, 1850), 75, delta_v=True,
+    ),
+    "li": Chemistry(
+        "li", "Li-Ion 4,2 V", FAMILY_LI,
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
+        (0.3, 0.5, 1.0), 0.2,
+        # the charger allows up to 4.25 V; the integration stays at 4.20 V
+        (4200, 4000, 4200), (3000, 2500, 3300),
+        (2500, 4250), (2500, 4350), 80,
+        storage_mv=(3800, 3600, 4000), term_ma=100,
+    ),
 }
+
+# Charger types a battery type can use: name -> (chemistry, charger code).
+CHEM_BY_NAME = {
+    "eneloop": ("ni", Chem.ENELOOP),
+    "nimh": ("ni", Chem.NIMH),
+    "liion": ("li", Chem.LIION),
+}
+CHEM_LABEL = {
+    "eneloop": "NiMH (Eneloop-Typ)",
+    "nimh": "NiMH",
+    "liion": "Li-Ion 4,2 V",
+}
+
+# Old names, derived from the table (used across the integration).
+VOLTAGE_WINDOW = {c.family: c.voltage_window for c in CHEMISTRIES.values()}
+RUNNING_WINDOW = {c.family: c.running_window for c in CHEMISTRIES.values()}
+FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion"}
+
+
+def chemistry_of(model: BatteryModel) -> Chemistry:
+    return CHEMISTRIES[model.chemistry]
+
+
+def actions_for(model: BatteryModel) -> tuple[str, ...]:
+    return chemistry_of(model).actions
+
+
+def voltage_reason(mv: int, model: BatteryModel) -> str:
+    """Why a voltage does not fit; for deeply discharged Li-Ion with a hint."""
+    text = f"{_v(mv)} passt nicht zu {model.label}"
+    if model.family == FAMILY_LI and 0 < mv < chemistry_of(model).voltage_window[0]:
+        text += (
+            ". Tiefentladen: Die Zelle kann beschädigt sein und wird nicht automatisch geladen. "
+            "Nur unter Aufsicht direkt am Lader wiederbeleben, sonst aussortieren"
+        )
+    return text
+
 
 # Fields a user may override per cell and action.
 EDITABLE_FIELDS = (
@@ -92,18 +144,8 @@ class BatteryModel:
     numbered: bool = True  # False: only offered via "ohne Nr."
     max_ma: int | None = None  # max charge current from the datasheet
     test_cut_mv: int | None = None  # end voltage of the capacity test
+    chemistry: str = "ni"  # key in CHEMISTRIES
 
-
-CHEM_BY_NAME = {
-    "eneloop": (FAMILY_NI, Chem.ENELOOP),
-    "nimh": (FAMILY_NI, Chem.NIMH),
-    "liion": (FAMILY_LI, Chem.LIION),
-}
-CHEM_LABEL = {
-    "eneloop": "NiMH (Eneloop-Typ)",
-    "nimh": "NiMH",
-    "liion": "Li-Ion 4,2 V",
-}
 
 # Starting set; the user defines their own in the panel ("Akkutypen").
 DEFAULT_TYPES: list[dict[str, Any]] = [
@@ -117,7 +159,11 @@ DEFAULT_TYPES: list[dict[str, Any]] = [
     {"key": "21", "label": "21700 Li-Ion", "chem": "liion", "mah": 5000, "max_ma": 3000},
 ]
 
-TEST_CUT_RANGE = {FAMILY_NI: (900, 1100), FAMILY_LI: (2500, 3300)}
+
+def test_cut_range(chem_name: str) -> tuple[int, int]:
+    c = CHEMISTRIES[CHEM_BY_NAME[chem_name][0]]
+    return c.discharge_mv[1], c.discharge_mv[2]
+
 
 KEY_RE = re.compile(r"^[A-Za-z0-9]{1,12}$")
 
@@ -125,16 +171,17 @@ MODELS: dict[str, BatteryModel] = {}
 
 
 def _model_from(t: dict[str, Any]) -> BatteryModel:
-    fam, chem = CHEM_BY_NAME[t["chem"]]
+    key, chem = CHEM_BY_NAME[t["chem"]]
     return BatteryModel(
         str(t["key"]),
         str(t["label"]),
-        fam,
+        CHEMISTRIES[key].family,
         chem,
         int(t["mah"]),
         bool(t.get("numbered", True)),
         int(t["max_ma"]) if t.get("max_ma") else None,
         int(t["test_cut_mv"]) if t.get("test_cut_mv") else None,
+        key,
     )
 
 
@@ -154,8 +201,7 @@ def validate_types(types: list[dict[str, Any]]) -> None:
         if t.get("max_ma") and not MIN_MA <= int(t["max_ma"]) <= 20000:
             raise ValueError(f"{key}: max. Ladestrom muss zwischen 50 und 20000 mA liegen")
         if t.get("test_cut_mv"):
-            fam = CHEM_BY_NAME[t["chem"]][0]
-            lo, hi = TEST_CUT_RANGE[fam]
+            lo, hi = test_cut_range(t["chem"])
             if not lo <= int(t["test_cut_mv"]) <= hi:
                 raise ValueError(f"{key}: Testende muss zwischen {lo} und {hi} mV liegen")
         if not 100 <= int(t.get("mah", 0)) <= 10000:
@@ -180,47 +226,86 @@ def set_models(types: list[dict[str, Any]]) -> None:
 
 set_models(DEFAULT_TYPES)
 
-# Default rule settings, editable in the panel ("Profile & Regeln").
-DEFAULT_RULES: dict[str, Any] = {
-    "li_charge_c": 0.3,
-    "li_fast_c": 0.5,
-    "li_turbo_c": 1.0,
-    "li_term_ma": 100,
-    "li_test_c": 0.2,
-    "li_charge_cut_mv": 4200,
-    "li_discharge_cut_mv": 3000,  # manual V1.20 default
-    "li_storage_mv": 3800,
-    "ni_charge_c": 0.5,
-    "ni_fast_c": 0.75,
-    "ni_turbo_c": 1.0,
-    "ni_test_c": 0.2,
-    "ni_charge_cut_mv": 1650,
-    "ni_discharge_cut_mv": 1000,
-    "ni_delta_v_mv": 0,  # manual V1.20: 0dV as the default, -dV only to top off
+
+def _chem_rules(c: Chemistry) -> tuple[dict[str, Any], dict[str, tuple[float, float]]]:
+    """Rule defaults and ranges of one chemistry."""
+    k = c.key
+    d: dict[str, Any] = {
+        f"{k}_charge_c": c.rates[0], f"{k}_fast_c": c.rates[1], f"{k}_turbo_c": c.rates[2],
+        f"{k}_test_c": c.test_c,
+        f"{k}_charge_cut_mv": c.charge_mv[0], f"{k}_discharge_cut_mv": c.discharge_mv[0],
+    }
+    rg: dict[str, tuple[float, float]] = {
+        f"{k}_charge_c": (0.1, 1.0), f"{k}_fast_c": (0.1, 1.0), f"{k}_turbo_c": (0.1, 1.0),
+        f"{k}_test_c": (0.1, 0.5),
+        f"{k}_charge_cut_mv": c.charge_mv[1:], f"{k}_discharge_cut_mv": c.discharge_mv[1:],
+    }
+    if c.storage_mv:
+        d[f"{k}_storage_mv"] = c.storage_mv[0]
+        rg[f"{k}_storage_mv"] = c.storage_mv[1:]
+    if c.term_ma is not None:
+        d[f"{k}_term_ma"] = c.term_ma
+        rg[f"{k}_term_ma"] = (50, 500)
+    if c.delta_v:
+        d[f"{k}_delta_v_mv"] = 0  # manual: 0dV as the default, -dV only to top off
+        rg[f"{k}_delta_v_mv"] = (0, 20)
+    d[f"weak_{k}_pct"] = c.weak_pct
+    rg[f"weak_{k}_pct"] = (10, 100)
+    return d, rg
+
+
+# Default rule settings, editable in the panel ("Profile & Regeln"):
+# one set per chemistry plus general ones.
+DEFAULT_RULES: dict[str, Any] = {}
+RULE_RANGES: dict[str, tuple[float, float]] = {}
+for _c in CHEMISTRIES.values():
+    _d, _rg = _chem_rules(_c)
+    DEFAULT_RULES.update(_d)
+    RULE_RANGES.update(_rg)
+DEFAULT_RULES.update({
     "temp_cut_c": 45,
     "capacity_cut_factor": 1.2,
     "test_rest_min": 60,
     "time_limit_factor": 1.5,
-    "weak_li_pct": 80,
-    "weak_ni_pct": 75,
     "weak_ir_rise_pct": 50,
     "weak_ir_type_pct": 50,
     "weak_ir_type_hits": 2,
-}
-
-
-# Allowed range per rule, checked when rules are saved.
-RULE_RANGES: dict[str, tuple[float, float]] = {
-    "li_charge_c": (0.1, 1.0), "li_fast_c": (0.1, 1.0), "li_turbo_c": (0.1, 1.0),
-    "li_term_ma": (50, 500), "li_test_c": (0.1, 0.5),
-    "li_charge_cut_mv": (4000, 4200), "li_discharge_cut_mv": (2500, 3300), "li_storage_mv": (3600, 4000),
-    "ni_charge_c": (0.1, 1.0), "ni_fast_c": (0.1, 1.0), "ni_turbo_c": (0.1, 1.0), "ni_test_c": (0.1, 0.5),
-    "ni_charge_cut_mv": (1470, 1800), "ni_discharge_cut_mv": (900, 1100), "ni_delta_v_mv": (0, 20),
+})
+RULE_RANGES.update({
     "temp_cut_c": (20, 50), "capacity_cut_factor": (1.0, 1.5), "test_rest_min": (0, 120),
     "time_limit_factor": (1.1, 3.0),
-    "weak_li_pct": (10, 100), "weak_ni_pct": (10, 100), "weak_ir_rise_pct": (10, 500),
-    "weak_ir_type_pct": (10, 500), "weak_ir_type_hits": (1, 3),
+    "weak_ir_rise_pct": (10, 500), "weak_ir_type_pct": (10, 500), "weak_ir_type_hits": (1, 3),
+})
+
+# Rule fields of a chemistry with their German labels, for the panel.
+RULE_FIELD_LABELS = {
+    "charge_c": "Schonend laden (C)",
+    "fast_c": "Normal laden (C)",
+    "turbo_c": "Schnell laden (C)",
+    "term_ma": "Ladeschluss-Strom mindestens (mA, sonst 10 %)",
+    "test_c": "Test-Entladen (C)",
+    "charge_cut_mv": "Ladeschluss (mV)",
+    "discharge_cut_mv": "Testende, falls beim Typ leer (mV)",
+    "storage_mv": "Lagerspannung (mV)",
+    "delta_v_mv": "−ΔV (mV, 0 = 0dV)",
 }
+
+
+def chemistries_view() -> list[dict[str, Any]]:
+    """Chemistries with their rule fields (key, label, range) for the panel."""
+    out = []
+    for c in CHEMISTRIES.values():
+        fields = []
+        for name, label in RULE_FIELD_LABELS.items():
+            key = f"{c.key}_{name}"
+            if key in DEFAULT_RULES:
+                fields.append({"key": key, "label": label, "min": RULE_RANGES[key][0], "max": RULE_RANGES[key][1]})
+        out.append({
+            "key": c.key, "label": c.label, "family": c.family, "fields": fields,
+            "weak_key": f"weak_{c.key}_pct",
+            "actions": [{"key": a, "label": ACTION_LABEL[a]} for a in c.actions],
+        })
+    return out
 
 
 def check_rule(key: str, value: Any) -> float | int:
@@ -251,8 +336,9 @@ def compute_params(
 ) -> ProfileParams:
     """Profile parameters for one cell and action, overrides applied last."""
     r = {**DEFAULT_RULES, **(rules or {})}
-    if action not in FAMILY_ACTIONS[model.family]:
+    if action not in actions_for(model):
         raise ValueError(f"Aktion {action} gibt es für {model.label} nicht")
+    ck = model.chemistry
     cap = int(capacity_mah)
     cap_cut = int(cap * float(r["capacity_cut_factor"]))
     temp = int(r["temp_cut_c"])
@@ -260,39 +346,39 @@ def compute_params(
     rate_key = {ACTION_FAST: "fast", ACTION_TURBO: "turbo"}.get(action, "charge")
 
     if model.family == FAMILY_NI:
-        charge = _round_ma(cap * r[f"ni_{rate_key}_c"], max_charge)
-        dis = _round_ma(cap * r["ni_test_c"], MAX_DISCHARGE_MA)
+        charge = _round_ma(cap * r[f"{ck}_{rate_key}_c"], max_charge)
+        dis = _round_ma(cap * r[f"{ck}_test_c"], MAX_DISCHARGE_MA)
         p = ProfileParams(
             chem=model.chem,
             mode=Mode.CHARGE,
             capacity_mah=cap_cut,
             charge_ma=charge,
             discharge_ma=dis,
-            charge_cut_mv=int(r["ni_charge_cut_mv"]),
-            discharge_cut_mv=model.test_cut_mv or int(r["ni_discharge_cut_mv"]),
+            charge_cut_mv=int(r[f"{ck}_charge_cut_mv"]),
+            discharge_cut_mv=model.test_cut_mv or int(r[f"{ck}_discharge_cut_mv"]),
             charge_term_ma=50,
             discharge_term_ma=dis,
-            delta_v_mv=int(r["ni_delta_v_mv"]),
+            delta_v_mv=int(r.get(f"{ck}_delta_v_mv", 0)),
             trickle_ma=0,  # Panasonic: no trickle charging for NiMH
             keep_mv=1000,
             temp_cut_c=temp,
         )
     elif model.family == FAMILY_LI:
-        charge = _round_ma(cap * r[f"li_{rate_key}_c"], max_charge)
-        dis = _round_ma(cap * r["li_test_c"], MAX_DISCHARGE_MA)
+        charge = _round_ma(cap * r[f"{ck}_{rate_key}_c"], max_charge)
+        dis = _round_ma(cap * r[f"{ck}_test_c"], MAX_DISCHARGE_MA)
         p = ProfileParams(
             chem=model.chem,
             mode=Mode.CHARGE,
             capacity_mah=cap_cut,
             charge_ma=charge,
             discharge_ma=dis,
-            charge_cut_mv=int(r["li_charge_cut_mv"]),
-            discharge_cut_mv=model.test_cut_mv or int(r["li_discharge_cut_mv"]),
+            charge_cut_mv=int(r[f"{ck}_charge_cut_mv"]),
+            discharge_cut_mv=model.test_cut_mv or int(r[f"{ck}_discharge_cut_mv"]),
             # manual V1.20: 10 % of the charge current; never below the
             # datasheet cut-off (Samsung 30Q: 100 mA)
-            charge_term_ma=max(int(r["li_term_ma"]), charge // 10),
+            charge_term_ma=max(int(r.get(f"{ck}_term_ma", 100)), charge // 10),
             discharge_term_ma=dis,
-            keep_mv=int(r["li_storage_mv"]),
+            keep_mv=int(r.get(f"{ck}_storage_mv", 0)),
             temp_cut_c=temp,
         )
 
@@ -319,7 +405,7 @@ def compute_params(
             setattr(p, k, int(v))
     # stop current follows the (possibly overridden) charge current
     if model.family == FAMILY_LI:
-        p.charge_term_ma = min(max(int(r["li_term_ma"]), p.charge_ma // 10), max(MIN_MA // 2, p.charge_ma // 2))
+        p.charge_term_ma = min(max(int(r.get(f"{ck}_term_ma", 100)), p.charge_ma // 10), max(MIN_MA // 2, p.charge_ma // 2))
     elif action == ACTION_TEST:
         p.charge_term_ma = p.charge_ma  # as the SkyRC app; unused for NiMH
     else:
@@ -366,24 +452,18 @@ def validate_params(model: BatteryModel, p: ProfileParams) -> None:
         raise ValueError("Zeitlimit muss zwischen 0 und 1440 Minuten liegen")
     if not MIN_MA <= p.discharge_ma <= MAX_DISCHARGE_MA:
         raise ValueError(f"Entladestrom {p.discharge_ma} mA außerhalb 50–2000 mA")
-    if model.family == FAMILY_NI:
-        if not 1470 <= p.charge_cut_mv <= 1800:
-            raise ValueError("NiMH-Ladeschluss muss zwischen 1,47 und 1,80 V liegen")
-        if not 500 <= p.discharge_cut_mv <= 1100:
-            raise ValueError("NiMH-Entladeschluss muss zwischen 0,50 und 1,10 V liegen")
-        if p.charge_ma > p.capacity_mah:
-            raise ValueError("NiMH-Ladestrom über 1,2 C")
-    elif model.family == FAMILY_LI:
-        if not 4000 <= p.charge_cut_mv <= 4200:
-            raise ValueError("Li-Ion-Ladeschluss muss zwischen 4,00 und 4,20 V liegen")
-        if not 2500 <= p.discharge_cut_mv <= 3300:
-            raise ValueError("Li-Ion-Entladeschluss muss zwischen 2,50 und 3,30 V liegen")
-        if not 3600 <= p.keep_mv <= 4000:
-            raise ValueError("Lagerspannung muss zwischen 3,60 und 4,00 V liegen")
-        if p.charge_ma > p.capacity_mah:
-            raise ValueError("Li-Ion-Ladestrom über 1,2 C")
-    else:
+    c = CHEMISTRIES.get(model.chemistry)
+    if c is None:
         raise ValueError(f"Unbekannte Akkuchemie für {model.label}")
+    name = c.label
+    if not c.charge_mv[1] <= p.charge_cut_mv <= c.charge_mv[2]:
+        raise ValueError(f"{name}: Ladeschluss muss zwischen {_v(c.charge_mv[1])} und {_v(c.charge_mv[2])} liegen")
+    if not c.discharge_mv[1] <= p.discharge_cut_mv <= c.discharge_mv[2]:
+        raise ValueError(f"{name}: Entladeschluss muss zwischen {_v(c.discharge_mv[1])} und {_v(c.discharge_mv[2])} liegen")
+    if c.storage_mv and not c.storage_mv[1] <= p.keep_mv <= c.storage_mv[2]:
+        raise ValueError(f"Lagerspannung muss zwischen {_v(c.storage_mv[1])} und {_v(c.storage_mv[2])} liegen")
+    if p.charge_ma > p.capacity_mah:
+        raise ValueError(f"{name}: Ladestrom über 1,2 C")
     # the datasheet limit of the type also binds manual values
     if model.max_ma and p.charge_ma > model.max_ma:
         raise ValueError(f"Ladestrom {p.charge_ma} mA über dem Maximum von {model.label} ({model.max_ma} mA)")
@@ -480,9 +560,8 @@ def weak_reasons(
     """Why a cell counts as weak; empty list if it does not."""
     r = {**DEFAULT_RULES, **(rules or {})}
     h = cell_health(cell)
-    fam = MODELS[cell["model"]].family
     out = []
-    limit = r["weak_ni_pct"] if fam == FAMILY_NI else r["weak_li_pct"]
+    limit = r[f"weak_{MODELS[cell['model']].chemistry}_pct"]
     if h["health_pct"] is not None and h["health_pct"] < limit:
         out.append("capacity")
     irs = [x for x in cell.get("ir", []) if x]
@@ -588,7 +667,7 @@ def plan_start(
             plan.reason = "Akkutyp fehlt"
             continue
         model = MODELS[model_key]
-        if action not in FAMILY_ACTIONS[model.family]:
+        if action not in actions_for(model):
             plan.reason = f"{ACTION_LABEL.get(action, action)} gibt es für {model.label} nicht"
             continue
         if st is None:
@@ -600,7 +679,7 @@ def plan_start(
         if not st.occupied:
             plan.reason = "Schacht ist leer"
             continue
-        lo, hi = VOLTAGE_WINDOW[model.family]
+        lo, hi = chemistry_of(model).voltage_window
         if not st.stale and not lo <= st.voltage_mv <= hi:
             plan.reason = voltage_reason(st.voltage_mv, model)
             continue
@@ -631,7 +710,7 @@ def common_actions(model_keys: list[str]) -> list[str]:
     """Actions every given model supports, in display order."""
     if not model_keys:
         return []
-    sets = [FAMILY_ACTIONS[MODELS[m].family] for m in model_keys if m in MODELS]
+    sets = [actions_for(MODELS[m]) for m in model_keys if m in MODELS]
     if not sets:
         return []
     return [a for a in sets[0] if all(a in s for s in sets[1:])]

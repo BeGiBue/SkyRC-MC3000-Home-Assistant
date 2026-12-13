@@ -38,3 +38,16 @@ def test_ir_type_hits_setting():
 
 def test_own_rise_still_works():
     assert r.weak_reasons(cell(ir=[40, 40, 40, 70, 70, 70])) == ["ir_rise"]
+
+
+def test_rules_per_chemistry():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    r.set_models([dict(t) for t in r.DEFAULT_TYPES])
+    view = {c["key"]: c for c in r.chemistries_view()}
+    assert set(view) == {"ni", "li"}
+    assert {f["key"] for f in view["li"]["fields"]} >= {"li_charge_c", "li_storage_mv", "li_term_ma"}
+    assert "ni_delta_v_mv" in {f["key"] for f in view["ni"]["fields"]}
+    # old flat rule names keep working, so stored settings need no migration
+    assert r.DEFAULT_RULES["li_charge_c"] == 0.3 and r.DEFAULT_RULES["weak_ni_pct"] == 75
+    assert r.MODELS["AA"].chemistry == "ni" and r.MODELS["18"].chemistry == "li"

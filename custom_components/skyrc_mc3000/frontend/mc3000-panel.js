@@ -16,25 +16,17 @@ const FIELD_LABEL = {
 const RESULT_DE = { done: "fertig", error: "Fehler", aborted: "abgebrochen", stopped: "gestoppt" };
 const ACTION_DE = { charge: "Schonend laden", fast: "Normal laden", turbo: "Schnell laden", storage: "Lagerspannung", test: "Kapazitätstest" };
 const codeOf = (key, n) => `${key}${/\d$/.test(key) ? "-" : ""}${String(n).padStart(2, "0")}`;
+// Rules that apply to every chemistry; the per-chemistry ones come from the
+// backend (config_get "chemistries").
 const RULE_LABELS = [
-  ["Li-Ion (18650, 21700)", [
-    ["li_charge_c", "Schonend laden (C)"], ["li_fast_c", "Normal laden (C)"], ["li_turbo_c", "Schnell laden (C)"],
-    ["li_term_ma", "Ladeschluss-Strom mindestens (mA, sonst 10 %)"], ["li_test_c", "Test-Entladen (C)"],
-    ["li_charge_cut_mv", "Ladeschluss (mV)"], ["li_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["li_storage_mv", "Lagerspannung (mV)"],
-  ]],
-  ["NiMH (Ladertyp Eneloop oder NiMH)", [
-    ["ni_charge_c", "Schonend laden (C)"], ["ni_fast_c", "Normal laden (C)"], ["ni_turbo_c", "Schnell laden (C)"],
-    ["ni_test_c", "Test-Entladen (C)"], ["ni_charge_cut_mv", "Ladeschluss (mV)"],
-    ["ni_discharge_cut_mv", "Testende, falls beim Typ leer (mV)"], ["ni_delta_v_mv", "−ΔV (mV, 0 = 0dV)"],
-  ]],
   ["Allgemein", [
     ["temp_cut_c", "Temperaturabschaltung (°C)"], ["capacity_cut_factor", "Kapazitätsgrenze (× Kapazität)"],
     ["time_limit_factor", "Zeitlimit (× erwartete Dauer, plus 30 min)"],
     ["test_rest_min", "Pause im Kapazitätstest (min)"],
   ]],
-  ["Grenze für „schwach“", [
-    ["weak_li_pct", "Li-Ion unter (%)"], ["weak_ni_pct", "NiMH unter (%)"], ["weak_ir_rise_pct", "Innenwiderstand-Anstieg über (%)"],
-    ["weak_ir_type_pct", "Innenwiderstand über Typ-Median (%)"], ["weak_ir_type_hits", "… bei wie vielen der letzten 3 Messungen"],
+  ["Innenwiderstand", [
+    ["weak_ir_rise_pct", "Schwach bei Anstieg über (%)"],
+    ["weak_ir_type_pct", "Schwach über Typ-Median (%)"], ["weak_ir_type_hits", "… bei wie vielen der letzten 3 Messungen"],
   ]],
 ];
 
@@ -665,6 +657,13 @@ class MC3000Panel extends HTMLElement {
     const r = this._cfg.rules;
     let h = `<div class="card"><h2>Regeln für neue und bestehende Akkus</h2>
       <p class="muted">Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Werte, die du bei einem Akku von Hand eingetragen hast, bleiben davon unberührt.</p>`;
+    const field = (k, l) => `<label class="f">${esc(l)}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
+    for (const c of this._cfg.chemistries || []) {
+      h += `<h3>${esc(c.label)}</h3><div class="grid">`;
+      for (const f of c.fields) h += field(f.key, f.label);
+      h += field(c.weak_key, "Schwach unter (% der Nennkapazität)");
+      h += `</div>`;
+    }
     for (const [title, fields] of RULE_LABELS) {
       h += `<h3>${title}</h3><div class="grid">`;
       for (const [k, l] of fields)
