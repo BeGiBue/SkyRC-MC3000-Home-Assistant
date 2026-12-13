@@ -439,3 +439,17 @@ def test_current_verdict():
     assert _current_verdict("li", li, 1500, False) == "ok"  # CV phase
     st.current_ma = 600
     assert _current_verdict("ni", st, 1250, True) == "ok"  # power limited
+
+
+def test_current_verdict_soft_charge():
+    from custom_components.skyrc_mc3000.manager import _current_verdict
+
+    # Samsung at 2.82 V: the charger soft-charges with 150 mA instead of 920 mA
+    li = p.SlotStatus(0, 0, 0, 0, p.STATUS_CHARGE, 0, 2820, 150, 1, 27, None, 0)
+    assert _current_verdict("li", li, 920, False) == "ok"
+    li.current_ma = 0
+    assert _current_verdict("li", li, 920, False) == "wait"  # nothing flows yet
+    li.voltage_mv, li.current_ma = 3600, 150
+    assert _current_verdict("li", li, 920, False) == "wait"  # normal range: too low
+    li.voltage_mv, li.current_ma = 2820, 2000
+    assert _current_verdict("li", li, 920, False) == "high"

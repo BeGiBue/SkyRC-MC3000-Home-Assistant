@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Behoben: Start eines tief entladenen Li-Ion-Akkus (unter 3,3 V) scheiterte an der Startprüfung, weil der Lader zuerst mit kleinem Strom vorlädt („Soft Charge“). Dieser kleinere Strom gilt jetzt als richtig.
+
 ## 1.0.1
 
 - Steckdose: Schalter, Leistung und Energie wählst du über Suchfelder (Name, Raum, Gerät oder Entität). Nach der Wahl des Schalters trägt die Integration Leistung und Energie ein, wenn das Gerät genau einen passenden Sensor hat, und sagt sonst, was fehlt oder mehrdeutig ist.

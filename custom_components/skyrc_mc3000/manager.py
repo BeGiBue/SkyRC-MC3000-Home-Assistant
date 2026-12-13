@@ -33,6 +33,9 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 HISTORY_MAX = 200
+# Li-Ion below this charges with the MC3000's reduced soft-charge current;
+# the threshold itself is a device setting, so this errs on the high side
+LI_SOFT_CHARGE_MV = 3300
 VERIFY_INTERVAL_S = 2.0
 VERIFY_TRIES = 7  # about 14 s
 # Typical cell voltage while charging, for the power estimate (V).
@@ -102,6 +105,10 @@ def _current_verdict(family: str, st: p.SlotStatus, want_ma: int, power_limited:
         return "ok"
     if family == "li" and st.status == p.STATUS_CHARGE and st.voltage_mv >= 4000:
         return "ok"  # constant-voltage phase, current falls on purpose
+    if family == "li" and st.status == p.STATUS_CHARGE and st.voltage_mv < LI_SOFT_CHARGE_MV and have > 0:
+        # deeply discharged: the charger's own soft charge uses a small current
+        # until the cell passes its threshold (device setting "Soft Charge")
+        return "ok"
     return "wait"  # still ramping up; too low if it stays like this
 
 
