@@ -1,12 +1,9 @@
 name: Release-Notes
 
-# Keeps the text of every GitHub release in step with its section in
-# CHANGELOG.md, so a changed changelog also changes older releases.
+# Sets the text of every GitHub release to its section in CHANGELOG.md.
+# Started by hand only: Actions -> Release-Notes -> Run workflow.
 
 on:
-  push:
-    branches: [main]
-    paths: [CHANGELOG.md]
   workflow_dispatch:
 
 permissions:
