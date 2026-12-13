@@ -457,3 +457,24 @@ async def test_chemistry_switched_off(hass, setup):
     mgr.save_cell("AA01", {"note": "bleibt"})  # existing ones can be edited
     with pytest.raises(ValueError):
         mgr.save_types(mgr.data["types"] + [{"key": "NEU", "label": "Neu", "chem": "eneloop", "mah": 2000}])
+
+
+async def test_overlap_warning_and_new_chemistries(hass, setup):
+    from custom_components.skyrc_mc3000 import rules as r
+
+    mgr = setup.runtime_data
+    fake = FakeClient.instances[-1]
+    await _poll(hass, setup)
+    mgr.save_cell("1801", {})
+    # only NiMH and Li-Ion: no overlap at 3.71 V, no warning
+    plans = mgr.plan([{"slot": 1, "cell": "1801"}], "charge")
+    assert plans[0].ok and not any(w.startswith("Achtung") for w in plans[0].warnings)
+    mgr.save_config(None, {"chemistries": ["ni", "li", "naion", "life"]})
+    plans = mgr.plan([{"slot": 1, "cell": "1801"}], "charge")
+    w = plans[0].warnings[0]
+    assert plans[0].ok and w.startswith("Achtung") and "Na-Ion" in w
+    # every new chemistry computes valid default profiles
+    for key, c in r.CHEMISTRIES.items():
+        m = r.BatteryModel("T" + key, c.label, c.family, 0, 2000, chemistry=key)
+        for a in c.actions:
+            r.compute_params(m, 2000, a)

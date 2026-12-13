@@ -43,6 +43,7 @@ class Chem(IntEnum):
     ENELOOP = 6
     RAM = 7
     LTO = 8
+    NAION = 9  # firmware with Na-ion support (manual V1.30)
 
 
 CHEM_NAMES = {
@@ -55,6 +56,7 @@ CHEM_NAMES = {
     Chem.ENELOOP: "Eneloop",
     Chem.RAM: "RAM",
     Chem.LTO: "LTO",
+    Chem.NAION: "Na-Ion",
 }
 
 NI_CHEMS = {Chem.NIMH, Chem.NICD, Chem.ENELOOP}

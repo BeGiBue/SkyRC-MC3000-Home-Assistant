@@ -211,7 +211,8 @@ div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:in
 .btn[disabled]{opacity:.4;cursor:default}
 .disp{border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center;background:var(--raised)}
 .disp .code{font-size:28px;font-weight:500;letter-spacing:1px;min-height:36px}
-.warn{display:inline-block;background:color-mix(in srgb,var(--amber) 25%,transparent);color:var(--ink);border-radius:6px;padding:1px 6px;font-size:13px;margin-top:2px}.bad{color:var(--alarm);font-size:13px}.ok{color:var(--petrol-text)}
+.warn{display:inline-block;background:color-mix(in srgb,var(--amber) 25%,transparent);color:var(--ink);border-radius:6px;padding:1px 6px;font-size:13px;margin-top:2px}.bad{color:var(--alarm);font-size:13px}
+.warn.alert{display:block;border-left:4px solid var(--alarm);border-radius:4px;padding:8px 10px;margin:6px 0;font-size:14px;line-height:1.4;background:color-mix(in srgb,var(--alarm) 14%,transparent)}.ok{color:var(--petrol-text)}
 .ban{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:13px;background:var(--raised);border:1px solid var(--line)}
 .ban.error{border-color:var(--alarm);color:var(--alarm)}
 .ban button{margin-left:auto;background:none;border:none;color:inherit;font-size:18px;cursor:pointer;line-height:1}
@@ -794,7 +795,7 @@ class MC3000Card extends HTMLElement {
         <span class="m">${esc(p.model_label)}</span>
         ${p.ok ? `<div class="m">${esc(p.summary)}${p.last_info ? " · " + esc(p.last_info) : ""}</div>` : ""}
         ${p.ok ? "" : `<div class="bad">${esc(p.reason)}. Wird nicht gestartet.</div>`}
-        ${(p.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("")}</div>`;
+        ${(p.warnings || []).map((w) => `<div class="warn${w.startsWith("Achtung") ? " alert" : ""}">${esc(w)}</div>`).join("")}</div>`;
     }
     h += `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:10px">
       <button class="btn" data-a="start" ${any && !v.busy ? "" : "disabled"}>${v.busy ? "Starte …" : "Starten"}</button>

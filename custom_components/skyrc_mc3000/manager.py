@@ -34,13 +34,9 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 HISTORY_MAX = 200
-# Li-Ion below this charges with the MC3000's reduced soft-charge current;
-# the threshold itself is a device setting, so this errs on the high side
-LI_SOFT_CHARGE_MV = 3300
 VERIFY_INTERVAL_S = 2.0
 VERIFY_TRIES = 7  # about 14 s
 # Typical cell voltage while charging, for the power estimate (V).
-RUNNING_V = {"ni": 1.5, "li": 4.1}
 # Above this total the MC3000 may lower currents on its own.
 POWER_LIMIT_W = 40.0
 # Longest gap between two readings that still counts as "watched the whole
@@ -97,8 +93,9 @@ def _now() -> float:
     return time.time()
 
 
-def _current_verdict(family: str, st: p.SlotStatus, want_ma: int, power_limited: bool) -> str:
+def _current_verdict(chemistry: str, st: p.SlotStatus, want_ma: int, power_limited: bool) -> str:
     """'ok', 'wait' (still ramping), 'high' or 'low' for the live current."""
+    c = r.CHEMISTRIES[chemistry]
     have = st.current_ma
     if have > want_ma * 1.15 + 50:
         return "high"
@@ -106,9 +103,9 @@ def _current_verdict(family: str, st: p.SlotStatus, want_ma: int, power_limited:
         return "ok"
     if power_limited:
         return "ok"
-    if family == "li" and st.status == p.STATUS_CHARGE and st.voltage_mv >= 4000:
+    if c.cv_mv and st.status == p.STATUS_CHARGE and st.voltage_mv >= c.cv_mv:
         return "ok"  # constant-voltage phase, current falls on purpose
-    if family == "li" and st.status == p.STATUS_CHARGE and st.voltage_mv < LI_SOFT_CHARGE_MV and have > 0:
+    if c.soft_mv and st.status == p.STATUS_CHARGE and st.voltage_mv < c.soft_mv and have > 0:
         # deeply discharged: the charger's own soft charge uses a small current
         # until the cell passes its threshold (device setting "Soft Charge").
         # Keep reading, so a current that later turns out too high is caught.
@@ -247,8 +244,37 @@ class MC3000Manager:
     def notify(self) -> None:
         self._notify_listeners()
 
+    def _overlap_warning(self, slot: int, model: r.BatteryModel, cell: str | None) -> str | None:
+        """Warn when the voltage also fits another switched-on chemistry.
+
+        The start check can only compare the voltage with the chosen type. If
+        another chemistry is plausible at that voltage, a wrong number on the
+        cell would go unnoticed and the cell could be charged with the wrong
+        program.
+        """
+        st = self.statuses.get(slot)
+        if st is None or st.stale or not st.voltage_mv:
+            return None
+        others = [
+            c.label
+            for k, c in r.CHEMISTRIES.items()
+            if k != model.chemistry and self.chem_enabled(k)
+            and c.voltage_window[0] <= st.voltage_mv <= c.voltage_window[1]
+        ]
+        if not others:
+            return None
+        also = " und ".join([", ".join(others[:-1]), others[-1]] if len(others) > 1 else others)
+        who = cell or model.label
+        return (
+            f"Achtung, Akkunummer prüfen: {r._v(st.voltage_mv)} passt auch zu {also}. "
+            f"Die Spannung allein unterscheidet diese Chemien nicht sicher. Prüfe auf dem Aufkleber, "
+            f"ob der Akku in Schacht {slot + 1} wirklich {who} ({r.chemistry_of(model).label}) ist. "
+            "Mit dem falschen Programm wird er mit falscher Spannung geladen: Er kann überladen werden, "
+            "heiß werden oder Schaden nehmen."
+        )
+
     def chem_enabled(self, chemistry: str) -> bool:
-        return chemistry in self.data["settings"].get("chemistries", list(r.CHEMISTRIES))
+        return chemistry in self.data["settings"].get("chemistries", ["ni", "li"])
 
     def chem_off_reason(self, model: r.BatteryModel) -> str:
         return f"{r.CHEMISTRIES[model.chemistry].label} ist in den Einstellungen abgeschaltet"
@@ -568,7 +594,9 @@ class MC3000Manager:
         )
         now = _now()
         res = r.forecast_minutes(
-            m.family, sess["action"], params, cap, st.status, st.voltage_mv, st.current_ma,
+            # the Li-Ion voltage curve fits 4.2 V cells only; other chemistries
+            # get the upper bound from empty to the capacity cut
+            r.FAMILY_LI if r.chemistry_of(m).ocv else r.FAMILY_NI, sess["action"], params, cap, st.status, st.voltage_mv, st.current_ma,
             st.capacity_mah, st.ir_mohm, sess, cell, now,
         )
         if res is None:
@@ -869,6 +897,10 @@ class MC3000Manager:
                 pl.params = None
                 pl.reason = self.chem_off_reason(m)
                 continue
+            if pl.ok and m is not None:
+                warn = self._overlap_warning(pl.slot, m, pl.cell)
+                if warn:
+                    pl.warnings.insert(0, warn)
             sess = self.data["sessions"].get(pl.slot)
             if pl.ok and sess is not None:
                 pl.ok = False
@@ -983,7 +1015,7 @@ class MC3000Manager:
         # The charger lowers all currents when its total power is exceeded;
         # then a low current is no sign of an ignored profile.
         total_w = sum(
-            by_slot[s][0].params.charge_ma * RUNNING_V[r.MODELS[by_slot[s][0].model].family] / 1000
+            by_slot[s][0].params.charge_ma * r.chemistry_of(r.MODELS[by_slot[s][0].model]).nominal_mv * 1.1 / 1e6
             for s in pending
         )
         power_limited = total_w > POWER_LIMIT_W
@@ -1042,7 +1074,7 @@ class MC3000Manager:
                             if st.status == p.STATUS_DISCHARGE
                             else pl.params.charge_ma
                         )
-                        verdict = _current_verdict(model.family, st, want, power_limited)
+                        verdict = _current_verdict(model.chemistry, st, want, power_limited)
                         if verdict in ("wait", "soft") and not last_try:
                             continue
                         if verdict == "soft":
@@ -1435,8 +1467,9 @@ class MC3000Manager:
         s = self.data["settings"]
         now = time.time()
         fam = r.MODELS[cell["model"]].family
+        lithium = r.chemistry_of(r.MODELS[cell["model"]]).lithium
         out: dict[str, Any] = {"charge_ts": None, "test_ts": None, "test_charges_left": None}
-        if fam == r.FAMILY_LI:
+        if lithium:
             last_charge = cell.get("last_charge_ts") or cell.get("created") or now
             out["charge_ts"] = int(last_charge + s["li_idle_days"] * DAY)
         tests = cell.get("tests", [])
@@ -1456,7 +1489,7 @@ class MC3000Manager:
                 continue
             fam = r.MODELS[c["model"]].family
             last_charge = c.get("last_charge_ts") or c.get("created") or now
-            if fam == r.FAMILY_LI and now - last_charge > s["li_idle_days"] * DAY:
+            if r.chemistry_of(r.MODELS[c["model"]]).lithium and now - last_charge > s["li_idle_days"] * DAY:
                 out.append({"key": f"idle:{code}", "cell": code, "kind": "idle",
                             "text": f"{code} seit über {s['li_idle_days'] // 30} Monaten nicht geladen. Spannung prüfen oder auf Lagerspannung bringen."})
             tests = c.get("tests", [])

@@ -45,7 +45,7 @@ def test_rules_per_chemistry():
 
     r.set_models([dict(t) for t in r.DEFAULT_TYPES])
     view = {c["key"]: c for c in r.chemistries_view()}
-    assert set(view) == {"ni", "li"}
+    assert {"ni", "li", "nicd", "nizn", "ram", "lihv", "life", "lto", "naion"} == set(view)
     assert {f["key"] for f in view["li"]["fields"]} >= {"li_charge_c", "li_storage_mv", "li_term_ma"}
     assert "ni_delta_v_mv" in {f["key"] for f in view["ni"]["fields"]}
     # old flat rule names keep working, so stored settings need no migration

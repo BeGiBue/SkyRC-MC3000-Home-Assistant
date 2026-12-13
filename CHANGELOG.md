@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+- Neue Akkuchemien: NiCd, NiZn, RAM, Li-Ion 4,35 V, LiFePO4, LTO, Na-Ion (#2)
+- Warnhinweis vor dem Start, wenn die Spannung zu mehreren eingeschalteten Chemien passt
 - Einstellungen: Bereiche einklappbar, standardmäßig zu
 
 ## 1.2.0

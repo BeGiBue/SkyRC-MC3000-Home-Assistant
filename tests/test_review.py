@@ -42,10 +42,9 @@ def test_li_stop_current_follows_override():
     assert t.charge_term_ma < t.charge_ma
 
 
-def test_no_lifepo4():
-    assert "lifepo4" not in r.CHEM_BY_NAME
-    with pytest.raises(ValueError):
-        r.validate_types([{"key": "LFP", "label": "x", "chem": "lifepo4", "mah": 1500}])
+def test_lifepo4_back_with_own_rules():
+    # LiFePO4 is a chemistry of its own now, with its own voltage limits
+    assert r.CHEM_BY_NAME["lifepo4"][0] == "life"
 
 
 # ------------------------------------------------------------ manager

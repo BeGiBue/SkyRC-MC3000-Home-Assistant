@@ -66,6 +66,12 @@ class Chemistry:
     storage_mv: tuple[int, int, int] | None = None  # default, min, max
     term_ma: int | None = None  # CC-CV: minimum stop current
     delta_v: bool = False  # Ni: -dV setting (0 = 0dV)
+    nominal_mv: int = 1200
+    max_c: float = 1.0  # highest charge rate the rules allow (manual: rapid charge)
+    cv_mv: int | None = None  # CC-CV: from here the current falls on purpose
+    soft_mv: int | None = None  # charger soft-charges below this (deeply discharged)
+    lithium: bool = False  # deep discharge hint, recharge reminder after idle time
+    ocv: bool = False  # Li-Ion 4.2 V voltage curve usable for the forecast
 
 
 CHEMISTRIES: dict[str, Chemistry] = {
@@ -74,7 +80,7 @@ CHEMISTRIES: dict[str, Chemistry] = {
         (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_TEST),
         (0.5, 0.75, 1.0), 0.2,
         (1650, 1470, 1800), (1000, 500, 1100),
-        (500, 1550), (800, 1850), 75, delta_v=True,
+        (500, 1550), (800, 1850), 75, delta_v=True, nominal_mv=1200,
     ),
     "li": Chemistry(
         "li", "Li-Ion 4,2 V", FAMILY_LI,
@@ -83,7 +89,67 @@ CHEMISTRIES: dict[str, Chemistry] = {
         # the charger allows up to 4.25 V; the integration stays at 4.20 V
         (4200, 4000, 4200), (3000, 2500, 3300),
         (2500, 4250), (2500, 4350), 80,
-        storage_mv=(3800, 3600, 4000), term_ma=100,
+        storage_mv=(3800, 3600, 4000), term_ma=100, nominal_mv=3700,
+        cv_mv=4000, soft_mv=3300, lithium=True, ocv=True,
+    ),
+    "nicd": Chemistry(
+        "nicd", "NiCd", FAMILY_NI,
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_TEST),
+        (0.5, 0.75, 1.0), 0.2,
+        (1650, 1470, 1800), (900, 500, 1100),
+        (500, 1550), (800, 1850), 75, delta_v=True, nominal_mv=1200,
+    ),
+    "nizn": Chemistry(
+        "nizn", "NiZn", FAMILY_LI,  # CC-CV like lithium cells
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_TEST),
+        (0.5, 0.75, 1.0), 0.2,
+        (1900, 1850, 1950), (1300, 500, 1500),
+        (1300, 1950), (1300, 2000), 75, term_ma=50, nominal_mv=1650, cv_mv=1850,
+    ),
+    "ram": Chemistry(
+        "ram", "RAM (wiederaufladbare Alkali)", FAMILY_LI,  # CC-CV, low rates only
+        (ACTION_CHARGE, ACTION_FAST),
+        (0.3, 0.5, 0.5), 0.2,
+        (1650, 1400, 1700), (900, 500, 1300),
+        (900, 1650), (900, 1750), 50, term_ma=50, nominal_mv=1500, max_c=0.5, cv_mv=1600,
+    ),
+    "lihv": Chemistry(
+        "lihv", "Li-Ion 4,35 V (HV)", FAMILY_LI,
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
+        (0.3, 0.5, 1.0), 0.2,
+        # the charger allows up to 4.40 V; the integration stays at 4.35 V
+        (4350, 4100, 4350), (3300, 2650, 3750),
+        (2650, 4400), (2650, 4450), 80,
+        storage_mv=(3900, 3750, 4100), term_ma=100, nominal_mv=3800,
+        cv_mv=4150, soft_mv=3300, lithium=True,
+    ),
+    "life": Chemistry(
+        "life", "LiFePO4", FAMILY_LI,
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
+        (0.5, 1.0, 2.0), 0.5,
+        (3600, 3400, 3650), (2400, 2000, 3150),
+        (2000, 3650), (2000, 3750), 80,
+        storage_mv=(3300, 3150, 3400), term_ma=100, nominal_mv=3300, max_c=4.0,
+        cv_mv=3450, lithium=True,
+    ),
+    "lto": Chemistry(
+        "lto", "LTO (Lithiumtitanat)", FAMILY_LI,
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
+        (0.5, 1.0, 2.0), 0.5,
+        (2850, 2600, 2900), (1800, 1500, 2250),
+        (1500, 2900), (1500, 3000), 80,
+        storage_mv=(2400, 2250, 2600), term_ma=100, nominal_mv=2400, max_c=5.0,
+        cv_mv=2700, lithium=True,
+    ),
+    "naion": Chemistry(
+        "naion", "Na-Ion", FAMILY_LI,
+        (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
+        (0.5, 1.0, 2.0), 0.2,
+        # manual: storage 3.10 V, no range
+        (4000, 3200, 4150), (2000, 1500, 3500),
+        (1500, 4100), (1500, 4200), 80,
+        storage_mv=(3100, 3100, 3100), term_ma=100, nominal_mv=3000, max_c=5.0,
+        cv_mv=3800, lithium=True,
     ),
 }
 
@@ -92,16 +158,30 @@ CHEM_BY_NAME = {
     "eneloop": ("ni", Chem.ENELOOP),
     "nimh": ("ni", Chem.NIMH),
     "liion": ("li", Chem.LIION),
+    "nicd": ("nicd", Chem.NICD),
+    "nizn": ("nizn", Chem.NIZN),
+    "ram": ("ram", Chem.RAM),
+    "lihv": ("lihv", Chem.LIIO435),
+    "lifepo4": ("life", Chem.LIFE),
+    "lto": ("lto", Chem.LTO),
+    "naion": ("naion", Chem.NAION),
 }
 CHEM_LABEL = {
     "eneloop": "NiMH (Eneloop-Typ)",
     "nimh": "NiMH",
     "liion": "Li-Ion 4,2 V",
+    "nicd": "NiCd",
+    "nizn": "NiZn",
+    "ram": "RAM (wiederaufladbare Alkali)",
+    "lihv": "Li-Ion 4,35 V (HV)",
+    "lifepo4": "LiFePO4",
+    "lto": "LTO (Lithiumtitanat)",
+    "naion": "Na-Ion",
 }
 
 # Old names, derived from the table (used across the integration).
-VOLTAGE_WINDOW = {c.family: c.voltage_window for c in CHEMISTRIES.values()}
-RUNNING_WINDOW = {c.family: c.running_window for c in CHEMISTRIES.values()}
+VOLTAGE_WINDOW = {k: CHEMISTRIES[k].voltage_window for k in (FAMILY_NI, FAMILY_LI)}
+RUNNING_WINDOW = {k: CHEMISTRIES[k].running_window for k in (FAMILY_NI, FAMILY_LI)}
 FAMILY_LABEL = {FAMILY_NI: "NiMH", FAMILY_LI: "Li-Ion"}
 
 
@@ -116,7 +196,7 @@ def actions_for(model: BatteryModel) -> tuple[str, ...]:
 def voltage_reason(mv: int, model: BatteryModel) -> str:
     """Why a voltage does not fit; for deeply discharged Li-Ion with a hint."""
     text = f"{_v(mv)} passt nicht zu {model.label}"
-    if model.family == FAMILY_LI and 0 < mv < chemistry_of(model).voltage_window[0]:
+    if chemistry_of(model).lithium and 0 < mv < chemistry_of(model).voltage_window[0]:
         text += (
             ". Tiefentladen: Die Zelle kann beschädigt sein und wird nicht automatisch geladen. "
             "Nur unter Aufsicht direkt am Lader wiederbeleben, sonst aussortieren"
@@ -236,7 +316,7 @@ def _chem_rules(c: Chemistry) -> tuple[dict[str, Any], dict[str, tuple[float, fl
         f"{k}_charge_cut_mv": c.charge_mv[0], f"{k}_discharge_cut_mv": c.discharge_mv[0],
     }
     rg: dict[str, tuple[float, float]] = {
-        f"{k}_charge_c": (0.1, 1.0), f"{k}_fast_c": (0.1, 1.0), f"{k}_turbo_c": (0.1, 1.0),
+        f"{k}_charge_c": (0.1, c.max_c), f"{k}_fast_c": (0.1, c.max_c), f"{k}_turbo_c": (0.1, c.max_c),
         f"{k}_test_c": (0.1, 0.5),
         f"{k}_charge_cut_mv": c.charge_mv[1:], f"{k}_discharge_cut_mv": c.discharge_mv[1:],
     }
@@ -462,8 +542,8 @@ def validate_params(model: BatteryModel, p: ProfileParams) -> None:
         raise ValueError(f"{name}: Entladeschluss muss zwischen {_v(c.discharge_mv[1])} und {_v(c.discharge_mv[2])} liegen")
     if c.storage_mv and not c.storage_mv[1] <= p.keep_mv <= c.storage_mv[2]:
         raise ValueError(f"Lagerspannung muss zwischen {_v(c.storage_mv[1])} und {_v(c.storage_mv[2])} liegen")
-    if p.charge_ma > p.capacity_mah:
-        raise ValueError(f"{name}: Ladestrom über 1,2 C")
+    if p.charge_ma > p.capacity_mah * c.max_c:
+        raise ValueError(f"{name}: Ladestrom über {c.max_c * 1.2:g} C".replace(".", ","))
     # the datasheet limit of the type also binds manual values
     if model.max_ma and p.charge_ma > model.max_ma:
         raise ValueError(f"Ladestrom {p.charge_ma} mA über dem Maximum von {model.label} ({model.max_ma} mA)")
