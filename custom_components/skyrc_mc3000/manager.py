@@ -1172,10 +1172,18 @@ class MC3000Manager:
         out = {}
         for code, c in self.data["cells"].items():
             h = r.cell_health(c)
+            due = self.next_due(c)
+            # never tested, or the test is due: suggest the capacity test
+            test_due = (
+                not c.get("tests")
+                or due["test_ts"] <= time.time()
+                or due["test_charges_left"] == 0
+            )
             out[code] = {
                 "model": c["model"],
                 "weak": self._is_weak(code, c),
                 "health_pct": h["health_pct"],
+                "suggest": r.ACTION_TEST if test_due else r.ACTION_CHARGE,
             }
         return out
 

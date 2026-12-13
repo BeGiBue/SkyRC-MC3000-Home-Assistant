@@ -202,6 +202,8 @@ div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:in
 .k.on{border:2px solid var(--petrol);color:var(--petrol-text)}
 .k.off{opacity:.35;cursor:default}
 .k.tile{text-align:left;padding:10px 12px}
+.k.tile.sug{border:2px solid var(--petrol);background:color-mix(in srgb,var(--petrol) 12%,var(--raised))}
+.sugl{display:block;font-size:12px;color:var(--petrol);margin-top:2px}
 .k .sub{display:block;font-size:12px;color:var(--muted);margin-top:2px}
 .btn{background:var(--petrol);color:var(--on-petrol);border:none;border-radius:12px;min-height:48px;font-size:15px;cursor:pointer;width:100%;font-family:inherit;font-weight:500}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:400}
@@ -747,8 +749,16 @@ class MC3000Card extends HTMLElement {
     let acts = models.length ? models[0].actions : [];
     for (const m of models.slice(1)) acts = acts.filter((a) => m.actions.some((b) => b.key === a.key));
     const who = reqs.map((r) => `S${r.slot + 1}: ${r.cell || this._model(r.model)?.label || "?"}`).join(" · ");
+    // suggestion: capacity test if every chosen cell is untested or due, else gentle charge
+    const sugs = reqs.map((r) => (r.cell ? this._state.cells?.[r.cell]?.suggest : "charge"));
+    const want = sugs.length && sugs.every((x) => x === "test") ? "test" : "charge";
+    const sug = acts.some((a) => a.key === want) ? want : null;
+    acts = [...acts.filter((a) => a.key === sug), ...acts.filter((a) => a.key !== sug)];
     let h = `<p class="h">${esc(who)}</p><div class="g" style="grid-template-columns:1fr 1fr">`;
-    for (const a of acts) h += `<button class="k tile" data-a="act" data-k="${a.key}">${esc(a.label)}</button>`;
+    for (const a of acts)
+      h += `<button class="k tile${a.key === sug ? " sug" : ""}" data-a="act" data-k="${a.key}">${esc(a.label)}${
+        a.key === sug ? `<span class="sugl">Vorschlag</span>` : ""
+      }</button>`;
     if (!acts.length) h += `<p class="bad">Keine gemeinsame Aktion für diese Akkus.</p>`;
     return h + `</div><button class="btn ghost" style="margin-top:10px" data-a="home">Abbrechen</button>`;
   }

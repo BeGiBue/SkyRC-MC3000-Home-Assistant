@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Programmwahl: Ein Programm steht vorgeschlagen und hervorgehoben an erster Stelle. Für ungetestete Akkus und solche mit fälligem Test ist das der Kapazitätstest, sonst „Schonend laden“.
+
 ## 1.0.2
 
 - Behoben: Start eines tief entladenen Li-Ion-Akkus (unter 3,3 V) scheiterte an der Startprüfung, weil der Lader zuerst mit kleinem Strom vorlädt („Soft Charge“). Dieser kleinere Strom gilt jetzt als richtig.

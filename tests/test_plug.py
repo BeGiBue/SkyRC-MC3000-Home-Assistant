@@ -378,3 +378,15 @@ async def test_error_kept_until_confirmed(hass, setup, hass_ws_client):
     await ws.send_json({"id": 1, "type": f"{DOMAIN}/banner_dismiss", "entry_id": setup.entry_id, "banner_id": errs[0]["id"]})
     assert (await ws.receive_json())["success"]
     assert not mgr.data["errors"]
+
+
+async def test_program_suggestion(hass, setup):
+    mgr = setup.runtime_data
+    mgr.save_cell("AA01", {})
+    idx = mgr.cells_index()
+    code = next(iter(idx))
+    assert idx[code]["suggest"] == "test"  # never tested
+    mgr.data["cells"][code]["tests"] = [{"ts": __import__("time").time(), "mah": 1900}]
+    assert mgr.cells_index()[code]["suggest"] == "charge"
+    mgr.data["cells"][code]["tests"][0]["ts"] -= 400 * 86400  # overdue
+    assert mgr.cells_index()[code]["suggest"] == "test"
