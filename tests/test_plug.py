@@ -389,7 +389,7 @@ async def test_program_suggestion(hass, setup):
     assert idx[code]["suggest_why"] == "noch nie getestet"
     mgr.data["cells"][code]["tests"] = [{"ts": __import__("time").time(), "mah": 1900}]
     assert mgr.cells_index()[code]["suggest"] == "charge"
-    assert mgr.cells_index()[code]["suggest_why"].startswith("nächster Test am ")
+    assert mgr.cells_index()[code]["suggest_why"] == ""
     mgr.data["cells"][code]["tests"][0]["ts"] -= 400 * 86400  # overdue
     assert mgr.cells_index()[code]["suggest"] == "test"
     assert mgr.cells_index()[code]["suggest_why"].startswith("Test fällig seit ")

@@ -1183,8 +1183,8 @@ class MC3000Manager:
             elif due["test_ts"] <= time.time():
                 why = f"Test fällig seit {day(due['test_ts'])}"
             else:
-                why = f"nächster Test am {day(due['test_ts'])}"
-            test_due = not why.startswith("nächster")
+                why = ""  # gentle charge needs no reason
+            test_due = bool(why)
             out[code] = {
                 "model": c["model"],
                 "weak": self._is_weak(code, c),

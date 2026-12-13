@@ -755,17 +755,21 @@ class MC3000Card extends HTMLElement {
     const want = sugs.length && sugs.every((x) => x === "test") ? "test" : "charge";
     const sug = acts.some((a) => a.key === want) ? want : null;
     acts = [...acts.filter((a) => a.key === sug), ...acts.filter((a) => a.key !== sug)];
-    // reasons in short, one per cell
+    // why the test is suggested, in short, one per cell
     const why = reqs.map((r) => {
       const c = r.cell ? this._state.cells?.[r.cell] : null;
       const text = c ? c.suggest_why : "ohne Nummer, kein Testverlauf";
       return reqs.length > 1 ? `${r.cell || `S${r.slot + 1}`}: ${text}` : text;
     });
-    if (want === "charge" && sugs.includes("test")) why.unshift("Test nicht bei allen fällig");
+
     let h = `<p class="h">${esc(who)}</p><div class="g" style="grid-template-columns:1fr 1fr">`;
     for (const a of acts)
       h += `<button class="k tile${a.key === sug ? " sug" : ""}" data-a="act" data-k="${a.key}">${esc(a.label)}${
-        a.key === sug ? `<span class="sugl">Vorschlag</span><ul class="sugw">${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""
+        a.key === sug
+          ? `<span class="sugl">Vorschlag</span>${
+              sug === "test" ? `<ul class="sugw">${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""
+            }`
+          : ""
       }</button>`;
     if (!acts.length) h += `<p class="bad">Keine gemeinsame Aktion für diese Akkus.</p>`;
     return h + `</div><button class="btn ghost" style="margin-top:10px" data-a="home">Abbrechen</button>`;
