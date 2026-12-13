@@ -47,7 +47,9 @@ ACTION_LABEL = {
 
 # A chemistry has its own rule set (keys "<key>_charge_c" …) and limits.
 # Defaults and ranges follow the voltage table of the MC3000 manual V1.30;
-# where the integration is stricter than the charger, that is noted.
+# "fast" is the manual's highest rapid charge rate (capped by the 3 A of the
+# charger and the max current of a battery type). Where the integration is
+# stricter than the charger, that is noted.
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +128,7 @@ CHEMISTRIES: dict[str, Chemistry] = {
     "life": Chemistry(
         "life", "LiFePO4", FAMILY_LI,
         (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
-        (0.5, 1.0, 2.0), 0.5,
+        (0.5, 1.0, 4.0), 0.5,
         (3600, 3400, 3650), (2400, 2000, 3150),
         (2000, 3650), (2000, 3750), 80,
         storage_mv=(3300, 3150, 3400), term_ma=100, nominal_mv=3300, max_c=4.0,
@@ -135,7 +137,7 @@ CHEMISTRIES: dict[str, Chemistry] = {
     "lto": Chemistry(
         "lto", "LTO (Lithiumtitanat)", FAMILY_LI,
         (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
-        (0.5, 1.0, 2.0), 0.5,
+        (0.5, 1.0, 5.0), 0.5,
         (2850, 2600, 2900), (1800, 1500, 2250),
         (1500, 2900), (1500, 3000), 80,
         storage_mv=(2400, 2250, 2600), term_ma=100, nominal_mv=2400, max_c=5.0,
@@ -144,7 +146,7 @@ CHEMISTRIES: dict[str, Chemistry] = {
     "naion": Chemistry(
         "naion", "Na-Ion", FAMILY_LI,
         (ACTION_CHARGE, ACTION_FAST, ACTION_TURBO, ACTION_STORAGE, ACTION_TEST),
-        (0.5, 1.0, 2.0), 0.2,
+        (0.5, 1.0, 5.0), 0.2,
         # manual: storage 3.10 V, no range
         (4000, 3200, 4150), (2000, 1500, 3500),
         (1500, 4100), (1500, 4200), 80,
