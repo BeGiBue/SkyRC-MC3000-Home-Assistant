@@ -2,7 +2,7 @@
 
 ## Unveröffentlicht
 
-- Steckdose: Ein Suchfeld findet Schalter und Steckdosen nach Name, Raum, Gerät oder Entität. Nach der Auswahl sucht die Integration am selben Gerät nach Leistungsmessung und Energiezähler und zeigt, was sie gefunden hat.
+- Steckdose: Schalter, Leistung und Energie wählst du über Suchfelder (Name, Raum, Gerät oder Entität). Nach der Wahl des Schalters trägt die Integration Leistung und Energie ein, wenn das Gerät genau einen passenden Sensor hat, und sagt sonst, was fehlt oder mehrdeutig ist.
 
 ## 1.0.0
 
