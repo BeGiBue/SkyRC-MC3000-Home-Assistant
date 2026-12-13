@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Einstellungen: Bereiche einklappbar, standardmäßig zu
+
 ## 1.2.0
 
 - Regeln je Akkuchemie

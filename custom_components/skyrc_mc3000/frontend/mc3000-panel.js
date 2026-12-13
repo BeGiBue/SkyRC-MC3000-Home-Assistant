@@ -127,6 +127,10 @@ details.fold[open]>summary::before{transform:rotate(90deg)}
 details.fold>summary b{font-weight:500;font-size:15px;color:var(--ink)}
 details.fold>summary .muted{font-size:13px}
 details.fold[open]>.grid{padding-bottom:12px}
+.card>details.sfold{border:none;margin:0;padding:0}
+details.sfold>summary{padding:2px 0}
+details.sfold>summary b{font-size:18px}
+details.sfold[open]>summary{margin-bottom:8px}
 .plugbox{max-width:560px;display:flex;flex-direction:column;gap:12px}
 .pq{position:relative}
 .pq input{width:100%;box-sizing:border-box}
@@ -183,9 +187,11 @@ class MC3000Panel extends HTMLElement {
       "toggle",
       (e) => {
         const k = e.target?.dataset?.fold;
-        if (!k || !this._openChem) return;
-        if (e.target.open) this._openChem.add(k);
-        else this._openChem.delete(k);
+        if (!k) return;
+        const set = k.startsWith("s:") ? (this._folds ||= new Set()) : this._openChem;
+        if (!set) return;
+        if (e.target.open) set.add(k);
+        else set.delete(k);
       },
       true
     );
@@ -265,9 +271,31 @@ class MC3000Panel extends HTMLElement {
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div></div>
       <div class="wrap">${msg}${body}</div>`;
+    this._foldSettings();
     this._upgradeCards();
     this._mountCard();
     this._mountPlugForm();
+  }
+
+  // Settings: every card folds, closed by default; open ones stay open.
+  _foldSettings() {
+    if (this._tab !== "settings" || this._edit) return;
+    if (!this._folds) this._folds = new Set();
+    for (const card of this.shadowRoot.querySelectorAll(".wrap > .card")) {
+      const h2 = card.querySelector(":scope > h2");
+      if (!h2) continue;
+      const key = `s:${h2.textContent}`;
+      const d = document.createElement("details");
+      d.className = "fold sfold";
+      d.dataset.fold = key;
+      d.open = this._folds.has(key);
+      const sum = document.createElement("summary");
+      sum.innerHTML = `<b>${esc(h2.textContent)}</b>`;
+      d.appendChild(sum);
+      h2.remove();
+      while (card.firstChild) d.appendChild(card.firstChild);
+      card.appendChild(d);
+    }
   }
 
   // Smart plug: three search fields (switch, power, energy) that search the
