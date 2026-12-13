@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
@@ -1174,16 +1175,22 @@ class MC3000Manager:
             h = r.cell_health(c)
             due = self.next_due(c)
             # never tested, or the test is due: suggest the capacity test
-            test_due = (
-                not c.get("tests")
-                or due["test_ts"] <= time.time()
-                or due["test_charges_left"] == 0
-            )
+            day = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).strftime("%d.%m.%Y")  # noqa: E731
+            if not c.get("tests"):
+                why = "noch nie getestet"
+            elif due["test_charges_left"] == 0:
+                why = f"{int(c.get('charges_since_test', 0))} Ladungen seit dem letzten Test"
+            elif due["test_ts"] <= time.time():
+                why = f"Test fällig seit {day(due['test_ts'])}"
+            else:
+                why = f"nächster Test am {day(due['test_ts'])}"
+            test_due = not why.startswith("nächster")
             out[code] = {
                 "model": c["model"],
                 "weak": self._is_weak(code, c),
                 "health_pct": h["health_pct"],
                 "suggest": r.ACTION_TEST if test_due else r.ACTION_CHARGE,
+                "suggest_why": why,
             }
         return out
 

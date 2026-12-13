@@ -2,7 +2,7 @@
 
 ## Unveröffentlicht
 
-- Programmwahl: Ein Programm steht vorgeschlagen und hervorgehoben an erster Stelle. Für ungetestete Akkus und solche mit fälligem Test ist das der Kapazitätstest, sonst „Schonend laden“.
+- Programmwahl: Ein Programm steht vorgeschlagen und hervorgehoben an erster Stelle. Für ungetestete Akkus und solche mit fälligem Test ist das der Kapazitätstest, sonst „Schonend laden“. Darunter steht stichpunktartig der Grund, etwa „noch nie getestet“, „Test fällig seit …“, „20 Ladungen seit dem letzten Test“ oder „nächster Test am …“. Alle anderen Programme bleiben direkt wählbar.
 
 ## 1.0.2
 

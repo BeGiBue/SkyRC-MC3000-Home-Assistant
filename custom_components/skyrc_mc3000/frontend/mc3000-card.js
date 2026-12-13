@@ -204,6 +204,7 @@ div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:in
 .k.tile{text-align:left;padding:10px 12px}
 .k.tile.sug{border:2px solid var(--petrol);background:color-mix(in srgb,var(--petrol) 12%,var(--raised))}
 .sugl{display:block;font-size:12px;color:var(--petrol);margin-top:2px}
+.sugw{margin:4px 0 0;padding-left:16px;font-size:12px;color:var(--muted)}
 .k .sub{display:block;font-size:12px;color:var(--muted);margin-top:2px}
 .btn{background:var(--petrol);color:var(--on-petrol);border:none;border-radius:12px;min-height:48px;font-size:15px;cursor:pointer;width:100%;font-family:inherit;font-weight:500}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:400}
@@ -754,10 +755,17 @@ class MC3000Card extends HTMLElement {
     const want = sugs.length && sugs.every((x) => x === "test") ? "test" : "charge";
     const sug = acts.some((a) => a.key === want) ? want : null;
     acts = [...acts.filter((a) => a.key === sug), ...acts.filter((a) => a.key !== sug)];
+    // reasons in short, one per cell
+    const why = reqs.map((r) => {
+      const c = r.cell ? this._state.cells?.[r.cell] : null;
+      const text = c ? c.suggest_why : "ohne Nummer, kein Testverlauf";
+      return reqs.length > 1 ? `${r.cell || `S${r.slot + 1}`}: ${text}` : text;
+    });
+    if (want === "charge" && sugs.includes("test")) why.unshift("Test nicht bei allen fällig");
     let h = `<p class="h">${esc(who)}</p><div class="g" style="grid-template-columns:1fr 1fr">`;
     for (const a of acts)
       h += `<button class="k tile${a.key === sug ? " sug" : ""}" data-a="act" data-k="${a.key}">${esc(a.label)}${
-        a.key === sug ? `<span class="sugl">Vorschlag</span>` : ""
+        a.key === sug ? `<span class="sugl">Vorschlag</span><ul class="sugw">${why.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""
       }</button>`;
     if (!acts.length) h += `<p class="bad">Keine gemeinsame Aktion für diese Akkus.</p>`;
     return h + `</div><button class="btn ghost" style="margin-top:10px" data-a="home">Abbrechen</button>`;
