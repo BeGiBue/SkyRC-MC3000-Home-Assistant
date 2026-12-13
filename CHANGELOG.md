@@ -1,13 +1,8 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.1.0
 
-- Programmwahl: Ein Programm steht vorgeschlagen und hervorgehoben an erster Stelle. Für ungetestete Akkus und solche mit fälligem Test ist das der Kapazitätstest, sonst „Schonend laden“. Beim Test steht darunter stichpunktartig der Grund: „noch nie getestet“, „Test fällig seit …“ oder „20 Ladungen seit dem letzten Test“. Alle anderen Programme bleiben direkt wählbar.
-- Startprüfung: Bei der Sanftladung liest die Integration weiter mit und stoppt den Schacht, wenn der Strom danach zu hoch ist.
-- Der Button aus „Ladegerät nicht erreichbar“ verfällt, sobald die Verbindung wieder da ist. Ein Tippen auf „Ausschalten“, während gerade ein Schacht startet, schneidet diesen nicht mehr ab.
-- Eine Steckdose, die beim Start von Home Assistant kurz „aus“ meldet, beendet keine laufenden Ladungen mehr.
-- Leistung und Energie mit kleingeschriebenen Einheiten (w, kwh) werden wieder erkannt.
-- Behoben: Das Feld „Antippen öffnet“ löste beim Tippen einen Fehler aus. In den Suchfeldern übernimmt Enter nur noch einen Treffer aus der sichtbaren Liste, und ein erneut gewählter Schalter löscht keine von Hand gewählten Sensoren.
+- Programmwahl mit Vorschlag: Kapazitätstest bei ungetesteten oder fälligen Akkus, sonst schonend laden
 
 ## 1.0.2
 
