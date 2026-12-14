@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "beta/**"]
   pull_request:
   workflow_call:
 
@@ -22,6 +22,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements_test.txt
           python scripts/install_test_deps.py
+      - name: Anleitung und Abbildungen abgleichen
+        run: python scripts/build_manual.py --check
       - name: Tests
         run: python -m pytest -q
       - uses: actions/setup-node@v4
@@ -40,8 +42,37 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
+    # HACS only validates public repositories.
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
         with:
           category: integration
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Browser für die Bedienprüfungen installieren
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium webkit
+      - name: Formulare, Akkuauswahl und Gerätematrix prüfen
+        run: |
+          python tools/browser/check_bulk.py
+          python tools/browser/check_forms.py
+          python tools/browser/matrix.py
+          bash tools/browser/check_release.sh
+      - name: Fehlerbericht im privaten Projekt sichern
+        if: failure() && github.event.repository.private
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-fehler
+          path: browser-failure.png
+          retention-days: 7
+          if-no-files-found: ignore

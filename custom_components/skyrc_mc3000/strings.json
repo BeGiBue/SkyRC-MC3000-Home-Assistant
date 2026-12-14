@@ -17,11 +17,19 @@
     "data": {
      "address": "Bluetooth address"
     }
+   },
+   "reconfigure": {
+    "title": "Replace charger",
+    "description": "Current charger {address}. End all sessions. Enter the new MC3000 Bluetooth address. Cells and history will be kept.",
+    "data": {
+     "address": "New Bluetooth address"
+    }
    }
   },
   "abort": {
    "already_configured": "This charger is already set up.",
-   "not_supported": "This device is not an MC3000."
+   "not_supported": "This device is not an MC3000.",
+   "not_idle": "The entry must be loaded and all sessions must have ended."
   },
   "error": {
    "invalid_address": "Invalid address. Format: AA:BB:CC:DD:EE:FF"
@@ -116,6 +124,11 @@
      "description": "Slots 1–4."
     }
    }
+  }
+ },
+ "exceptions": {
+  "multiple_chargers": {
+   "message": "Multiple MC3000 entries are enabled. All are paused at startup. In Settings → Devices & services, disable all entries except the charger you want and restart Home Assistant. Do not delete any entries."
   }
  }
 }

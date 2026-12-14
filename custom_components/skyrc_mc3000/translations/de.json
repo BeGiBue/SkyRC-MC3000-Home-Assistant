@@ -17,11 +17,19 @@
     "data": {
      "address": "Bluetooth-Adresse"
     }
+   },
+   "reconfigure": {
+    "title": "Ladegerät wechseln",
+    "description": "Aktueller Lader {address}. Beende alle Vorgänge. Gib die Bluetooth-Adresse des neuen MC3000 ein. Akkus und Verlauf bleiben erhalten.",
+    "data": {
+     "address": "Neue Bluetooth-Adresse"
+    }
    }
   },
   "abort": {
    "already_configured": "Dieses Ladegerät ist schon eingerichtet.",
-   "not_supported": "Das Gerät ist kein MC3000."
+   "not_supported": "Das Gerät ist kein MC3000.",
+   "not_idle": "Der Eintrag muss geladen sein und alle Vorgänge müssen beendet sein."
   },
   "error": {
    "invalid_address": "Ungültige Adresse. Format: AA:BB:CC:DD:EE:FF"
@@ -116,6 +124,11 @@
      "description": "Schächte 1–4."
     }
    }
+  }
+ },
+ "exceptions": {
+  "multiple_chargers": {
+   "message": "Mehrere MC3000 sind aktiviert. Beim Start bleiben alle pausiert. Deaktiviere unter Einstellungen → Geräte & Dienste alle Einträge bis auf den gewünschten Lader und starte Home Assistant neu. Lösche keine Einträge."
   }
  }
 }

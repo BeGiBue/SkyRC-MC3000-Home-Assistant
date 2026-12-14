@@ -12,7 +12,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
@@ -20,6 +20,7 @@ from .client import MC3000Client
 from .const import (
     CARD_FILE,
     CONF_ADDRESS,
+    CONF_ENTITY_PREFIX,
     DOMAIN,
     PANEL_COMPONENT,
     PANEL_FILE,
@@ -52,6 +53,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bool:
+    # Older installs can already have several entries. Never load a second
+    # model catalog, even when entries are set up in parallel.
+    active = hass.config_entries.async_entries(
+        DOMAIN, include_ignore=False, include_disabled=False
+    )
+    if len(active) > 1:
+        raise ConfigEntryError(
+            translation_domain=DOMAIN, translation_key="multiple_chargers"
+        )
     address: str = entry.data[CONF_ADDRESS]
 
     def device_getter():
@@ -113,7 +123,7 @@ def _disable_measurement_sensors(hass: HomeAssistant, entry: MC3000ConfigEntry, 
     if FLAG_SENSORS_OFF in flags:
         return
     reg = er.async_get(hass)
-    address = entry.data[CONF_ADDRESS]
+    address = entry.data.get(CONF_ENTITY_PREFIX, entry.data[CONF_ADDRESS])
     for slot in range(1, 5):
         for key in MEASUREMENT_KEYS:
             entity_id = reg.async_get_entity_id("sensor", DOMAIN, f"{address}_slot{slot}_{key}")

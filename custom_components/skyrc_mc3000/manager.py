@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import time
+from collections import deque
 from collections.abc import Callable
 from typing import Any
 
@@ -151,6 +152,11 @@ class MC3000Manager:
         self._cancelled: set[int] = set()
         self.closed = False
         self.last_error: str | None = None
+        self.last_connected_at: float | None = None
+        self.last_reading_at: float | None = None
+        self.disconnect_count = 0
+        self.last_disconnect_at: float | None = None
+        self.diagnostic_events: deque[tuple[float, str, int | None]] = deque(maxlen=10)
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
         self._unsub_timer: Callable[[], None] | None = None
@@ -341,6 +347,9 @@ class MC3000Manager:
 
     @callback
     def _on_disconnect(self) -> None:
+        if not self._stopping and not self.plug.is_off and not self.plug.switching_off:
+            self.disconnect_count += 1
+            self.last_disconnect_at = time.time()
         self._wake.set()
         self._notify_listeners()
 
@@ -388,6 +397,7 @@ class MC3000Manager:
             try:
                 if not self.client.connected:
                     await self.client.connect()
+                    self.last_connected_at = time.time()
                     self.last_error = None
                     try:
                         self.version = await self.client.get_version()
@@ -405,6 +415,14 @@ class MC3000Manager:
             except (ChargerNotConnected, TimeoutError, Exception) as err:  # noqa: BLE001
                 if not isinstance(err, (ChargerNotConnected, TimeoutError)):
                     _LOGGER.debug("Poll error", exc_info=True)
+                # Never store raw exception text in the downloadable diagnostics.
+                if isinstance(err, TimeoutError):
+                    reason = "Zeitüberschreitung"
+                elif isinstance(err, ChargerNotConnected):
+                    reason = "Lader nicht erreichbar"
+                else:
+                    reason = "Kommunikation mit dem Lader fehlgeschlagen"
+                self.diagnostic_events.append((time.time(), reason, None))
                 self.last_error = str(err) or err.__class__.__name__
                 if isinstance(err, TimeoutError) and self.client.connected:
                     delay = POLL_INTERVAL_S
@@ -456,6 +474,10 @@ class MC3000Manager:
             st = await self.client.get_status(slot)
             prev = self.statuses.get(slot)
             self.statuses[slot] = st
+            self.last_reading_at = time.time()
+            if st.is_error and (prev is None or prev.status != st.status):
+                reason = p.ERROR_TEXT_DE.get(st.status_text, "Unbekannter Gerätefehler")
+                self.diagnostic_events.append((self.last_reading_at, reason, slot + 1))
             self._track(slot, prev, st)
         self.poll_seq += 1
         self.plug.check()
@@ -1199,7 +1221,8 @@ class MC3000Manager:
         model = r.MODELS[cell["model"]]
         last = h["last_test"]
         suggestion = None
-        if last and last["mah"] < int(cell["capacity_mah"]) * 0.9:
+        if (last and last["mah"] < int(cell["capacity_mah"]) * 0.9
+                and cell.get("declined_test") != [last.get("ts"), last["mah"]]):
             suggestion = int(round(last["mah"] / 50) * 50)
         return {
             "code": code,
@@ -1245,6 +1268,16 @@ class MC3000Manager:
                 "suggest_why": why,
             }
         return out
+
+    def decline_capacity(self, code: str, ts: float, mah: int) -> None:
+        """Acknowledge only the test displayed when the user clicked No."""
+        cell = self.data["cells"].get(code)
+        tests = cell.get("tests") if cell else None
+        if not tests or tests[-1].get("ts") != ts or tests[-1]["mah"] != mah:
+            raise ValueError("Das Testergebnis hat sich geändert. Bitte öffne den Akku erneut.")
+        cell["declined_test"] = [ts, mah]
+        self._save()
+        self._notify_listeners()
 
     def save_cell(self, code: str, payload: dict[str, Any]) -> dict[str, Any]:
         model_key, num = r.parse_code(code)

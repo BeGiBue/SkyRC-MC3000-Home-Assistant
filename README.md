@@ -13,7 +13,7 @@ Inoffizielle Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit
 
 <img src="docs/assets/screenshot-card.png" alt="Dashboard-Karte mit vier Schächten" width="420">
 
-**[Bedienungsanleitung öffnen](docs/Anleitung.md)** · Neun Kapitel mit Illustrationen und einer durchsuchbaren Offline-Fassung.
+**[Bedienungsanleitung öffnen](docs/Anleitung.md)** · Neun Kapitel mit Illustrationen. Im Panel kannst du die Anleitung auch ohne Internet durchsuchen.
 
 ## Was es kann
 
@@ -44,9 +44,13 @@ Inoffizielle Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit
 3. Im Panel „SkyRC Ladegerät“ die Handys für Nachrichten wählen, Akkutypen anlegen und Akkus nummerieren, z. B. 16 × AA ab AA01.
 4. Karte „SkyRC MC3000“ ins Dashboard einfügen.
 
+### Einen Lader auswählen oder wechseln
+
+Aktiviere nur einen MC3000. Sind mehrere aktiviert, bleiben beim Start alle pausiert. Deaktiviere unter „Einstellungen → Geräte & Dienste“ die übrigen Einträge und starte Home Assistant neu. Lösche keinen Eintrag. Für einen Gerätetausch beende alle Vorgänge und gib beim aktiven Eintrag unter „Neu konfigurieren“ die Bluetooth-Adresse des neuen MC3000 ein. Akkus und Verlauf bleiben erhalten.
+
 ## Akkunummern
 
-Die Nummer auf dem Aufkleber beginnt mit dem Kürzel des Akkutyps, z. B. EneAA07. Endet das Kürzel auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. LiFePO4 wird nicht unterstützt.
+Die Nummer auf dem Aufkleber beginnt mit dem Kürzel des Akkutyps, z. B. EneAA07. Endet das Kürzel auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Unbeschriftete Akkus lädst du über „Ohne Nummer laden“. Welche Akkuchemien verfügbar sind, siehst du unter „Einstellungen → Akkuchemien“.
 
 ## Ladeprofile
 
@@ -75,3 +79,7 @@ Kein Strom liegt über dem Maximum des Akkutyps oder den 3 A des MC3000. Alle We
 ## Lizenz
 
 [AGPL-3.0-only](LICENSE). Die Protokollangaben aus mc3000-mcp stehen unter Apache-2.0, siehe [NOTICE](NOTICE).
+
+## Diagnose herunterladen
+
+Unter **Einstellungen → Geräte & Dienste → SkyRC MC3000** im Menü des Eintrags „Diagnose herunterladen“ wählen. Der Verbindungssensor zeigt weiterhin den aktuellen Zustand.

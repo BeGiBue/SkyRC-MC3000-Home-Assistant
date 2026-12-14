@@ -12,8 +12,9 @@ from homeassistant.components.bluetooth import (
     async_discovered_service_info,
 )
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.helpers import device_registry as dr
 
-from .const import CONF_ADDRESS, DEVICE_NAMES, DOMAIN, NAME, SERVICE_UUID
+from .const import CONF_ADDRESS, CONF_ENTITY_PREFIX, DEVICE_NAMES, DOMAIN, NAME, SERVICE_UUID
 
 MANUAL = "manual"
 ADDRESS_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
@@ -93,3 +94,50 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(address, raise_on_progress=False)
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title=NAME, data={CONF_ADDRESS: address})
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Replace the Bluetooth connection without changing the storage key."""
+        entry = self._get_reconfigure_entry()
+        old = entry.data[CONF_ADDRESS]
+        errors = {}
+        if user_input is not None:
+            address = user_input[CONF_ADDRESS].strip().upper().replace("-", ":")
+            if not ADDRESS_RE.fullmatch(address):
+                errors[CONF_ADDRESS] = "invalid_address"
+            elif address == old:
+                return self.async_abort(reason="already_configured")
+            else:
+                await self.async_set_unique_id(address)
+                self._abort_if_unique_id_configured()
+                manager = getattr(entry, "runtime_data", None)
+                if (manager is None or manager.data["sessions"] or manager.start_lock.locked()
+                        or any(st.is_working for st in manager.statuses.values())):
+                    return self.async_abort(reason="not_idle")
+                prefix = entry.data.get(CONF_ENTITY_PREFIX, old)
+                registry = dr.async_get(self.hass)
+                device = next(
+                    (item for item in dr.async_entries_for_config_entry(registry, entry.entry_id)
+                     if (DOMAIN, prefix) in item.identifiers),
+                    None,
+                )
+                target = (dr.CONNECTION_BLUETOOTH, address)
+                if hasattr(registry, "async_get_devices"):
+                    others = registry.async_get_devices(connections={target})
+                else:
+                    others = [registry.async_get_device(connections={target})]
+                if any(other and other != device for other in others):
+                    return self.async_abort(reason="already_configured")
+                if device:
+                    connections = set(device.connections)
+                    connections.discard((dr.CONNECTION_BLUETOOTH, old))
+                    registry.async_update_device(device.id, new_connections=connections | {target})
+                return self.async_update_reload_and_abort(
+                    entry, unique_id=address,
+                    data_updates={CONF_ADDRESS: address, CONF_ENTITY_PREFIX: prefix},
+                )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): str}),
+            description_placeholders={"address": old},
+            errors=errors,
+        )

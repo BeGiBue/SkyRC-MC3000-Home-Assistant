@@ -6,6 +6,7 @@ DOMAIN = "skyrc_mc3000"
 NAME = "SkyRC MC3000"
 
 CONF_ADDRESS = "address"
+CONF_ENTITY_PREFIX = "entity_prefix"
 
 # BLE
 SERVICE_UUID = "0000ffe0-0000-1000-8000-00805f9b34fb"

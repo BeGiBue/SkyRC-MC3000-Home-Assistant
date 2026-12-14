@@ -39,6 +39,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_plug,
         ws_cells,
         ws_cell_save,
+        ws_cell_decline_capacity,
         ws_cell_series,
         ws_cell_delete,
         ws_cell_preview,
@@ -203,6 +204,26 @@ def ws_cells(hass, connection, msg):
         c["tests"] = mgr.data["cells"][c["code"]].get("tests", [])
         c["ir_series"] = mgr.data["cells"][c["code"]].get("ir", [])[-30:]
     connection.send_result(msg["id"], {"cells": cells, "active": mgr.active_cells()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cell_decline_capacity",
+        ENTRY: str,
+        vol.Required("code"): str,
+        vol.Required("ts"): vol.Any(int, float),
+        vol.Required("mah"): int,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_cell_decline_capacity(hass, connection, msg):
+    try:
+        _mgr(hass, msg).decline_capacity(msg["code"], msg["ts"], msg["mah"])
+    except ValueError as err:
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

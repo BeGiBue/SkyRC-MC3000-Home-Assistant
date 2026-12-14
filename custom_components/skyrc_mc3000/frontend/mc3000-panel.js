@@ -225,6 +225,7 @@ class MC3000Panel extends HTMLElement {
       ]);
       this._cells = cells.cells;
       const known = new Set(this._cells.map((c) => c.code));
+      this._bulkConfirm = false;
       [...this._picked].forEach((k) => known.has(k) || this._picked.delete(k));
       this._active = cells.active;
       this._cfg = cfg;
@@ -237,15 +238,14 @@ class MC3000Panel extends HTMLElement {
     this._render();
   }
   _flash(kind, text) {
-    this._msg = { kind, text };
-    this._render();
+    const box = this.shadowRoot.querySelector("#feedback");
+    if (!box) return;
+    box.className = "msg " + kind;
+    box.textContent = text;
+    box.hidden = false;
     clearTimeout(this._mt);
-    this._mt = setTimeout(() => {
-      this._msg = null;
-      this._render();
-    }, 5000);
+    this._mt = setTimeout(() => { box.hidden = true; }, 5000);
   }
-
   _render() {
     const tabs = [
       ["control", "Lader"],
@@ -267,13 +267,12 @@ class MC3000Panel extends HTMLElement {
     else if (this._tab === "rules") body = this._rulesTab();
     else if (this._tab === "rem") body = this._remTab();
     else body = this._settingsTab();
-    const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
     if (this._tab !== "manual") this._manual = null;
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="Menü">☰</button>` : ""}${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div></div>
-      <div class="wrap">${msg}${body}</div>`;
+      <div class="wrap"><div id="feedback" role="status" hidden></div>${body}</div>`;
     const manual = this.shadowRoot.getElementById("manual");
     if (manual) {
       this.shadowRoot.querySelector(".tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
@@ -297,7 +296,7 @@ class MC3000Panel extends HTMLElement {
       } else {
         this._manual = document.createElement("section");
         slot.replaceChildren(this._manual);
-        mountManual(this._manual);
+        mountManual(this._manual, this._hass?.language || "de");
         this._upgradeCards();
       }
     } catch (error) {
@@ -566,16 +565,37 @@ class MC3000Panel extends HTMLElement {
       ).join("")}</select>
       <span class="sp"></span><button class="b" data-a="single">Akku anlegen</button><button class="b p" data-a="series">Serie anlegen</button></div>`;
     if (this._series) h += this._seriesForm();
+    h += `<div id="results">`;
     if (!this._cells.length)
       h += `<p class="muted">Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an.</p>`;
     else {
       const allPicked = list.length > 0 && list.every((c) => this._picked.has(c.code));
-      if (this._picked.size) {
-        const n = this._picked.size;
+      const visible = new Set(list.map(c => c.code));
+      this._visible = [...visible];
+      const codes = [...this._picked];
+      const hidden = codes.filter(k => !visible.has(k));
+      const n = codes.length;
+      if (n) {
+        const warning = hidden.length === 1
+          ? "Achtung! Der ausgeblendete Akku wird ebenfalls gelöscht."
+          : `Achtung! Die ${hidden.length} ausgeblendeten Akkus werden ebenfalls gelöscht.`;
+        const numbers = keys => keys.map(esc).join(", ") || "keine";
         h += `<div class="msg warn" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <b style="font-weight:500">${n} ausgewählt</b><span style="flex:1"></span>
-          ${this._bulkConfirm ? `<span>Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="bulk-del-yes">${n} Akkus wirklich löschen</button>` : `<button class="b d" data-a="bulk-del">Löschen</button>`}
-          <button class="b" data-a="bulk-clear">Auswahl aufheben</button></div>`;
+          <b>${n} ausgewählt · ${hidden.length} ausgeblendet</b><span style="flex:1"></span>
+          ${this._bulkConfirm ? `
+            <div role="alert" style="width:100%">
+              ${hidden.length ? `<strong>${warning}</strong> ` : ""}
+              Messwerte, Testergebnisse und Verlauf gehen dauerhaft verloren.
+            </div>
+            <div tabindex="0" style="width:100%;max-height:24vh;overflow:auto;overflow-wrap:anywhere">
+              <b>Sichtbar</b> ${numbers(codes.filter(k => visible.has(k)))}<br>
+              <b>Ausgeblendet</b> ${numbers(hidden)}
+            </div>
+            <button class="b" data-a="bulk-cancel">Abbrechen</button>
+            <button class="b d" data-a="bulk-del-yes">${n} ${n === 1 ? "Akku" : "Akkus"} endgültig löschen</button>`
+            : `<button class="b d" data-a="bulk-del">Löschen</button>
+               <button class="b" data-a="bulk-clear">Auswahl aufheben</button>`}
+          </div>`;
       }
       h += `<table class="tbl"><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
       for (const c of list) {
@@ -613,15 +633,21 @@ class MC3000Panel extends HTMLElement {
           <div class="ci-d">${dueText(c.due, true)}</div></div>${tag}</div>`;
       }
       h += `</div><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus.</p>`;
-      this._visible = list.map((c) => c.code);
+
     }
-    return h + `</div>`;
+    return h + `</div></div>`;
   }
 
-  _seriesForm() {
+  _seriesRange() {
+    const { model, start, count, single } = this._series;
+    const first = codeOf(model, start);
+    return single ? first : first + " bis " + codeOf(model, Number(start) + Number(count) - 1);
+  }
+
+  _seriesDefaults() {
     const s = this._series;
     const m = this._models().find((x) => x.key === s.model) || this._models()[0];
-    if (!m) return `<p class="muted">Erst unter „Akkutypen“ einen Typ anlegen.</p>`;
+    if (!m) return null;
     s.model = m.key;
     const used = this._cells.filter((c) => c.model === m.key).map((c) => Number(c.code.slice(m.key.length).replace("-", "")));
     // series: after the highest number; single: first free number
@@ -629,7 +655,13 @@ class MC3000Panel extends HTMLElement {
     if (s.single) for (next = 1; used.includes(next); next++);
     if (!s.startTouched) s.start = next;
     if (s.single) s.count = 1;
-    const last = Number(s.start) + Number(s.count) - 1;
+    return m;
+  }
+
+  _seriesForm() {
+    const s = this._series;
+    const m = this._seriesDefaults();
+    if (!m) return `<p class="muted">Erst unter „Akkutypen“ einen Typ anlegen.</p>`;
     return `<div class="card" style="background:color-mix(in srgb,var(--ink) 4%,transparent)"><h3 style="margin-top:0">${s.single ? "Neuer Akku" : "Neue Serie"}</h3>
       <div class="grid">
         <label class="f">Typ<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`).join("")}</select></label>
@@ -638,7 +670,7 @@ class MC3000Panel extends HTMLElement {
         <label class="f">Nennkapazität (mAh)<input type="number" step="10" min="0" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
         <label class="f">Notiz (optional)<input data-s="note" value="${esc(s.note || "")}" placeholder="z. B. gekauft 2023"></label>
       </div>
-      <p class="muted">Legt ${s.single ? esc(codeOf(m.key, s.start)) : `${esc(codeOf(m.key, s.start))} bis ${esc(codeOf(m.key, last))}`} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
+      <p class="muted">Legt <span id="range">${esc(this._seriesRange())}</span> an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
       <div class="bar"><button class="b p" data-a="series-save">Anlegen</button><button class="b" data-a="series-cancel">Abbrechen</button></div></div>`;
   }
 
@@ -660,9 +692,9 @@ class MC3000Panel extends HTMLElement {
       <label class="f">Notiz<input data-e="note" value="${esc(e.note)}"></label>
     </div>`;
     h += `<h3>Werte je Aktion</h3><p class="muted">Leeres Feld: Wert aus der Regel. Eingetragener Wert: bleibt fest, auch wenn sich die Kapazität ändert.</p>`;
-    if (e.previewError) h += `<div class="msg err">${esc(e.previewError)}</div>`;
+    h += `<div id="preview-error" class="msg err" ${e.previewError ? "" : "hidden"}>${esc(e.previewError)}</div>`;
     for (const [act, info] of Object.entries(pv)) {
-      h += `<h3>${esc(info.label)}</h3>${info.error ? `<div class="msg err">${esc(info.error)}</div>` : ""}<div class="grid">`;
+      h += `<h3>${esc(info.label)}</h3><div class="msg err" data-error="${esc(act)}" ${info.error ? "" : "hidden"}>${esc(info.error)}</div><div class="grid">`;
       for (const [k, label] of Object.entries(FIELD_LABEL)) {
         if (k === "keep_mv" && act !== "storage") continue;
         if (k === "discharge_ma" && act !== "test") continue;
@@ -724,19 +756,38 @@ class MC3000Panel extends HTMLElement {
     }
     return out;
   }
-  async _refreshPreview() {
+  async _refreshPreview(full = true) {
     const e = this._edit;
+    const request = e.request = Symbol();
     try {
-      e.preview = await this._ws("cell_preview", {
+      const preview = await this._ws("cell_preview", {
         model: e.cell.model,
         capacity_mah: Number(e.capacity_mah) || 1,
         overrides: this._cleanOverrides(),
       });
+      if (e !== this._edit || e.request !== request) return;
+      e.preview = preview;
       e.previewError = null;
     } catch (err) {
+      if (e !== this._edit || e.request !== request) return;
       e.previewError = err.message;
     }
-    this._render();
+    const root = this.shadowRoot;
+    if (full || !root.querySelector("#preview-error")) return this._render();
+    const updateError = (node, message) => {
+      node.textContent = message || "";
+      node.hidden = !message;
+    };
+    updateError(root.querySelector("#preview-error"), e.previewError);
+    root.querySelectorAll("[data-error]").forEach(node =>
+      updateError(node, e.preview?.[node.dataset.error]?.error));
+    root.querySelectorAll("[data-o]").forEach(input => {
+      const [action, field] = input.dataset.o.split(".");
+      input.placeholder = e.preview?.[action]?.rule?.[field] ?? "";
+      const label = input.nextElementSibling;
+      label.className = input.value ? "man" : "rule";
+      label.textContent = input.value ? "manuell" : "aus Regel: " + input.placeholder;
+    });
   }
 
   /* ------------------------------------------------------------- rules */
@@ -848,40 +899,38 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
   _input(e) {
     const t = e.target;
     if (t.dataset.f) {
+      if (e.type === "change" && t.type === "text") return;
+      this._bulkConfirm = false;
       this._filter[t.dataset.f] = t.type === "checkbox" ? t.checked : t.value;
-      if (e.type === "change" || t.type !== "text") this._render();
-      else {
-        clearTimeout(this._ft);
-        this._ft = setTimeout(() => {
-          const pos = t.selectionStart;
-          this._render();
-          const el = this.shadowRoot.querySelector(`[data-f="${t.dataset.f}"]`);
-          el?.focus();
-          el?.setSelectionRange(pos, pos);
-        }, 250);
-      }
+      // Keep the search field and any open form attached while filtering.
+      const template = document.createElement("template");
+      template.innerHTML = this._cellsTab();
+      this.shadowRoot.querySelector("#results").replaceWith(template.content.querySelector("#results"));
     } else if (t.dataset.t && e.type === "change") {
       const [i, k] = t.dataset.t.split(".");
       this._types[Number(i)][k] = t.value;
-    } else if (t.dataset.s && e.type === "change") {
+    } else if (t.dataset.s && e.type === "input") {
       const s = this._series;
       if (t.dataset.s === "model") {
         s.model = t.value;
         s.nominal = null;
         s.startTouched = false;
+        const model = this._seriesDefaults();
+        this.shadowRoot.querySelector('[data-s="start"]').value = s.start;
+        this.shadowRoot.querySelector('[data-s="nominal"]').value = model.mah;
       } else {
         s[t.dataset.s] = t.value;
         if (t.dataset.s === "start") s.startTouched = true;
       }
-      this._render();
+      this.shadowRoot.querySelector("#range").textContent = this._seriesRange();
     } else if (t.dataset.e && e.type === "change") {
       this._edit[t.dataset.e] = t.type === "checkbox" ? t.checked : t.value;
-      if (t.dataset.e === "capacity_mah") this._refreshPreview();
+      if (t.dataset.e === "capacity_mah") this._refreshPreview(false);
     } else if (t.dataset.o && e.type === "change") {
       const [a, k] = t.dataset.o.split(".");
       this._edit.overrides[a] = this._edit.overrides[a] || {};
       this._edit.overrides[a][k] = t.value;
-      this._refreshPreview();
+      this._refreshPreview(false);
     }
   }
 
@@ -889,12 +938,19 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
     const el = e.target.closest("[data-a]");
     if (!el) return;
     const a = el.dataset.a;
+    const save = a === "save" || a === "no-suggest" || a.endsWith("-save");
+    if (this._saving) return;
+    if (save) {
+      this._saving = true;
+      el.disabled = true;
+    }
     try {
       switch (a) {
         case "menu":
           this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
           return;
         case "tab":
+          this._bulkConfirm = false;
           this._tab = el.dataset.k;
           this._edit = null;
           this._types = null;
@@ -951,12 +1007,21 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._bulkConfirm = false;
           return this._render();
         case "bulk-del":
-          this._bulkConfirm = true;
+          this._bulkConfirm = [...this._picked];
+          this._render();
+          this.shadowRoot.querySelector('[role="alert"]')?.scrollIntoView({block: "center"});
+          return;
+        case "bulk-cancel":
+          this._bulkConfirm = false;
           return this._render();
         case "bulk-del-yes": {
-          const res = await this._ws("cell_delete", { codes: [...this._picked] });
-          this._picked.clear();
+          const codes = this._bulkConfirm;
           this._bulkConfirm = false;
+          if (!codes || !codes.length || codes.length !== this._picked.size ||
+              codes.some(k => !this._picked.has(k))) return this._render();
+          el.disabled = true;
+          const res = await this._ws("cell_delete", { codes });
+          codes.forEach(k => this._picked.delete(k));
           await this._load();
           return this._flash("ok", `Gelöscht: ${res.deleted.join(", ")}`);
         }
@@ -968,10 +1033,15 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "apply-suggest":
           this._edit.capacity_mah = this._edit.cell.suggest_capacity;
           this._edit.dismissSuggest = true;
-          return this._refreshPreview();
-        case "no-suggest":
-          this._edit.dismissSuggest = true;
+          this._render();
+          return this._refreshPreview(false);
+        case "no-suggest": {
+          const { cell } = this._edit;
+          const { ts, mah } = cell.last_test;
+          await this._ws("cell_decline_capacity", { code: cell.code, ts, mah });
+          cell.suggest_capacity = null;
           return this._render();
+        }
         case "save": {
           const ed = this._edit;
           await this._ws("cell_save", {
@@ -1049,7 +1119,13 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
     } catch (err) {
       this._bulkConfirm = false;
       if (this._edit) this._edit.confirmDelete = false;
+      if (a === "bulk-del-yes" || a === "del-yes") this._render();
       this._flash("err", err.message || String(err));
+    } finally {
+      if (save) {
+        this._saving = false;
+        el.disabled = false;
+      }
     }
   }
 }

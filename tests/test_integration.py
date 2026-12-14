@@ -463,3 +463,128 @@ def test_deep_discharge_hint():
     assert "Tiefentladen" in r.voltage_reason(2310, li)
     assert "Tiefentladen" not in r.voltage_reason(4400, li)
     assert "Tiefentladen" not in r.voltage_reason(300, ni)
+
+
+async def test_multiple_active_entries_stop_before_load(hass):
+    from custom_components.skyrc_mc3000 import async_setup_entry
+    from homeassistant.exceptions import ConfigEntryError
+
+    entries = [MockConfigEntry(domain=DOMAIN, data={"address": addr}, unique_id=addr)
+               for addr in ("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02")]
+    for item in entries:
+        item.add_to_hass(hass)
+    with patch("custom_components.skyrc_mc3000.MC3000Manager") as manager:
+        for item in entries:
+            with pytest.raises(ConfigEntryError) as exc:
+                await async_setup_entry(hass, item)
+            assert exc.value.translation_key == "multiple_chargers"
+        manager.assert_not_called()
+
+
+async def test_replace_charger_keeps_history(hass, setup):
+    from homeassistant.helpers import entity_registry as er
+
+    entry = setup
+    registry = er.async_get(hass)
+    def entity_ids():
+        return {e.entity_id for e in er.async_entries_for_config_entry(registry, entry.entry_id)}
+
+    ids = entity_ids()
+    assert ids
+    manager = entry.runtime_data
+    manager.data["cells"]["AA01"] = {"model": "AA", "tests": [{"mah": 1800}]}
+    manager.curves["AA01"] = {"tests": [{"points": []}]}
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+    result = await flow.async_configure(result["flow_id"], {"address": "bad"})
+    assert result["errors"] == {"address": "invalid_address"}
+    result = await flow.async_configure(result["flow_id"], {"address": "11-22-33-44-55-66"})
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.unique_id == entry.data["address"] == "11:22:33:44:55:66"
+    assert entry.runtime_data is not manager
+    assert entry.runtime_data.data["cells"]["AA01"]["tests"] == [{"mah": 1800}]
+    assert entry.runtime_data.curves["AA01"] == {"tests": [{"points": []}]}
+    assert ids == entity_ids()
+
+
+async def test_selected_charger_reloads_with_disabled_alternative(hass, setup):
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    other = MockConfigEntry(domain=DOMAIN, data={"address": "11:22:33:44:55:66"},
+                            unique_id="11:22:33:44:55:66", disabled_by=ConfigEntryDisabler.USER)
+    other.add_to_hass(hass)
+    assert await hass.config_entries.async_reload(setup.entry_id)
+    assert hass.config_entries.async_loaded_entries(DOMAIN) == [setup]
+    assert hass.config_entries.async_get_entry(other.entry_id) is other
+
+
+async def test_replace_during_start_is_blocked(hass, setup):
+    flow = hass.config_entries.flow
+    result = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": setup.entry_id})
+    async with setup.runtime_data.start_lock:
+        result = await flow.async_configure(result["flow_id"], {"address": "11:22:33:44:55:66"})
+    assert result["reason"] == "not_idle"
+    assert setup.data["address"] == "AA:BB:CC:DD:EE:FF"
+
+
+async def test_private_diagnostics(hass, setup):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from homeassistant.components import bluetooth
+    from custom_components.skyrc_mc3000.diagnostics import async_get_config_entry_diagnostics
+
+    mgr = setup.runtime_data
+    await _poll(hass, setup)
+    mgr.last_error = "Sensitive communication text"
+    mgr.data["errors"].append({"text": "Personal note"})
+    from dataclasses import replace
+    mgr.client.slots[0] = replace(mgr.client.slots[0], status=137)
+    await _poll(hass, setup)
+    await _poll(hass, setup)
+    mgr._on_disconnect()
+    adv = SimpleNamespace(source="Private proxy", rssi=-61)
+    with patch.object(bluetooth, "async_last_service_info", return_value=adv), \
+         patch.object(bluetooth, "async_scanner_by_source", return_value=Mock(spec=bluetooth.BaseHaRemoteScanner)):
+        data = await async_get_config_entry_diagnostics(hass, setup)
+    assert data["last_advertisement"] == {"receiver": "proxy", "rssi_dbm": -61}
+    assert data["firmware"] == "1.18"
+    stats = data["since_setup"]
+    assert stats["last_connected"] and stats["last_reading"]
+    assert stats["last_disconnect"] and stats["disconnect_count"] == 1
+    assert len(stats["recent_errors"]) == 1
+    assert stats["recent_errors"][0]["slot"] == 1
+    assert stats["recent_errors"][0]["reason"] == p.ERROR_TEXT_DE["battery_temp_high"]
+    for secret in (adv.source, setup.unique_id, setup.entry_id, mgr.last_error, "Personal note"):
+        assert secret not in json.dumps(data)
+    for _ in range(12):
+        mgr.diagnostic_events.append((100, "Test", None))
+    with patch.object(bluetooth, "async_last_service_info", return_value=None):
+        data = await async_get_config_entry_diagnostics(hass, setup)
+    assert len(data["since_setup"]["recent_errors"]) == 10
+    assert data["last_advertisement"] == {"receiver": None, "rssi_dbm": None}
+
+
+async def test_declined_capacity_is_per_cell_and_test(hass, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    mgr.create_series("18", 2, 1, 3000)
+    for code in ("18-01", "18-02"):
+        cell = mgr.data["cells"][code]
+        cell["tests"] = [{"ts": 1700000000.25, "mah": 2693}]
+        assert mgr.cell_view(code, cell)["suggest_capacity"] == 2700
+    ws = await hass_ws_client(hass)
+    request = {"type": f"{DOMAIN}/cell_decline_capacity", "code": "18-01",
+               "ts": 1700000000.25, "mah": 2693}
+    await ws.send_json({"id": 1, **request})
+    assert (await ws.receive_json())["success"]
+    assert await hass.config_entries.async_reload(setup.entry_id)
+    mgr = setup.runtime_data
+    cell = mgr.data["cells"]["18-01"]
+    assert cell["nominal_mah"] == cell["capacity_mah"] == 3000
+    assert mgr.cell_view("18-01", cell)["suggest_capacity"] is None
+    assert mgr.cell_view("18-02", mgr.data["cells"]["18-02"])["suggest_capacity"] == 2700
+    cell["tests"].append({"ts": 1700000001.25, "mah": 2693})
+    await ws.send_json({"id": 2, **request})
+    assert not (await ws.receive_json())["success"]
+    assert mgr.cell_view("18-01", cell)["suggest_capacity"] == 2700

@@ -287,22 +287,26 @@ class MC3000Card extends HTMLElement {
     if (!this._ro && window.ResizeObserver) {
       this._ro = new ResizeObserver((es) => {
         const width = es[0].contentRect.width;
-        const wide = width >= 760;
-        if (wide === !!this._wide) {
-          // same layout, other width: redraw so the charts fit again
-          if (Math.abs(width - (this._hostW || 0)) > 8) {
-            this._hostW = width;
-            clearTimeout(this._rsz);
-            this._rsz = setTimeout(() => this._render(), 150);
+        // A layout switch changes the observed height. Defer it to the next frame.
+        cancelAnimationFrame(this._resizeFrame);
+        this._resizeFrame = requestAnimationFrame(() => {
+          const wide = width >= 760;
+          if (wide === !!this._wide) {
+            // same layout, other width: redraw so the charts fit again
+            if (Math.abs(width - (this._hostW || 0)) > 8) {
+              this._hostW = width;
+              clearTimeout(this._rsz);
+              this._rsz = setTimeout(() => this._render(), 150);
+            }
+            return;
           }
-          return;
-        }
-        this._hostW = width;
-        this._wide = wide;
-        if (wide && this._view.name === "detail") {
-          this._focus(this._view.slot);
-          this._go({ name: "home" });
-        } else this._render();
+          this._hostW = width;
+          this._wide = wide;
+          if (wide && this._view.name === "detail") {
+            this._focus(this._view.slot);
+            this._go({ name: "home" });
+          } else this._render();
+        });
       });
       this._ro.observe(this);
     }
@@ -317,6 +321,8 @@ class MC3000Card extends HTMLElement {
     if (this._view) this._view.active = false;
     clearTimeout(this._fv?.refresh);
     this._fv = null;
+    cancelAnimationFrame(this._resizeFrame);
+    clearTimeout(this._rsz);
     this._ro?.disconnect();
     this._ro = null;
   }
@@ -434,6 +440,12 @@ class MC3000Card extends HTMLElement {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (e) => this._click(e));
+      this.shadowRoot.addEventListener("keydown", (e) => {
+        if (e.target.dataset.a === "detail" && ["Enter", " "].includes(e.key)) {
+          e.preventDefault();
+          if (!e.repeat) e.target.click();
+        }
+      });
       const hover = (e) => {
         const svg = e.target.closest?.("svg[data-chart]");
         if (!svg) return;
@@ -539,11 +551,11 @@ class MC3000Card extends HTMLElement {
       const title = sess ? `${esc(sess.cell || "ohne Nr.")} · ${esc(sess.model_label)} · ${esc(sess.action_label)}` : st?.occupied ? STATUS_DE[st.status_text] || "" : "leer";
       const chart = dv ? this._chartFor(s.slot, dv, 170) : null;
       if (!chart && !sess && !st?.is_working) {
-        h += `<div class="empty" data-a="detail" data-slot="${s.slot}"><b style="font-weight:500">Schacht ${s.slot + 1}</b><span class="m">${title}</span></div>`;
+        h += `<div class="empty" role="button" tabindex="0" data-a="detail" data-slot="${s.slot}"><b style="font-weight:500">Schacht ${s.slot + 1}</b><span class="m">${title}</span></div>`;
         continue;
       }
       const fin = sess?.finish ? `${sess.finish.kind} ${clock(sess.finish.ts)}` : st?.status_text === "done" ? "fertig" : "";
-      h += `<section class="cb ${dv?.slot === s.slot ? "focus" : ""}" data-a="detail" data-slot="${s.slot}">
+      h += `<section class="cb ${dv?.slot === s.slot ? "focus" : ""}" role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
         <div class="cbh"><span><b>Schacht ${s.slot + 1}</b> <span class="m">${title}</span></span><span class="m">${esc(fin)}</span></div>
         <div class="chw">${chart || `<p class="m">Noch kein Verlauf.</p>`}</div></section>`;
     }
@@ -666,7 +678,7 @@ class MC3000Card extends HTMLElement {
           <span class="c">${st.ir_mohm ? st.ir_mohm + " mΩ · " : ""}${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")} h</span>`;
         if (s.session) more = `<span class="c">${esc(s.session.action_label)}</span>` + more;
       }
-      h += `<div class="s ${cls} ${focus}" ${border} data-a="detail" data-slot="${s.slot}">
+      h += `<div class="s ${cls} ${focus}" ${border} role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
         <span class="m">${s.slot + 1}</span>
         <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv) : "–"}</span>
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>

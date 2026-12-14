@@ -1,0 +1,179 @@
+"""Simulated Home Assistant browser checks. Run from repository root."""
+from pathlib import Path
+from shutil import which
+from playwright.sync_api import sync_playwright
+from check_forms import setup, forms
+
+ROOT = Path("custom_components/skyrc_mc3000/frontend")
+DEVICES = [
+    ("chromium", 390, 844, True), ("chromium", 1920, 1080, True),
+    ("chromium", 480, 800, False), ("webkit", 402, 874, True),
+    ("webkit", 375, 812, False), ("webkit", 1376, 1032, True),
+]
+
+
+def route(request):
+    name = request.request.url.split("/")[-1]
+    if name == "test":
+        return request.fulfill(content_type="text/html", body="""<!doctype html>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>body{margin:0; color-scheme:light dark}</style>
+        <script type="module" src="mc3000-card.js"></script>
+        <script type="module" src="mc3000-panel.js"></script>""")
+    if name in ("mc3000-card.js", "mc3000-panel.js", "mc3000-manual.js"):
+        return request.fulfill(path=ROOT / name, content_type="text/javascript")
+    request.abort()
+
+
+def check(page, panel, width):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    page.set_default_timeout(4000)
+    page.route("**/*", route)
+    page.goto("https://mc.invalid/test")
+    page.add_script_tag(path="tools/browser/fake-ha.js")
+    page.evaluate("""() => {
+      const card = document.createElement('mc3000-card');
+      card.setConfig({reset_after:0});
+      document.body.append(card);
+      card.hass=hass;
+    }""")
+
+    def hit(action, extra=""):
+        el = page.locator(f'[data-a="{action}"]{extra}:visible').first
+        if width == 1920:
+            el.click()
+        else:
+            el.tap()
+
+    def fits():
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), width
+        assert not errors, errors
+
+    hit("sel")
+    assert page.locator('[data-a="pad"]').is_disabled()
+    hit("selall")
+    hit("types")
+    hit("type")
+    hit("home")
+    page.locator('[data-a="pad"]').wait_for()
+    hit("pad")
+    hit("padok")
+    page.get_by_text("Kürzel und Nummer eingeben").first.wait_for()
+    hit("pre")
+    hit("dig", '[data-d="1"]')
+    hit("padok")
+    hit("act")
+    page.get_by_text("Achtung Testhinweis").wait_for()
+    fits()
+    hit("start")
+    page.get_by_text("Schacht 1 läuft.").wait_for()
+    assert page.evaluate("commands.filter(m=>m.type.endsWith('/start')).length") == 1
+    hit("home")
+    page.wait_for_function('document.querySelector("mc3000-card")._view.name==="home"')
+    page.locator('[data-a="pad"]').wait_for()
+    if width != 480:
+        page.evaluate("state.connected=false; emit()")
+        assert page.locator('[data-a="pad"]').is_disabled()
+        page.evaluate("state.connected=true; state.slots[0].status.is_working=true; emit()")
+        hit("detail", '[data-slot="0"]')
+        page.locator("svg[data-chart]").first.wait_for()
+        hit("stop")
+        hit("stopyes")
+        page.evaluate("state.slots[0].status.is_working=false; emit()")
+        hit("plug")
+        for cmd in ("stop", "plug"):
+            assert page.evaluate("cmd=>commands.some(m=>m.type.endsWith('/'+cmd))", cmd)
+    fits()
+    if not panel:
+        return
+    page.evaluate("""() => {
+      document.body.replaceChildren();
+      window.panel = document.createElement('mc3000-panel');
+      document.body.append(panel);
+      hass.language="en-US";
+      panel.hass=hass;
+    }""")
+    def tab(key):
+        hit("tab", f'[data-k="{key}"]')
+        fits()
+
+    tab("types")
+    page.locator('[data-t="0.label"]').fill("Testtyp")
+    hit("types-save")
+    assert page.evaluate("commands.find(m=>m.types).types[0].label") == "Testtyp"
+    tab("rules")
+    page.locator('[data-r="ni_charge_c"]').fill("0.4")
+    hit("rules-save")
+    assert page.evaluate("commands.find(m=>m.rules).rules.ni_charge_c") == 0.4
+    tab("settings")
+    page.locator("summary").filter(has_text="Akkuchemien").click()
+    hit("settings-save")
+    assert page.evaluate("commands.some(m=>m.settings)")
+    tab("rem")
+    page.get_by_text("Test fällig", exact=False).first.wait_for()
+    tab("manual")
+    page.locator("#query").wait_for()
+    assert page.locator("#book .sfold").count() == 9
+    assert page.locator("#book details details").count() >= 50
+    page.locator("#query").fill("Messwerte und Diagramme")
+    page.locator("#book figure button:visible").first.click()
+    page.locator("#zoom[open] svg").wait_for()
+    page.locator("#zoom button").click()
+    page.locator("#query").fill("Innenwiderstand")
+    page.locator("#book details details:visible").first.wait_for()
+    tab("cells")
+    page.locator('[data-f="q"]').fill("AA01")
+    assert page.locator('[data-f="q"]').evaluate("el=>el.matches(':focus')")
+    tab("control")
+    # Compare retained objects after forcing collection, not peak allocation.
+    cdp = page.context.new_cdp_session(page) if width == 1920 else None
+    samples = []
+    for mode in ("light", "dark"):
+        page.emulate_media(color_scheme=mode)
+        page.evaluate("""() => {
+          document.body.style.setProperty('--primary-text-color',
+            matchMedia('(prefers-color-scheme: dark)').matches ? '#fff' : '#111');
+        }""")
+        for _ in range(6):
+            tab("cells")
+            tab("control")
+        page.wait_for_function("listeners.size===1")
+        fits()
+        if cdp:
+            cdp.send("HeapProfiler.collectGarbage")
+            samples.append(cdp.send("Runtime.getHeapUsage")["usedSize"])
+    if samples:
+        print("Chromium JS heap (bytes)", samples, flush=True)
+        assert samples[-1] < samples[0] + 4 * 1024 * 1024, samples
+
+
+def run():
+    with sync_playwright() as pw:
+        for engine, width, height, panel in reversed(DEVICES):
+            browser = getattr(pw, engine).launch(executable_path=which("chromium") if engine == "chromium" else None)
+            print(engine, width, height, flush=True)
+            opts = dict(viewport=dict(width=width, height=height), has_touch=width != 1920, is_mobile=engine == "webkit")
+            page = browser.new_page(**opts)
+            try:
+                check(page, panel, width)
+                if width == 480:
+                    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+                if panel:
+                    page.close()
+                    page = browser.new_page(**opts)
+                    form_errors = []
+                    page.on("pageerror", lambda error: form_errors.append(str(error)))
+                    setup(page)
+                    forms(page)
+                    assert not form_errors, form_errors
+            except Exception:
+                page.screenshot(path="browser-failure.png")
+                raise
+            finally:
+                browser.close()
+
+
+if __name__ == "__main__":
+    run()
