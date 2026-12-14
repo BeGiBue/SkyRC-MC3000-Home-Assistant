@@ -31,6 +31,7 @@ jobs:
         run: |
           node --check custom_components/skyrc_mc3000/frontend/mc3000-card.js
           node --check custom_components/skyrc_mc3000/frontend/mc3000-panel.js
+          node --check custom_components/skyrc_mc3000/frontend/mc3000-manual.js
 
   hassfest:
     runs-on: ubuntu-latest

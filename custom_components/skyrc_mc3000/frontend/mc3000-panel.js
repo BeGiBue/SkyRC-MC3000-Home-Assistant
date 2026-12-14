@@ -254,9 +254,11 @@ class MC3000Panel extends HTMLElement {
       ["rules", "Profile & Regeln"],
       ["rem", `Erinnerungen${this._rem?.length ? " (" + this._rem.length + ")" : ""}`],
       ["settings", "Einstellungen"],
+      ["manual", "Anleitung"],
     ];
     let body = "";
-    if (this._err) body = `<div class="msg err">${esc(this._err)}</div>`;
+    if (this._tab === "manual") body = '<div id="manual">Anleitung lädt …</div>';
+    else if (this._err) body = `<div class="msg err">${esc(this._err)}</div>`;
     else if (!this._cells) body = `<p class="muted">Lade …</p>`;
     else if (this._tab === "control" && !this._edit) body = `<div id="ctl"></div>`;
     else if (this._edit) body = this._editor();
@@ -266,15 +268,42 @@ class MC3000Panel extends HTMLElement {
     else if (this._tab === "rem") body = this._remTab();
     else body = this._settingsTab();
     const msg = this._msg ? `<div class="msg ${this._msg.kind}">${esc(this._msg.text)}</div>` : "";
+    if (this._tab !== "manual") this._manual = null;
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="Menü">☰</button>` : ""}${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
         .join("")}</div></div>
       <div class="wrap">${msg}${body}</div>`;
+    const manual = this.shadowRoot.getElementById("manual");
+    if (manual) {
+      this.shadowRoot.querySelector(".tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
+      this._showManual(manual);
+      return;
+    }
     this._foldSettings();
     this._upgradeCards();
     this._mountCard();
     this._mountPlugForm();
+  }
+
+  async _showManual(slot) {
+    try {
+      const url = new URL("./mc3000-manual.js", import.meta.url);
+      url.search = new URL(import.meta.url).search;
+      const { mountManual } = await import(url.href);
+      if (slot !== this.shadowRoot.getElementById("manual")) return;
+      if (this._manual) {
+        slot.replaceChildren(this._manual);
+      } else {
+        this._manual = document.createElement("section");
+        slot.replaceChildren(this._manual);
+        mountManual(this._manual);
+        this._upgradeCards();
+      }
+    } catch (error) {
+      slot.textContent = "Anleitung konnte nicht geladen werden. Lade die Seite neu.";
+      console.error("MC3000", error);
+    }
   }
 
   // Settings: every card folds, closed by default; open ones stay open.

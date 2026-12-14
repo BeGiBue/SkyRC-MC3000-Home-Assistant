@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- Neuer Tab „Anleitung“ mit neun Kapiteln, Volltextsuche und vergrößerbaren Illustrationen
+- Die Anleitung lädt erst beim Öffnen und ist auch bei Verbindungsproblemen mit dem Lader erreichbar.
+
 ## 1.3.0
 
 - Neue Akkuchemien: NiCd, NiZn, RAM, Li-Ion 4,35 V, LiFePO4, LTO, Na-Ion (#2)
