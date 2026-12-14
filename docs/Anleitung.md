@@ -126,7 +126,7 @@ Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an d
 
 ### Stoppen und Meldungen bestätigen
 
-Öffne den laufenden Schacht, tippe auf „Stoppen“ und bestätige die Rückfrage. Prüfe anschließend den Schachtstatus am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
+Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Einen einzelnen Vorgang kannst du auch in der Schachtdetailansicht stoppen. Prüfe anschließend den Schachtstatus am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
 
 Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start.
 

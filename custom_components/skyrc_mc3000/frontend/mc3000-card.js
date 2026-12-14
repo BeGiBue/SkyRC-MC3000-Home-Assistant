@@ -388,6 +388,7 @@ class MC3000Card extends HTMLElement {
         clearTimeout(this._view?.refresh);
         this._view = { name: "home" };
         this._sel = null;
+        this._stopSel = [];
         this._render();
       }, sec * 1000);
     }
@@ -624,6 +625,7 @@ class MC3000Card extends HTMLElement {
       else if (v.name === "types") left += this._types();
       else if (v.name === "actions") left += this._actions();
       else if (v.name === "confirm") left += this._confirm();
+      else if (v.name === "stop-confirm") left += this._stopConfirmation();
       else if (v.name === "msg") left += this._msg();
       return html + `<div class="cols"><div class="lft">${left}${this._detail(this._fv, true)}</div><div class="rgt">${this._allCharts()}</div></div>`;
     }
@@ -633,6 +635,7 @@ class MC3000Card extends HTMLElement {
     else if (v.name === "types") html += this._types();
     else if (v.name === "actions") html += this._actions();
     else if (v.name === "confirm") html += this._confirm();
+    else if (v.name === "stop-confirm") html += this._stopConfirmation();
     else if (v.name === "msg") html += this._msg();
     if (v.name === "detail") {
       if (!v.active) this._loadCurve(v, () => this._view === v && !this._wide);
@@ -698,24 +701,55 @@ class MC3000Card extends HTMLElement {
       .map((s) => s.slot);
   }
 
+  _runningSlots() {
+    return this._slots().filter(s => s.status?.is_working || s.session);
+  }
+
+  _stopTargets() {
+    return this._runningSlots().filter(s => this._stopSel?.includes(s.slot))
+      .map(s => ({slot: s.slot, started: s.session?.started, cell: s.session?.cell}));
+  }
+
   _home() {
-    const startable = this._slots().filter((s) => this._startable(s)).map((s) => s.slot);
+    const startable = this._slots().filter(s => this._startable(s)).map(s => s.slot);
+    const running = this._runningSlots().map(s => s.slot);
     if (this._sel == null) this._sel = this._defaultSel();
-    this._sel = this._sel.filter((x) => startable.includes(x));
-    const def = this._defaultSel();
-    const allOn = def.length > 0 && this._sel.length === def.length && def.every((x) => this._sel.includes(x));
-    let h = `<p class="h">Für</p><div class="g" style="grid-template-columns:repeat(5,1fr)">`;
-    h += `<button class="k ${allOn ? "on" : ""} ${startable.length ? "" : "off"}" data-a="selall">Alle</button>`;
+    this._sel = this._sel.filter(x => startable.includes(x));
+    this._stopSel = (this._stopSel || []).filter(x => running.includes(x));
+    const stopping = this._stopSel.length > 0;
+    const selected = stopping ? this._stopSel : this._sel;
+    const stopMode = stopping || (!startable.length && running.length);
+    const all = stopMode ? running : this._defaultSel();
+    const allOn = all.length && selected.length === all.length && all.every(x => selected.includes(x));
+    let h = `<p class="h">${stopMode ? "Zum Stoppen auswählen" : "Für"}</p><div class="g" style="grid-template-columns:repeat(5,1fr)">`;
+    h += `<button class="k ${allOn ? "on" : ""} ${all.length ? "" : "off"}" data-a="selall" ${all.length ? "" : "disabled"}>Alle</button>`;
     for (const s of this._slots()) {
-      const ok = startable.includes(s.slot);
-      h += `<button class="k ${this._sel.includes(s.slot) ? "on" : ""} ${ok ? "" : "off"}" data-a="sel" data-slot="${s.slot}">${s.slot + 1}</button>`;
+      const ok = startable.includes(s.slot) || running.includes(s.slot);
+      const on = selected.includes(s.slot);
+      h += `<button class="k ${on ? "on" : ""} ${ok ? "" : "off"}" aria-pressed="${on}" data-a="sel" data-slot="${s.slot}" ${ok ? "" : "disabled"}>${s.slot + 1}</button>`;
     }
-    h += `</div>`;
-    if (!startable.length) h += `<p class="m" style="margin-top:6px">Kein freier Schacht mit Akku.</p>`;
-    const dis = this._sel.length && this._state.connected ? "" : "disabled";
-    h += `<div class="g" style="margin-top:14px"><button class="btn" data-a="pad" ${dis}>Akkunummern eingeben</button>
-          <button class="btn ghost" data-a="types" ${dis}>Ohne Nummer laden</button></div>`;
+    h += "</div>";
+    if (!startable.length && !running.length) h += `<p class="m" style="margin-top:6px">Kein freier Schacht mit Akku.</p>`;
+    const dis = !stopping && this._sel.length && this._state.connected ? "" : "disabled";
+    if (startable.length || !running.length) {
+      h += `<div class="g" style="margin-top:14px"><button class="btn" data-a="pad" ${dis}>Akkunummern eingeben</button>
+            <button class="btn ghost" data-a="types" ${dis}>Ohne Nummer laden</button></div>`;
+    }
+    if (running.length) {
+      if (!stopMode) h += '<p class="m">Zum Stoppen laufende Schächte auswählen.</p>';
+      h += `<button class="btn ghost" style="margin-top:10px;border-color:var(--alarm);color:var(--alarm)" data-a="stop-selected" ${stopping && this._state.connected ? "" : "disabled"}>Stopp</button>`;
+    }
     return h;
+  }
+
+  _stopConfirmation() {
+    const v = this._view;
+    if (!this._state.connected || JSON.stringify(v.targets) !== JSON.stringify(this._stopTargets())) v.invalid = true;
+    const names = v.targets.map(t => String(t.slot + 1) + (t.cell ? " (" + esc(t.cell) + ")" : ""));
+    return `<p class="h">${names.length === 1 ? "Schacht" : "Schächte"} ${names.join(", ")} wirklich stoppen?</p>
+      ${v.invalid ? '<p class="bad">Verbindung oder Vorgang geändert. Bitte neu auswählen.</p>' : ""}
+      <div class="g"><button class="btn ghost" data-a="home">Abbrechen</button>
+      <button class="btn" style="background:var(--alarm);color:var(--on-petrol)" data-a="stop-confirm" ${v.invalid ? "disabled" : ""}>Stopp bestätigen</button></div>`;
   }
 
   _pad() {
@@ -817,6 +851,7 @@ class MC3000Card extends HTMLElement {
 
   _msg() {
     const v = this._view;
+    if (this._stoppingSelected) return '<p role="status">Stopp wird geprüft …</p>';
     return `<div style="margin-top:14px">${v.lines.map((l) => `<p class="${l.ok ? "ok" : "bad"}" style="margin:4px 0">${esc(l.text)}</p>`).join("")}
       <button class="btn ghost" style="margin-top:10px" data-a="home">Zur Übersicht</button></div>`;
   }
@@ -860,7 +895,7 @@ class MC3000Card extends HTMLElement {
   /* ----------------------------------------------------------- events */
   async _click(e) {
     const el = e.target.closest("[data-a]");
-    if (!el || el.disabled) return;
+    if (!el || el.disabled || this._stoppingSelected) return;
     const a = el.dataset.a;
     const v = this._view;
     this._kick();
@@ -888,15 +923,55 @@ class MC3000Card extends HTMLElement {
         return this._render();
       case "home":
         this._sel = null;
+        this._stopSel = [];
         return this._go({ name: "home" });
       case "selall":
-        this._sel = this._defaultSel();
+        if (this._stopSel.length || !this._slots().some(s => this._startable(s))) {
+          this._stopSel = this._runningSlots().map(s => s.slot);
+          this._sel = [];
+        } else this._sel = this._defaultSel();
         return this._render();
       case "sel": {
-        if (el.classList.contains("off")) return;
         const n = Number(el.dataset.slot);
-        this._sel = this._sel.includes(n) ? this._sel.filter((x) => x !== n) : [...this._sel, n].sort();
+        const running = this._runningSlots().some(s => s.slot === n);
+        const selected = running ? this._stopSel : this._sel;
+        const next = selected.includes(n) ? selected.filter(x => x !== n) : [...selected, n].sort();
+        this._stopSel = running ? next : [];
+        this._sel = running ? [] : next;
         return this._render();
+      }
+      case "stop-selected": {
+        const targets = this._stopTargets();
+        if (!targets.length || !this._state.connected) return;
+        return this._go({ name: "stop-confirm", targets });
+      }
+      case "stop-confirm": {
+        if (v.name !== "stop-confirm" || v.invalid || v.busy || !this._state.connected) return;
+        if (JSON.stringify(v.targets) !== JSON.stringify(this._stopTargets())) return this._render();
+        v.busy = true;
+        this._stopSel = [];
+        const pending = {name:"msg", lines:[]};
+        this._stoppingSelected = true;
+        this._go(pending);
+        clearTimeout(this._timer);
+        const lines = [];
+        for (const target of v.targets) {
+          const {slot, started, cell} = target;
+          const current = this._runningSlots().find(s => s.slot === slot);
+          if (!this._state.connected || !current || current.session?.started !== started || current.session?.cell !== cell) {
+            lines.push({ok:false, text:`Schacht ${slot+1}: Zustand geändert. Bitte am Gerät prüfen.`});
+            continue;
+          }
+          try {
+            await this._ws("stop", {slot});
+            lines.push({ok:true, text:`Schacht ${slot+1} gestoppt.`});
+          } catch (err) {
+            lines.push({ok:false, text:`Schacht ${slot+1}: ${err.message || err}`});
+          }
+        }
+        this._stoppingSelected = false;
+        if (this._view === pending) this._go({name:"msg", lines});
+        return;
       }
       case "pad":
         return this._go({ name: "pad", queue: [...this._sel], i: 0, pre: "", dig: "", requests: [] });

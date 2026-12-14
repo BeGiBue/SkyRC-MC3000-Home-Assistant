@@ -4,6 +4,7 @@
 
 **1.5.0b1 ist eine Testversion.** Die stabile Version bleibt 1.4.0. Erstelle vor der Installation ein Home-Assistant-Backup.
 
+- Neu in Karte und Lader-Tab. Wähle laufende oder pausierte Schächte aus, tippe unten auf „Stopp“ und bestätige die angezeigten Nummern. Bei gemischter Belegung wähle zuerst einen laufenden Schacht, dann bei Bedarf „Alle“.
 - Beim Anlegen von Akkus bleibt die Eingabe erhalten. Schon der erste Klick speichert die Serie.
 - Vor dem Löschen zeigt das Panel alle markierten Akkus an und warnt ausdrücklich vor ausgeblendeten Einträgen.
 - „Nein“ beim Vorschlag zur Kapazitätsanpassung gilt dauerhaft für das jeweilige Testergebnis.
