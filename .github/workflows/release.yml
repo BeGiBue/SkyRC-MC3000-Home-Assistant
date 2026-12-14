@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   version:
-    if: github.repository == 'BeGiBue/SkyRC-MC3000-Home-Assistant' && github.ref_name != 'v1.5.0b1'
+    if: github.repository == 'BeGiBue/SkyRC-MC3000-Home-Assistant'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -47,6 +47,11 @@ jobs:
           if [ "$manifest_version" != "$version" ]; then
             echo "::error::Version $version passt nicht zu manifest.json ($manifest_version)"
             exit 1
+          fi
+          # Publish betas explicitly as GitHub prereleases only.
+          if [[ "$version" =~ b[0-9]+$ ]]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             new=false
