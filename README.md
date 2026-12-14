@@ -13,6 +13,8 @@ Inoffizielle Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit
 
 <img src="docs/assets/screenshot-card.png" alt="Dashboard-Karte mit vier Schächten" width="420">
 
+**[Bedienungsanleitung öffnen](docs/Anleitung.md)** · Neun Kapitel mit Illustrationen und einer durchsuchbaren Offline-Fassung.
+
 ## Was es kann
 
 - Laden, Kapazitätstest und Lagerspannung per Bluetooth starten, mit einer Karte fürs Dashboard und einem Panel in der Seitenleiste
