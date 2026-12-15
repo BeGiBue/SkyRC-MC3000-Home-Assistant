@@ -197,7 +197,7 @@ Nach einer Verbindungsunterbrechung gleicht das Panel die Akkudetails erneut ab.
 
 Öffne unter „Akkus“ die Legende „Symbole und Status erklären“. Der Balken zeigt die Kapazität im Verhältnis zum Nennwert. Türkis bedeutet, dass keine Warnregel ausgelöst hat. Orange steht für „schwach“. „Schacht“ zeigt einen laufenden Vorgang, „jetzt“ eine fällige Pflege. IR steht für Innenwiderstand in Milliohm (mΩ), „Lad.“ für Ladungen.
 
-Das Zeichen ⚠ neben der Berechnungskapazität schlägt eine Anpassung vor, wenn der letzte Test weniger als 90 % davon ergab. Bei 2.693 mAh von 3.000 mAh Nennkapazität stehen in den Details 89,8 %. Auch wenn du die Berechnungskapazität auf 2.700 mAh änderst, bleiben die 89,8 % erhalten. Für die Warnschwelle zählt der auf ganze Prozent gerundete Wert, hier 90 %.
+„Kapazitätsvorschlag“ erscheint unter der Akkunummer, wenn der letzte Test weniger als 90 % der Berechnungskapazität ergab. Bei 2.693 mAh von 3.000 mAh Nennkapazität stehen in den Details 89,8 %. Auch wenn du die Berechnungskapazität auf 2.700 mAh änderst, bleiben die 89,8 % erhalten. Für die Warnschwelle zählt der auf ganze Prozent gerundete Wert, hier 90 %.
 
 „ok“ bedeutet nur, dass keine Warnregel ausgelöst hat. Auch bei guter Kapazität kann der Innenwiderstand auffallen. Dann kann unter Last die Spannung einbrechen oder der Akku warm werden. Prüfe Kontakte, Temperatur und Ladezustand. Ein einzelner Ausreißer rechtfertigt keine Ausmusterung.
 

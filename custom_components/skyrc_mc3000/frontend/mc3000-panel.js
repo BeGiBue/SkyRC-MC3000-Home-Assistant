@@ -878,7 +878,7 @@ class MC3000Panel extends HTMLElement {
       <p>Die fünf Zähler im Gruppenkopf zeigen von links nach rechts Grün (unauffällig), Gelb (eingeschränkt), Orange (Nachprüfung), Rot (ausmustern empfohlen) und Grau (Bewertung offen). Bei einem Filter zählen nur die Treffer.</p>
       <p>Der Balken zeigt die Kapazität im Verhältnis zum Nennwert. Türkis bedeutet keine ausgelöste Schwelle, Orange bedeutet „schwach“. IR steht für Innenwiderstand in Milliohm (mΩ).</p>
       <p>„ok“ bedeutet, dass keine vorhandene Messung eine Warnregel auslöst. „Schwach“ kann auch allein am IR liegen. Öffne den Akku für die Nutzungsempfehlung. „Schacht“ kennzeichnet einen laufenden Vorgang.</p>
-      <p>⚠ schlägt eine Anpassung der Berechnungskapazität vor, wenn der letzte Test unter 90 % davon liegt. „Geschätzt“ kennzeichnet einen indirekt ermittelten Wert. „Jetzt“ bedeutet fällige Pflege. „Lad.“ steht für Ladungen, „–“ für fehlende Werte.</p></details>`;
+      <p>„Kapazitätsvorschlag“ erscheint unter der Akkunummer, wenn der letzte Test weniger als 90 % der Berechnungskapazität ergab. „Geschätzt“ kennzeichnet einen indirekt ermittelten Wert. „Jetzt“ bedeutet fällige Pflege. „Lad.“ steht für Ladungen, „–“ für fehlende Werte.</p></details>`;
     if (this._series) h += this._seriesForm();
     h += `<div id="results">`;
     if (!this._cells.length)
