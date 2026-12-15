@@ -321,6 +321,7 @@ def grouping(page):
       const row = (model,n,level,cycles)=>({...cell,code:model+n,model,model_label:model+" Test",level,cycles});
       window.groupRows=[row("AA",1,"normal",5),row("AA",2,"limited",1),row("AA",3,"check",7),
         row("AA",4,"retire",8),row("AA",5,"unknown",9),row("AAA",1,"normal",2)];
+      groupRows.forEach((c,i)=>c.suggest_capacity=i===0?2700:null);
       panel._cells=groupRows;
       panel._render();
     }""")
@@ -330,6 +331,9 @@ def grouping(page):
     def visible():
         return page.evaluate("panel._visible")
 
+    assert page.locator(".capacity-hint:visible").all_text_contents() == ["Kapazitätsvorschlag · 2700 mAh"]
+    page.evaluate("()=>{groupRows[0].suggest_capacity=null;panel._render()}")
+    assert page.locator(".capacity-hint").count() == 0
     head = button("group-toggle")
     assert head.count() == 2
     assert head.first.locator(".count").all_text_contents() == ["1"] * 5

@@ -7,6 +7,7 @@
 ### Akkus beurteilen und vergleichen
 
 Die Akkudetails erklären die fünf Stufen der Gesundheitsbewertung und geben Hinweise zur weiteren Verwendung. Maßstab bleibt die Nennkapazität des Herstellers. Die Übersicht gruppiert Akkus nach Typ. Du kannst Gruppen zuklappen, die Gesamtliste einschalten und nach acht Kriterien sortieren. Beim Löschen zählen auch zuvor markierte, inzwischen ausgeblendete Akkus mit.
+Unter der Akkunummer siehst du offene Kapazitätsvorschläge mit dem neuen Wert für die Stromberechnung.
 
 ### Pflege gemeinsam pausieren
 

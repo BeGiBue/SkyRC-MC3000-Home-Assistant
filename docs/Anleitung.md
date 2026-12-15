@@ -167,6 +167,8 @@ Neben jedem Typ steht die Anzahl seiner Akkus. Die fünf Zähler zeigen von link
 
 Suche und Filter berücksichtigen auch geschlossene Gruppen. Passende Gruppen öffnen sich und die Zähler zeigen nur die Treffer. Solange du filterst, gilt das Auf- und Zuklappen bis zur nächsten Filteränderung. Wenn du alle Filter zurücksetzt, siehst du wieder die gespeicherten Gruppen.
 
+„Kapazitätsvorschlag“ unter der Akkunummer zeigt den vorgeschlagenen Wert für die Stromberechnung. Öffne den Akku, um den Vorschlag anzunehmen oder abzulehnen. Die Nennkapazität für die Gesundheitsbewertung bleibt gleich.
+
 Die Sortierung gilt innerhalb jedes Akkutyps. Tippe auf „Gesamtliste“, um alle Akkus zusammen zu sortieren. Mit „Nach Akkutyp gruppieren“ kehrst du zu den Gruppen zurück. Öffne einen Akku für die Details.
 
 Unter „Sortieren nach“ stehen acht Kriterien zur Wahl. Die Liste beginnt mit der Akkunummer in aufsteigender Reihenfolge. Die Pfeiltaste neben dem Auswahlfeld kehrt die Reihenfolge um. Home Assistant merkt sich beides für dein Benutzerkonto. Auf einem anderen Gerät siehst du die Auswahl beim nächsten Öffnen des Tabs.

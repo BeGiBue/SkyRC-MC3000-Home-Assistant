@@ -931,6 +931,12 @@ class MC3000Panel extends HTMLElement {
     return h + `</div></div>`;
   }
 
+  _capacityHint(c) {
+    return c.suggest_capacity
+      ? `<div class="capacity-hint" style="font-size:.9em;font-weight:600;white-space:normal;overflow-wrap:anywhere;color:var(--petrol)">Kapazitätsvorschlag · ${esc(c.suggest_capacity)} mAh</div>`
+      : "";
+  }
+
   _cellRows(list) {
     let h = "";
     h += `<table class="tbl"><tr><th style="width:32px"></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
@@ -940,10 +946,10 @@ class MC3000Panel extends HTMLElement {
       const tag = this._status(c);
       h += `<tr class="click" data-a="edit" data-k="${esc(c.code)}">
         <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}></td>
-        <td><b style="font-weight:500">${esc(c.code)}</b>${this._sortNote(c)}</td><td>${esc(c.model_label)}</td>
+        <td><b style="font-weight:500">${esc(c.code)}</b>${this._capacityHint(c)}${this._sortNote(c)}</td><td>${esc(c.model_label)}</td>
         <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " (geschätzt)" : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
         <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
-        <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
+        <td class="hide-s">${c.capacity_mah} mAh</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
     }
     h += `</table>`;
     // phone: one compact row per battery instead of the wide table
@@ -955,8 +961,8 @@ class MC3000Panel extends HTMLElement {
       h += `<div class="ci click" data-a="edit" data-k="${esc(c.code)}">
         <input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}>
         <div class="ci-m"><div><b style="font-weight:500">${esc(c.code)}</b> <span class="muted">${esc(c.model_label)}</span></div>
-        <div class="muted">${pct == null ? "kein Test" : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " (geschätzt)" : ""} · ${date(c.last_test?.ts)}`}</div>
-        <div class="muted">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""} · IR ${c.ir_mohm ?? "–"} mΩ · ${c.cycles ?? "–"} Zyklen</div>
+        ${this._capacityHint(c)}<div class="muted">${pct == null ? "kein Test" : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " (geschätzt)" : ""} · ${date(c.last_test?.ts)}`}</div>
+        <div class="muted">${c.capacity_mah} mAh · IR ${c.ir_mohm ?? "–"} mΩ · ${c.cycles ?? "–"} Zyklen</div>
         ${this._sortNote(c)}<div class="ci-d">${dueText(c.due, true)}</div></div>${tag}</div>`;
     }
     return h + "</div>";
