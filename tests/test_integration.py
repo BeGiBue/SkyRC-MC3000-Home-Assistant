@@ -112,6 +112,9 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     assert notify and "AAP03" in notify[0].data["message"]
     cell = mgr.data["cells"]["AAP03"]
     assert cell["cycles"] == 1 and cell["ir"] == [41]
+    assert cell["ir_ts"] == [cell["history"][0]["ts"]]
+    first_result = cell["history"][0]
+    assert mgr.cell_view("AAP03", cell)["ir_mohm"] == 41
 
     # capacity test on slot 0 again records a test
     fake.slots[0].status = p.STATUS_STANDBY
@@ -121,6 +124,7 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     res = await ws.receive_json()
     assert res["result"]["results"][0]["ok"], res
     assert fake.written[0].cycle_mode == p.CYCLE_C_D_C
+    assert cell["history"] == [first_result]
     await _poll(hass, entry)
     fake.slots[0].status = p.STATUS_DISCHARGE
     fake.slots[0].capacity_mah = 1800
@@ -131,6 +135,7 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     fake.slots[0].status = p.STATUS_DONE
     await _poll(hass, entry)
     assert mgr.data["cells"]["AAP03"]["tests"][-1]["mah"] == 1800
+    assert [row["action"] for row in cell["history"]] == ["test"]
 
     # chart: own samples with current and amount survive the end of the run
     await ws.send_json({"id": 9, "type": f"{DOMAIN}/curve", "slot": 0})
@@ -493,7 +498,7 @@ async def test_replace_charger_keeps_history(hass, setup):
     assert ids
     manager = entry.runtime_data
     manager.data["cells"]["AA01"] = {"model": "AA", "tests": [{"mah": 1800}]}
-    manager.curves["AA01"] = {"tests": [{"points": []}]}
+    manager._archive.append("AA01", "tests", {"points": []})
     flow = hass.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
     result = await flow.async_configure(result["flow_id"], {"address": "bad"})
@@ -504,7 +509,7 @@ async def test_replace_charger_keeps_history(hass, setup):
     assert entry.unique_id == entry.data["address"] == "11:22:33:44:55:66"
     assert entry.runtime_data is not manager
     assert entry.runtime_data.data["cells"]["AA01"]["tests"] == [{"mah": 1800}]
-    assert entry.runtime_data.curves["AA01"] == {"tests": [{"points": []}]}
+    assert (await entry.runtime_data.export_curves())["AA01"] == {"tests": [{"points": []}]}
     assert ids == entity_ids()
 
 
@@ -588,3 +593,104 @@ async def test_declined_capacity_is_per_cell_and_test(hass, setup, hass_ws_clien
     await ws.send_json({"id": 2, **request})
     assert not (await ws.receive_json())["success"]
     assert mgr.cell_view("18-01", cell)["suggest_capacity"] == 2700
+
+
+async def test_health_cache_changes(hass, setup):
+    from custom_components.skyrc_mc3000 import rules
+    mgr = setup.runtime_data
+    mgr.create_series("AA", 4, 1, 2000)
+    mgr.create_series("AAP", 1, 1, 2400)
+    cells = mgr.data["cells"]
+    for key in ("AA02", "AA03", "AA04"):
+        cells[key]["ir"] = [40]
+    cells["AA01"]["ir"] = [61, 61, 39]
+    cells["AA01"]["tests"] = [{"ts": 1, "mah": 1800}]
+    with patch("custom_components.skyrc_mc3000.rules.group_medians",
+               wraps=rules.group_medians) as calc:
+        assert mgr.cells_index()["AA01"]["weak"]
+        mgr.cells_index()
+        mgr.cell_view("AA01", cells["AA01"])
+        assert calc.call_count == 2
+        mgr.delete_cells(["AA04"])
+        assert not mgr.cells_index()["AA01"]["weak"]
+        assert calc.call_count == 3
+        assert mgr.save_cell("AA01", {"nominal_mah": 3000})["health_pct"] == 60
+        mgr.save_config({"weak_ir_type_hits": 3}, None)
+        mgr.cells_index()
+        assert calc.call_count == 6
+        mgr.save_types(mgr.data["types"])
+        mgr.cells_index()
+        assert calc.call_count == 8
+
+
+async def test_last_result_replaces_only_its_cell(hass, setup):
+    mgr = setup.runtime_data
+    mgr.create_series("AA", 2, 1, 2000)
+    cells = mgr.data["cells"]
+    for cell in cells.values():
+        cell["history"] = [{"result": "error", "energy_wh": 19, "error": "old"}]
+    session = {"cell": "AA01", "action": "charge", "seen_working": True}
+    mgr.data["sessions"][0] = session
+    assert cells["AA01"]["history"][0]["energy_wh"] == 19
+    mgr.power_lost()
+    assert len(cells["AA01"]["history"]) == 1
+    last = cells["AA01"]["history"][0]
+    assert last["result"] == "aborted" and "error" not in last and "energy_wh" not in last
+    assert cells["AA02"]["history"][0]["energy_wh"] == 19
+    await _restart(hass, setup)
+    assert setup.runtime_data.data["cells"]["AA01"]["history"] == [last]
+
+
+async def test_resistance_details_only_selected_cell(hass, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    mgr.create_series("AA", 2, 1, 2000)
+    cell = mgr.data["cells"]["AA01"]
+    cell.update(ir=[41, 42], ir_ts=[None, 123])
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/cell_resistance", "code": "AA01"})
+    assert (await ws.receive_json())["result"] == {"values": [41, 42], "dates": [None, 123]}
+    await ws.send_json({"id": 2, "type": f"{DOMAIN}/cell_resistance", "code": "AA02"})
+    assert (await ws.receive_json())["result"] == {"values": [], "dates": []}
+
+
+async def test_view_specific_data(hass, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    mgr.save_cell("AA01", {})
+    mgr.data["cells"]["AA01"].update(tests=[{"ts": 1, "mah": 1800}], ir=[41, 42])
+    mgr.last_logs = {0: {"log": [[1]]}, 1: {"log": [[2]]}}
+    ws = await hass_ws_client(hass)
+
+    async def request(n, method, **extra):
+        await ws.send_json({"id": n, "type": f"{DOMAIN}/{method}", **extra})
+        response = await ws.receive_json()
+        assert response["success"], response
+        return response["result"]
+
+    summary = (await request(1, "cells", compact=True))["cells"][0]
+    assert summary["health_pct"] and not {"tests", "history", "ir_series", "overrides"} & summary.keys()
+    detail = await request(2, "cell_resistance", details=True, code="AA01")
+    assert detail["cell"]["tests"][0]["mah"] == 1800 and detail["values"] == [41, 42]
+    assert set((await request(3, "logs", slot=1))["slots"]) == {"1"}
+    assert set(await request(4, "config_get", view="cells")) == {"settings", "types"}
+    assert set(await request(5, "config_get", view="settings")) == {"settings", "chemistries"}
+    assert set(await request(6, "config_get", view="rules")) == {"settings", "chemistries", "rules"}
+
+
+async def test_live_messages_skip_unchanged_data(hass, setup, hass_ws_client):
+    mgr = setup.runtime_data
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": f"{DOMAIN}/subscribe", "changes_only": True, "panel": True})
+    assert (await ws.receive_json())["success"]
+    first = (await ws.receive_json())["event"]
+    assert {"cells", "models", "slots", "reminder_count"} <= first.keys()
+    mgr._notify_listeners()
+    live = (await ws.receive_json())["event"]
+    assert "slots" in live and not {"cells", "models", "reminder_count"} & live.keys()
+    mgr.save_cell("AA01", {})
+    for _ in range(10):
+        update = (await ws.receive_json())["event"]
+        if "cells" in update:
+            break
+    assert "AA01" in update["cells"] and "models" not in update
+    await ws.send_json({"id": 2, "type": "unsubscribe_events", "subscription": 1})
+    await ws.receive_json()

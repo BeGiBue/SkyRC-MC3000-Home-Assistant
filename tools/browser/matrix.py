@@ -3,6 +3,7 @@ from pathlib import Path
 from shutil import which
 from playwright.sync_api import sync_playwright
 from check_forms import setup, forms
+from touch import touch_flow
 
 ROOT = Path("custom_components/skyrc_mc3000/frontend")
 DEVICES = [
@@ -25,7 +26,7 @@ def route(request):
     request.abort()
 
 
-def check(page, panel, width):
+def check(page, panel, width, four_slots=False):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
 
@@ -51,6 +52,16 @@ def check(page, panel, width):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), width
         assert not errors, errors
 
+    assert page.evaluate("subscription.changes_only")
+    page.evaluate("listeners.forEach(fn => fn({connected:true,slots:state.slots,plug:state.plug}))")
+    assert page.evaluate("document.querySelector('mc3000-card')._state.cells.AA01.code") == "AA01"
+    if width == 480:
+        print("TouchKio card (px)", page.locator("mc3000-card").bounding_box(), flush=True)
+        assert page.evaluate("!commands.some(m => m.type.endsWith('/logs'))")
+    if four_slots:
+        touch_flow(page)
+        fits()
+        return
     hit("sel")
     assert page.locator('[data-a="pad"]').is_disabled()
     hit("selall")
@@ -134,6 +145,7 @@ def check(page, panel, width):
         return
     page.evaluate("""() => {
       document.body.replaceChildren();
+      commands.length = 0;
       window.panel = document.createElement('mc3000-panel');
       document.body.append(panel);
       hass.language="en-US";
@@ -143,12 +155,24 @@ def check(page, panel, width):
         hit("tab", f'[data-k="{key}"]')
         fits()
 
+    page.wait_for_function("listeners.size===1 && subscription.panel")
+    assert page.evaluate(r"commands.every(m=>/\/(logs|curve)$/.test(m.type))")
     tab("types")
     page.locator('[data-t="0.label"]').fill("Testtyp")
     hit("types-save")
     assert page.evaluate("commands.find(m=>m.types).types[0].label") == "Testtyp"
+    page.wait_for_function("listeners.size===0")
     tab("rules")
     page.locator('[data-r="ni_charge_c"]').fill("0.4")
+    page.evaluate("""async () => {
+      const ws = panel._ws;
+      panel._ws = async () => { throw Error("offline"); };
+      await panel._load(true);
+      panel._ws = ws;
+    }""")
+    assert page.locator('[data-r="ni_charge_c"]').input_value() == "0.4"
+    hit("retry-load")
+    assert page.locator('[data-r="ni_charge_c"]').input_value() == "0.4"
     hit("rules-save")
     assert page.evaluate("commands.find(m=>m.rules).rules.ni_charge_c") == 0.4
     tab("settings")
@@ -157,6 +181,30 @@ def check(page, panel, width):
     assert page.evaluate("commands.some(m=>m.settings)")
     tab("rem")
     page.get_by_text("Test fällig", exact=False).first.wait_for()
+    hit("edit")
+    page.locator('[data-e="note"]').fill("Bleibt erhalten")
+    page.evaluate("""async () => {
+      const original = panel._ws.bind(panel);
+      panel._ws = async (name,...args) => {
+        if(name === "cell_resistance") throw Error("offline");
+        return original(name,...args);
+      };
+      await panel._load(true);
+      panel._ws = original;
+      cell.capacity_mah = 1700;
+      cell.overrides = {charge:{charge_ma:730}};
+    }""")
+    assert page.locator('[data-e="note"]').input_value() == "Bleibt erhalten"
+    page.evaluate("lifecycle.dispatchEvent(new Event('ready'))")
+    page.wait_for_function("panel._edit.capacity_mah === 1700")
+    assert page.evaluate("panel._edit.overrides.charge.charge_ma") == 730
+    page.evaluate("async () => { cell.note='Desktop'; await panel._load(true); }")
+    assert page.locator('[data-a="save"]').is_disabled()
+    assert page.get_by_role("alert").count()
+    page.wait_for_function("commands.filter(m=>m.type.endsWith('/cell_resistance')).length>=2")
+    assert page.locator('[data-e="note"]').input_value() == "Bleibt erhalten"
+    hit("back")
+    page.evaluate("commands.length = 0")
     tab("manual")
     page.locator("#query").wait_for()
     assert page.locator("#book .sfold").count() == 9
@@ -167,10 +215,13 @@ def check(page, panel, width):
     page.locator("#zoom button").click()
     page.locator("#query").fill("Innenwiderstand")
     page.locator("#book details details:visible").first.wait_for()
+    assert page.evaluate("commands.length") == 0
     tab("cells")
+    assert page.evaluate("commands.some(m=>m.compact) && !commands.some(m=>m.details)")
     page.locator('[data-f="q"]').fill("AA01")
     assert page.locator('[data-f="q"]').evaluate("el=>el.matches(':focus')")
     tab("control")
+    assert page.evaluate("!panel._cells && !panel._edit && !panel._cfg")
     # Compare retained objects after forcing collection, not peak allocation.
     cdp = page.context.new_cdp_session(page) if width == 1920 else None
     samples = []
@@ -193,6 +244,39 @@ def check(page, panel, width):
         assert samples[-1] < samples[0] + 4 * 1024 * 1024, samples
 
 
+def plot_check(page):
+    page.evaluate("""async () => {
+      const t = 1700000000;
+      panel._cells[0].tests = [{ts:t, mah:1830, estimated:true}];
+      const ws = panel._ws;
+      panel._ws = (key, data) => key === 'cell_resistance'
+        ? Promise.resolve({cell:panel._cells[0],values:[42],dates:[t]}) : ws(key,data);
+      await panel._openEditor("AA01");
+    }""")
+    plot = page.locator("#health-plot")
+    assert plot.locator("circle").count() == 2
+    assert "1830 mAh (geschätzt) · 42 mΩ" in plot.inner_text()
+    assert plot.locator("rect").count() == 0
+    page.evaluate("""() => {
+      const t = 1700000000;
+      panel._edit.resistance = {values:[42,100,44,47],dates:[t,t+86400,t+259200,t+345600]};
+      panel._render();
+    }""")
+    assert "Median 47 mΩ" in plot.inner_text()
+    plot.locator('[data-a="plot-prev"]').click()
+    assert "Median 44 mΩ" in plot.inner_text()
+    plot.locator('circle').first.click(force=True)
+    assert "1830 mAh" in plot.inner_text()
+    plot.locator('[data-series="hideCap"]').click()
+    assert "1830 mAh" not in plot.inner_text()
+    plot.locator('[data-series="hideIR"]').click()
+    assert not plot.locator("svg").count()
+    plot.locator('[data-series="hideCap"]').click()
+    assert "1830 mAh" in plot.inner_text()
+    assert plot.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.locator('[data-a="back"]').first.click()
+
+
 def run():
     with sync_playwright() as pw:
         for engine, width, height, panel in reversed(DEVICES):
@@ -204,12 +288,16 @@ def run():
                 check(page, panel, width)
                 if width == 480:
                     assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+                    page.close()
+                    page = browser.new_page(**opts)
+                    check(page, False, width, four_slots=True)
                 if panel:
                     page.close()
                     page = browser.new_page(**opts)
                     form_errors = []
                     page.on("pageerror", lambda error: form_errors.append(str(error)))
                     setup(page)
+                    plot_check(page)
                     forms(page)
                     assert not form_errors, form_errors
             except Exception:

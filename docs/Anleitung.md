@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.5.0b1
+# SkyRC MC3000 · Bedienungsanleitung · 1.5.0b2
 
 [Zur Projektübersicht](../README.md)
 
@@ -175,6 +175,8 @@ Liegt der letzte Test unter 90 % der Berechnungskapazität, bietet die Detailans
 
 Wähle „Anpassen“, prüfe die Vorschau und speichere. „Nein“ merkt sich deine Entscheidung sofort für diesen Akku und diesen Test. Beide Kapazitätswerte bleiben unverändert. Nach einem neuen Test kann die Meldung wieder erscheinen. Manuell festgelegte Ströme bleiben erhalten.
 
+Nach einer Verbindungsunterbrechung gleicht das Panel die Akkudetails erneut ab. Hast du dasselbe Feld inzwischen auf zwei Geräten unterschiedlich geändert, bleibt „Speichern“ gesperrt. Kopiere deine Eingaben, öffne den Akku erneut und prüfe die aktuellen Werte.
+
 <a name="s017"></a>
 
 ### Gesundheit und schwache Akkus
@@ -189,9 +191,13 @@ Auch bei 87 % kann „Schwach“ erscheinen, wenn der Innenwiderstand auffällt.
 
 ### Verlauf, Zyklen und Energie
 
-Die Übersicht zeigt die Zyklenzahl und die nächste Fälligkeit. In den Details findest du Tests mit Datum und Kapazität. Die gestrichelte Linie zeigt die Nennkapazität. Geschätzte Testergebnisse sind gekennzeichnet.
+Die Übersicht zeigt die Zyklenzahl und die nächste Fälligkeit. Öffne einen Akku und tippe im Verlauf auf einen Messpunkt. Mit den Pfeilen wechselst du zwischen den Zeitpunkten. Über die beiden Schaltflächen blendest du die Messreihen einzeln ein und aus.
 
-Im Verlauf stehen Aktion und Ergebnis je Vorgang. „Mit anderen“ bei einem Energiewert bedeutet, dass weitere Schächte gleichzeitig liefen. Die Steckdose misst den gesamten Lader. Addiere solche Werte nicht als getrennte Einzelverbräuche.
+Links liest du die Kapazität in mAh ab. Die gestrichelte Linie zeigt die Nennkapazität. Geschätzte Testergebnisse sind gekennzeichnet. Die orangefarbenen Kreise zeigen den Innenwiderstand in mΩ auf der rechten Skala. Nach drei gültigen Messungen desselben Akkus erscheint der erste Median. Dafür zählt jeweils der mittlere der letzten drei Werte.
+
+Als Datum gilt das Ende des erfolgreichen Vorgangs. Ältere Widerstandswerte ohne eindeutiges Datum bleiben für die Bewertung erhalten. Im Diagramm fehlen dafür die einzelnen Punkte.
+
+Unter „Letzter beendeter Vorgang“ siehst du das Ergebnis für diesen Akku. Es bleibt sichtbar, bis der nächste Vorgang endet. Auch ein Stopp, ein Abbruch oder ein Fehler ersetzt den bisherigen Eintrag. Der Kapazitätsverlauf bleibt erhalten. „Mit anderen“ bei einem Energiewert bedeutet, dass weitere Schächte gleichzeitig liefen. Die Steckdose misst den gesamten Lader. Addiere solche Werte nicht als getrennte Einzelverbräuche.
 
 <a name="kapitel-4"></a>
 <a name="c04"></a>
@@ -375,7 +381,7 @@ Unter „Ladegerät“ siehst du, ob die Signaltöne an oder aus sind. Betätige
 
 Suche den Schalter nach Name, Gerät, Bereich oder Entitäts-ID. Leistung und Energie sind optional. Bei genau einem passenden Sensor je Messgröße kann die Integration ihn vorauswählen. Prüfe die Zuordnung und speichere.
 
-In der Laderkarte kannst du die Steckdose schalten und die Messwerte ablesen. Leistung in W ist der momentane Verbrauch. Der Energiewert im Akkuverlauf bezieht sich auf den Zeitraum des Vorgangs.
+In der Laderkarte kannst du die Steckdose schalten und die Messwerte ablesen. Leistung in W ist der momentane Verbrauch. In den Akkudetails siehst du den Verbrauch während des letzten beendeten Vorgangs, sofern die Steckdose ihn gemessen hat.
 
 ![Smarte Steckdose zuordnen](assets/anleitung-plug.svg)
 
@@ -393,9 +399,11 @@ Bei Fehlern oder Verbindungsabbruch kann die App „Ladegerät ausschalten“ an
 
 ### Messdaten als JSON herunterladen
 
-Unter „Messdaten“ wählst du „Messdaten herunterladen (JSON)“. Die Integration hält je Akku die Kurven der letzten zwei Kapazitätstests und Ladungen mit jeweils höchstens 150 Messpunkten vor.
+Unter „Messdaten“ wählst du „Messdaten herunterladen (JSON)“. Pro Akku speichert die Integration bis zu zehn Ladekurven und fünf Testkurven. Eine neue Kurve enthält höchstens 150 Messpunkte. Ist die jeweilige Grenze erreicht, ersetzt die nächste Kurve die älteste derselben Art.
 
-Die Datei enthält die Messkurven. Nutze sie zur Auswertung. Für eine vollständige Sicherung der Akkudaten brauchst du weiterhin ein Home-Assistant-Backup.
+Die Datei enthält die Messkurven, die Kapazitätstests und die Innenwiderstände. Bei älteren Messungen kann das Datum fehlen. Für eine vollständige Sicherung der Akkudaten brauchst du weiterhin ein Home-Assistant-Backup.
+
+Beim Umstieg sichert die Integration den bisherigen Datenstand einmalig. Die Sicherung enthält auch ältere Vorgangseinträge. Sie bleibt erhalten, wenn du später Akkus löschst. Wenn du sie wiederherstellst, fehlen die seitdem erfassten Messungen.
 
 <a name="kapitel-8"></a>
 <a name="c08"></a>

@@ -51,3 +51,27 @@ def test_rules_per_chemistry():
     # old flat rule names keep working, so stored settings need no migration
     assert r.DEFAULT_RULES["li_charge_c"] == 0.3 and r.DEFAULT_RULES["weak_ni_pct"] == 75
     assert r.MODELS["AA"].chemistry == "ni" and r.MODELS["18"].chemistry == "li"
+
+
+def test_group_medians_match_individual_comparison():
+    from random import Random
+
+    rng = Random(31)
+    for count in range(1, 25):
+        cells = {str(i): cell([rng.choice([None, 0, 39, 40, 40, 41, 60, 61, 99])
+                               for _ in range(rng.randrange(10))]) for i in range(count)}
+        medians = r.group_medians(cells)
+        for key, current in cells.items():
+            peers = [c for k, c in cells.items() if k != key]
+            assert medians[key] == r.type_ir_median(peers)
+            for hits in (1, 2, 3):
+                rules = {"weak_ir_type_hits": hits}
+                health, reasons = r.assess_health(current, rules, medians[key])
+                assert health == r.cell_health(current)
+                assert reasons == r.weak_reasons(current, rules, peers)
+
+
+def test_strict_thresholds_and_valid_count():
+    assert not r.weak_reasons(cell([40, 0, 40, 40, 99, 99]))
+    assert not r.weak_reasons(cell([40] * 3 + [60] * 3), peers=PEERS)
+    assert r.weak_reasons(cell([40] * 3 + [61] * 3), peers=PEERS) == ["ir_rise", "ir_type"]

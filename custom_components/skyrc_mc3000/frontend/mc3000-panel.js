@@ -198,11 +198,29 @@ class MC3000Panel extends HTMLElement {
     this.shadowRoot.addEventListener("input", (e) => this._input(e));
     this.shadowRoot.addEventListener("change", (e) => this._input(e));
   }
+  connectedCallback() {
+    if (this._hass) this._connect();
+  }
+  disconnectedCallback() {
+    this._connection?.removeEventListener?.("ready", this._onReady);
+    this._connection = null;
+    this._loadingKey = this._detailKey = null;
+  }
+  _connect() {
+    this._connection?.removeEventListener?.("ready", this._onReady);
+    this._connection = this._hass.connection;
+    this._onReady = () => {
+      // HA restores live subscriptions itself. Reload one-shot views only.
+      if (!["control","manual"].includes(this._tab)) this._load(true);
+    };
+    this._connection?.addEventListener?.("ready", this._onReady);
+    this._load(true);
+  }
   set hass(h) {
-    const first = !this._hass;
+    const changed = !this._hass || this._connection !== h.connection;
     this._hass = h;
     if (this._card) this._card.hass = h;
-    if (first) this._load();
+    if (changed && this.isConnected) this._connect();
   }
   set panel(p) {
     this._entry = p?.config?.entry_id;
@@ -215,27 +233,72 @@ class MC3000Panel extends HTMLElement {
     if (this._entry && !type.startsWith("notify")) m.entry_id = this._entry;
     return this._hass.callWS(m);
   }
-  async _load() {
+  async _load(reconnect = false) {
+    const tab = this._tab;
+    const key = this._loadingKey = Symbol();
+    this._detailKey = null;
+    this._err = null;
+    if (tab === "control" || tab === "manual") return this._render();
+    const edit = this._edit;
+    const keep = reconnect && !!(edit || this._cfg || this._rem);
+    this._loading = !keep;
+    this._syncBlocked = keep;
+    if (!keep) this._render();
     try {
       const [cells, cfg, rem, svc] = await Promise.all([
-        this._ws("cells"),
-        this._ws("config_get"),
-        this._ws("reminders"),
-        this._ws("notify_services"),
+        tab === "cells" && this._ws("cells", {compact:true}),
+        tab !== "rem" && this._ws("config_get", {view:tab}),
+        tab === "rem" && this._ws("reminders"),
+        tab === "settings" && this._ws("notify_services"),
       ]);
-      this._cells = cells.cells;
-      const known = new Set(this._cells.map((c) => c.code));
-      this._bulkConfirm = false;
-      [...this._picked].forEach((k) => known.has(k) || this._picked.delete(k));
-      this._active = cells.active;
-      this._cfg = cfg;
-      this._rem = rem.reminders;
-      this._svc = svc.services;
-      this._err = null;
+      if (key !== this._loadingKey) return;
+      if (cells) {
+        this._cells = cells.cells;
+        const known = new Set(this._cells.map(c => c.code));
+        this._bulkConfirm = false;
+        for (const code of this._picked) if (!known.has(code)) this._picked.delete(code);
+        this._active = cells.active;
+      }
+      if (cfg) this._cfg = cfg;
+      if (rem) {
+        this._rem = rem.reminders;
+        this._remCount = this._rem.length;
+      }
+      if (svc) this._svc = svc.services;
     } catch (e) {
+      if (key !== this._loadingKey) return;
+      if (keep) return this._syncError(e.message);
       this._err = e.message;
     }
+    this._loading = false;
+    if (reconnect && edit && this._edit === edit && !this._err) return this._openEditor(edit.cell.code, edit);
+    this._syncBlocked = false;
+    // Keep unsaved settings on reconnect, including selections keyed by service.
+    const inputs = () => this.shadowRoot.querySelectorAll("input[data-r],input[data-set],input[data-chem],input[data-n],input[data-u],input[data-b]");
+    const id = node => JSON.stringify([node.dataset, node.dataset.set && node.value]);
+    const drafts = new Map();
+    if (reconnect) {
+      for (const node of inputs()) {
+        const check = node.type === "checkbox";
+        if (check ? node.checked !== node.defaultChecked : node.value !== node.defaultValue)
+          drafts.set(id(node), check ? node.checked : node.value);
+      }
+      if (!this._typesDirty) this._types = null;
+      if (!this._plugDirty) this._plugBox = this._plugDraft = null;
+    }
     this._render();
+    if (drafts.size) for (const node of inputs()) {
+      if (drafts.has(id(node))) node[node.type === "checkbox" ? "checked" : "value"] = drafts.get(id(node));
+    }
+  }
+  _syncError(message) {
+    this._syncBlocked = true;
+    clearTimeout(this._mt);
+    const box = this.shadowRoot.querySelector("#feedback");
+    if (!box) return;
+    box.hidden = false;
+    box.className = "msg err";
+    box.innerHTML = `${esc(message)} Änderungen bleiben im Formular. <button class="b" data-a="retry-load">Erneut laden</button>`;
   }
   _flash(kind, text) {
     const box = this.shadowRoot.querySelector("#feedback");
@@ -252,14 +315,14 @@ class MC3000Panel extends HTMLElement {
       ["cells", "Akkus"],
       ["types", "Akkutypen"],
       ["rules", "Profile & Regeln"],
-      ["rem", `Erinnerungen${this._rem?.length ? " (" + this._rem.length + ")" : ""}`],
+      ["rem", `Erinnerungen${this._remCount ? " (" + this._remCount + ")" : ""}`],
       ["settings", "Einstellungen"],
       ["manual", "Anleitung"],
     ];
     let body = "";
     if (this._tab === "manual") body = '<div id="manual">Anleitung lädt …</div>';
     else if (this._err) body = `<div class="msg err">${esc(this._err)}</div>`;
-    else if (!this._cells) body = `<p class="muted">Lade …</p>`;
+    else if (this._loading) body = `<p class="muted">Lade …</p>`;
     else if (this._tab === "control" && !this._edit) body = `<div id="ctl"></div>`;
     else if (this._edit) body = this._editor();
     else if (this._tab === "cells") body = this._cellsTab();
@@ -394,6 +457,7 @@ class MC3000Panel extends HTMLElement {
   }
 
   _plugSet(key, eid) {
+    this._plugDirty = true;
     this._plugDraft = { ...this._plugDraft, [key]: eid };
   }
 
@@ -497,7 +561,12 @@ class MC3000Panel extends HTMLElement {
     }
     if (!this._card) {
       this._card = document.createElement("mc3000-card");
-      this._card.setConfig({ title: "Ladegerät", ...(this._entry ? { entry_id: this._entry } : {}) });
+      this._card.addEventListener("reminder-count", ({detail}) => {
+        this._remCount = detail;
+        const button = this.shadowRoot.querySelector('[data-a="tab"][data-k="rem"]');
+        if (button) button.textContent = detail ? `Erinnerungen (${detail})` : "Erinnerungen";
+      });
+      this._card.setConfig({ panel:true, title: "Ladegerät", ...(this._entry ? { entry_id: this._entry } : {}) });
     }
     slot.appendChild(this._card);
     this._card.hass = this._hass;
@@ -675,6 +744,83 @@ class MC3000Panel extends HTMLElement {
   }
 
   /* ------------------------------------------------------------ editor */
+  _healthPlot(e) {
+    const { values = [], dates = [] } = e.resistance || {};
+    const tests = (e.cell.tests || []).filter(t => t.ts > 0);
+    const ir = [], recent = [];
+    let missing = 0;
+    values.forEach((value, i) => {
+      if (!(value > 0)) return;
+      recent.push(value);
+      if (recent.length > 3) recent.shift();
+      if (!(dates[i] > 0)) { missing++; return; }
+      ir.push({ts: dates[i], value, median: recent.length === 3 ? [...recent].sort((a,b) => a-b)[1] : null});
+    });
+    let h = e.plotError ? '<p class="msg warn">Innenwiderstände konnten nicht geladen werden. Öffne den Akku erneut.</p>' : "";
+    if (missing) h += `<p class="muted">Ohne Datum und daher nicht eingezeichnet: ${missing} Widerstandsmessung(en).</p>`;
+    if (!ir.length && !tests.length) return h;
+    const times = [...new Set([...tests, ...ir].map(t => t.ts))].sort((a,b) => a-b);
+    const start = times[0], end = times.at(-1);
+    const x = t => start === end ? 180 : 47 + 266 * (t - start) / (end - start);
+    const nom = Number(e.cell.nominal_mah) || 0;
+    const maxCap = Math.ceil(Math.max(1, nom, ...tests.map(t => t.mah)) / 200) * 200;
+    const maxIR = Math.ceil(Math.max(1, ...ir.map(t => Math.max(t.value, t.median))) / 10) * 10;
+    const y = (v, max) => 158 - 130 * v / max;
+    const cap = "#008b88", ohm = "#e28224";
+    const toggle = (key, label, color) => `<button class="b" data-a="plot-toggle" data-series="${key}" aria-pressed="${!e[key]}"
+      style="${e[key] ? 'text-decoration:line-through' : 'border-bottom:3px solid '+color}">${label}</button>`;
+    h += `<div class="bar">${tests.length ? toggle("hideCap","Kapazität",cap) : ""}
+      ${ir.length ? toggle("hideIR","Innenwiderstand",ohm) : ""}</div>`;
+    const visibleCap = tests.length && !e.hideCap, visibleIR = ir.length && !e.hideIR;
+    const visible = [...new Set([...(visibleCap ? tests : []), ...(visibleIR ? ir : [])].map(t => t.ts))].sort((a,b) => a-b);
+    e.plotStart = start;
+    e.plotEnd = end;
+    if (!visible.length) return h;
+    e.plotTimes = visible;
+    const focus = visible.includes(e.plotTime) ? e.plotTime : visible.at(-1);
+    const idx = visible.indexOf(focus);
+    const label = ts => new Date(ts*1000).toLocaleDateString("de-DE");
+    h += `<svg data-a="plot-pick" viewBox="0 0 360 188" style="width:100%;max-width:680px;display:block;cursor:pointer"
+      role="img" aria-label="Kapazität in mAh und Innenwiderstand in Milliohm nach Datum" font-size="12" fill="currentColor">`;
+    for (let i=0; i<=4; i++) {
+      const row = y(i,4);
+      h += `<path d="M47 ${row}H313" stroke="currentColor" opacity=".16"/>`;
+      if (visibleCap) h += `<text x="41" y="${row+4}" text-anchor="end">${maxCap*i/4}</text>`;
+      if (visibleIR) h += `<text x="319" y="${row+4}">${maxIR*i/4}</text>`;
+    }
+    if (visibleCap) h += '<text x="41" y="13" text-anchor="end">mAh</text>';
+    if (visibleIR) h += '<text x="319" y="13">mΩ</text>';
+    h += start === end ? `<text x="180" y="180" text-anchor="middle">${label(start)}</text>`
+      : `<text x="47" y="180">${label(start)}</text><text x="313" y="180" text-anchor="end">${label(end)}</text>`;
+    h += `<path d="M${x(focus)} 22V158" stroke="currentColor" opacity=".4" stroke-dasharray="2 3"/>`;
+    const line = (rows, key, max, color) => `<polyline fill="none" stroke="${color}" stroke-width="2"
+      points="${rows.map(t => x(t.ts)+","+y(t[key],max)).join(" ")}"/>`;
+    const details = [];
+    if (visibleCap) {
+      if (nom) h += `<path d="M47 ${y(nom,maxCap)}H313" stroke="${cap}" stroke-dasharray="6 4"/>`;
+      h += line(tests,"mah",maxCap,cap);
+      for (const t of tests) {
+        h += `<circle cx="${x(t.ts)}" cy="${y(t.mah,maxCap)}" r="${t.ts===focus?5:3}" fill="${cap}"/>`;
+        if (t.ts === focus) details.push(t.mah+" mAh"+(t.estimated ? " (geschätzt)" : ""));
+      }
+    }
+    if (visibleIR) {
+      const med = ir.filter(t => t.median != null);
+      if (med.length) h += line(med,"median",maxIR,ohm);
+      for (const t of ir) {
+        h += `<circle cx="${x(t.ts)}" cy="${y(t.value,maxIR)}" r="${t.ts===focus?5:3}" fill="none" stroke="${ohm}" stroke-width="2"/>`;
+        if (t.median != null) h += `<rect x="${x(t.ts)-2}" y="${y(t.median,maxIR)-2}" width="4" height="4" fill="${ohm}"/>`;
+        if (t.ts === focus) details.push(t.value+" mΩ", ...(t.median == null ? [] : ["Median "+t.median+" mΩ"]));
+      }
+    }
+    return h + `</svg><div class="bar">
+      <button class="b" data-a="plot-prev" aria-label="Früherer Messpunkt" ${idx===0?"disabled":""}>‹</button>
+      <span aria-live="polite" style="flex:1">${dt(focus)}<br>${details.join(" · ")}</span>
+      <button class="b" data-a="plot-next" aria-label="Späterer Messpunkt" ${idx===visible.length-1?"disabled":""}>›</button></div>
+      <p class="muted">${visibleCap && nom ? "Gestrichelt: Nennkapazität "+nom+" mAh. " : ""}
+      ${visibleIR ? "Orange Kreise zeigen Einzelwerte. Die orange Linie zeigt ab der dritten Messung den Median der jeweils letzten drei Werte." : ""}</p>`;
+  }
+
   _editor() {
     const e = this._edit;
     const c = e.cell;
@@ -683,6 +829,7 @@ class MC3000Panel extends HTMLElement {
       <div class="card"><h2>${esc(c.code)} · ${esc(c.model_label)}</h2>`;
     const why = (c.weak_reasons || []).map((k) => WEAK_TEXT[k]?.(c)).filter(Boolean);
     if (why.length) h += `<div class="msg warn">Schwach: ${esc(why.join("; "))}.</div>`;
+    if (e.conflict) h += '<div role="alert" class="msg warn">Dasselbe Feld wurde auf einem anderen Gerät geändert. Kopiere deine Eingaben und öffne den Akku erneut, bevor du speicherst.</div>';
     if (c.suggest_capacity && !e.dismissSuggest)
       h += `<div class="msg warn">Der letzte Test ergab ${c.last_test.mah} mAh. Ströme auf ${c.suggest_capacity} mAh anpassen?
         <button class="b" data-a="apply-suggest" style="margin-left:8px">Anpassen</button> <button class="b" data-a="no-suggest">Nein</button></div>`;
@@ -706,25 +853,15 @@ class MC3000Panel extends HTMLElement {
       }
       h += `</div>`;
     }
-    h += `<div class="bar" style="margin-top:16px"><button class="b p" data-a="save">Speichern</button>
+    h += `<div class="bar" style="margin-top:16px"><button class="b p" data-a="save" ${e.conflict ? "disabled" : ""}>Speichern</button>
       <button class="b" data-a="back">Abbrechen</button><span style="flex:1"></span>
       ${e.confirmDelete ? `<span class="muted">Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="del-yes">Wirklich löschen</button>` : `<button class="b d" data-a="del">Löschen</button>`}</div></div>`;
 
     h += `<div class="card"><h2>Verlauf</h2>`;
-    const tests = c.tests || [];
-    if (tests.length) {
-      const nom = c.nominal_mah || 1;
-      h += `<h3>Kapazitätstests</h3><svg viewBox="0 0 300 80" style="width:100%;max-width:600px;height:80px" role="img" aria-label="Kapazitätsverlauf">`;
-      tests.forEach((t, i) => {
-        const x = tests.length === 1 ? 150 : (i / (tests.length - 1)) * 280 + 10;
-        const y = 75 - Math.min(1.2, t.mah / nom) * 60;
-        h += `<circle cx="${x}" cy="${y}" r="3" style="fill:var(--petrol)"/>`;
-      });
-      h += `<line x1="0" x2="300" y1="${75 - 60}" y2="${75 - 60}" style="stroke:var(--line)" stroke-dasharray="3 3"/></svg>
-        <p class="muted">${tests.map((t) => `${date(t.ts)}: ${t.mah} mAh${t.estimated ? " (geschätzt)" : ""}`).join(" · ")} (gestrichelt: Nennkapazität)</p>`;
-    }
-    const hist = [...(c.history || [])].reverse();
-    if (!hist.length) h += `<p class="muted">Noch keine Ladevorgänge.</p>`;
+    h += `<div id="health-plot">${this._healthPlot(e)}</div>`;
+    h += `<h3>Letzter beendeter Vorgang</h3>`;
+    const hist = (c.history || []).slice(-1);
+    if (!hist.length) h += `<p class="muted">Noch kein Vorgang beendet.</p>`;
     else {
       h += `<table class="stack"><tr><th>Datum</th><th>Aktion</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th><th class="hide-s">Energie</th></tr>`;
       for (const x of hist)
@@ -736,16 +873,41 @@ class MC3000Panel extends HTMLElement {
     return h + `</div>`;
   }
 
-  async _openEditor(code) {
-    const c = this._cells.find((x) => x.code === code);
-    this._edit = {
-      cell: c,
-      nominal_mah: c.nominal_mah,
-      capacity_mah: c.capacity_mah,
-      note: c.note || "",
-      overrides: JSON.parse(JSON.stringify(c.overrides || {})),
-    };
-    await this._refreshPreview();
+  async _openEditor(code, draft = null) {
+    const key = this._detailKey = Symbol();
+    try {
+      const {cell, values, dates} = await this._ws("cell_resistance", {code, details:true});
+      if (key !== this._detailKey) return;
+      if (!cell || cell.code !== code) throw Error("Akkudaten fehlen. Bitte erneut öffnen.");
+      const next = {
+        nominal_mah: cell.nominal_mah, capacity_mah: cell.capacity_mah,
+        note: cell.note || "", overrides: JSON.parse(JSON.stringify(cell.overrides || {})),
+        cell, resistance: {values, dates}, conflict: !!draft?.conflict
+      };
+      if (draft) {
+        // Three-way comparison: untouched fields follow the server.
+        const merge = (old, local, remote, field) => {
+          const value = v => String(v ?? "");
+          if (value(old[field]) === value(local[field])) return;
+          if (value(old[field]) !== value(remote[field]) && value(local[field]) !== value(remote[field]))
+            next.conflict = true;
+          remote[field] = local[field];
+        };
+        for (const field of ["nominal_mah","capacity_mah","note"])
+          merge(draft.cell, draft, next, field);
+        for (const [action, fields] of Object.entries(draft.overrides)) {
+          for (const field of Object.keys(fields))
+            merge(draft.cell.overrides?.[action] || {}, fields, next.overrides[action] ||= {}, field);
+        }
+      }
+      this._syncBlocked = false;
+      this._edit = next;
+      await this._refreshPreview();
+    } catch (err) {
+      if (key !== this._detailKey) return;
+      if (draft) this._syncError(err.message);
+      else this._flash("err", err.message);
+    }
   }
   _cleanOverrides() {
     const out = {};
@@ -874,7 +1036,7 @@ class MC3000Panel extends HTMLElement {
       <button class="b" style="margin-left:8px" data-a="beep" data-on="${beep ? "0" : "1"}">${beep ? "Ausschalten" : "Einschalten"}</button></p>
       <p class="muted">Den Schalter gibt es auch als Entität, z. B. für eine Automation, die nachts stumm schaltet.</p></div>
       <div class="card"><h2>Smarte Steckdose</h2>
-      <p class="muted">Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch je Ladung im Verlauf des Akkus.</p>
+      <p class="muted">Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch des letzten beendeten Vorgangs in den Akkudetails.</p>
       <div id="plugform"></div>
       <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>Ausschalten, wenn alle Schächte fertig sind (auch nach einem Fehler) und ihre Daten gespeichert sind</label>
       <div class="grid"><label class="f">Wartezeit (Minuten)<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
@@ -906,7 +1068,8 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
       const template = document.createElement("template");
       template.innerHTML = this._cellsTab();
       this.shadowRoot.querySelector("#results").replaceWith(template.content.querySelector("#results"));
-    } else if (t.dataset.t && e.type === "change") {
+    } else if (t.dataset.t) {
+      this._typesDirty = true;
       const [i, k] = t.dataset.t.split(".");
       this._types[Number(i)][k] = t.value;
     } else if (t.dataset.s && e.type === "input") {
@@ -923,14 +1086,14 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         if (t.dataset.s === "start") s.startTouched = true;
       }
       this.shadowRoot.querySelector("#range").textContent = this._seriesRange();
-    } else if (t.dataset.e && e.type === "change") {
+    } else if (t.dataset.e) {
       this._edit[t.dataset.e] = t.type === "checkbox" ? t.checked : t.value;
-      if (t.dataset.e === "capacity_mah") this._refreshPreview(false);
-    } else if (t.dataset.o && e.type === "change") {
+      if (e.type === "change" && t.dataset.e === "capacity_mah") this._refreshPreview(false);
+    } else if (t.dataset.o) {
       const [a, k] = t.dataset.o.split(".");
       this._edit.overrides[a] = this._edit.overrides[a] || {};
       this._edit.overrides[a][k] = t.value;
-      this._refreshPreview(false);
+      if (e.type === "change") this._refreshPreview(false);
     }
   }
 
@@ -940,21 +1103,45 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
     const a = el.dataset.a;
     const save = a === "save" || a === "no-suggest" || a.endsWith("-save");
     if (this._saving) return;
+    if (a === "retry-load") return this._load(true);
+    if (this._syncBlocked && (save || a.endsWith("del-yes")))
+      return this._syncError("Die Daten sind noch nicht aktuell.");
+    if (a === "save" && this._edit?.conflict) return;
     if (save) {
       this._saving = true;
       el.disabled = true;
     }
     try {
       switch (a) {
+        case "plot-pick":
+        case "plot-prev":
+        case "plot-next":
+        case "plot-toggle": {
+          const editor = this._edit, times = editor.plotTimes;
+          if (a === "plot-toggle") editor[el.dataset.series] = !editor[el.dataset.series];
+          else if (a === "plot-pick") {
+            const px = new DOMPoint(e.clientX, e.clientY).matrixTransform(el.getScreenCTM().inverse()).x;
+            const target = editor.plotStart + (px-47)/266 * (editor.plotEnd-editor.plotStart);
+            editor.plotTime = times.reduce((a,b) => Math.abs(b-target)<Math.abs(a-target) ? b : a);
+          } else {
+            const i = times.includes(editor.plotTime) ? times.indexOf(editor.plotTime) : times.length-1;
+            editor.plotTime = times[i + (a==="plot-prev" ? -1 : 1)];
+          }
+          this.shadowRoot.querySelector("#health-plot").innerHTML = this._healthPlot(editor);
+          return;
+        }
         case "menu":
           this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
           return;
         case "tab":
           this._bulkConfirm = false;
+          this._typesDirty = this._plugDirty = false;
           this._tab = el.dataset.k;
-          this._edit = null;
-          this._types = null;
-          return this._render();
+          this._card = this._edit = this._types = this._cfg = null;
+          this._rem = this._cells = this._active = this._svc = this._visible = null;
+          this._plugBox = this._plugDraft = null;
+          this._loading = this._syncBlocked = false;
+          return this._load();
         case "series":
           this._series = { model: this._models()[0]?.key, count: 4, start: 1, nominal: null, note: "" };
           return this._render();
@@ -1028,7 +1215,8 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "edit":
           return this._openEditor(el.dataset.k);
         case "back":
-          this._edit = null;
+          this._detailKey = this._edit = null;
+          if (this._syncBlocked) return this._load();
           return this._render();
         case "apply-suggest":
           this._edit.capacity_mah = this._edit.cell.suggest_capacity;
@@ -1053,6 +1241,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           });
           const code = ed.cell.code;
           await this._load();
+          if (ed !== this._edit || this._err) return;
           await this._openEditor(code);
           return this._flash("ok", `${code} gespeichert.`);
         }
@@ -1071,19 +1260,23 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           {
             const groups = this._cfg.chem_groups || {};
             const chem = Object.keys(this._cfg.chem_labels || {}).find((k) => this._chemOn(groups[k])) || "eneloop";
-            this._types.push({ key: "", label: "", chem, mah: 2000, used: 0 });
+            this._typesDirty = true;
+          this._types.push({ key: "", label: "", chem, mah: 2000, used: 0 });
           }
           return this._render();
         case "type-del":
+          this._typesDirty = true;
           this._types.splice(Number(el.dataset.i), 1);
           return this._render();
         case "types-reset":
+          this._typesDirty = false;
           this._types = null;
           return this._render();
         case "types-save": {
           const num = (v) => (v === "" || v == null ? null : Number(v));
           const types = this._types.map(({ used, ...t }) => ({ ...t, mah: Number(t.mah), max_ma: num(t.max_ma), test_cut_mv: num(t.test_cut_mv) }));
           await this._ws("types_save", { types });
+          this._typesDirty = false;
           this._types = null;
           await this._load();
           return this._flash("ok", "Akkutypen gespeichert.");
@@ -1105,6 +1298,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           const chemBoxes = [...this.shadowRoot.querySelectorAll("[data-chem]")];
           if (chemBoxes.length) settings.chemistries = chemBoxes.filter((i) => i.checked).map((i) => i.dataset.chem);
           await this._ws("config_save", { settings });
+          this._plugDirty = false;
           this._plugDraft = null;
           this._openChem = null; // chemistries may have changed
           this._plugBox = null; // rebuilt from the saved settings

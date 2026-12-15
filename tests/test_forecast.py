@@ -90,13 +90,23 @@ async def test_curves_are_kept_small_and_exported(hass, setup, hass_ws_client):
     cell = mgr.data["cells"]["AA01"]
     sess = {"action": "test", "params": {"charge_ma": 950, "discharge_ma": 400},
             "log": [[i * 30, 1300, 950, i, 1] for i in range(1000)]}
-    for _ in range(3):
-        mgr._keep_curve("AA01", "tests", sess, cell, 0)
-    runs = mgr.curves["AA01"]["tests"]
-    assert len(runs) == 2 and len(runs[0]["log"]) <= 151 and runs[0]["log"][-1][0] == 999 * 30
+    for i in range(12):
+        for kind in ("tests", "charges"):
+            mgr._keep_curve("AA01", kind, sess, cell, i)
+    runs = (await mgr.export_curves())["AA01"]["tests"]
+    assert len(runs) == 5 and len(runs[0]["log"]) <= 150 and runs[0]["log"][-1][0] == 999 * 30
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": f"{DOMAIN}/curves_export"})
     res = await ws.receive_json()
     assert res["success"] and res["result"]["curves"]["AA01"]["tests"]
+    assert [row["ts"] for row in res["result"]["curves"]["AA01"]["charges"]] == list(range(2, 12))
+    assert "_id" not in runs[0]
+    from .test_integration import _restart
+    await _restart(hass, setup)
+    mgr = setup.runtime_data
+    assert mgr._legacy_curves is None and not mgr._archive.state["pending"]
+    assert (await mgr.export_curves()) == res["result"]["curves"]
+    mgr._keep_curve("AA01", "tests", sess, mgr.data["cells"]["AA01"], 12)
+    assert [t["ts"] for t in (await mgr.export_curves())["AA01"]["tests"]] == list(range(8, 13))
     mgr.delete_cells(["AA01"])
-    assert "AA01" not in mgr.curves
+    assert "AA01" not in await mgr.export_curves()

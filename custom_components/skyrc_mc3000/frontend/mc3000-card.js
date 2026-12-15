@@ -202,6 +202,8 @@ div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:in
 .k.on{border:2px solid var(--petrol);color:var(--petrol-text)}
 .k.off{opacity:.35;cursor:default}
 .k.tile{text-align:left;padding:10px 12px}
+.dev:not(.wide) :is(.pl,.h,.disp,.ban,.k,.warn,.bad,.st){min-width:0;overflow-wrap:anywhere}
+.dev:not(.wide) .g{min-width:0}
 .k.tile.sug{border:2px solid var(--petrol);background:color-mix(in srgb,var(--petrol) 12%,var(--raised))}
 .sugl{display:block;font-size:12px;color:var(--petrol);margin-top:2px}
 .sugw{margin:4px 0 0;padding-left:16px;font-size:12px;color:var(--muted)}
@@ -272,8 +274,13 @@ class MC3000Card extends HTMLElement {
     return { grid_columns: 2, grid_min_columns: 2, grid_rows: "auto" };
   }
   set hass(hass) {
+    if (this._hass && this._hass.connection !== hass?.connection) {
+      this._detachSubscription();
+      this._transportLost();
+      this._subFailed = 0;
+    }
     this._hass = hass;
-    if (!this._sub && hass && this._mayRetry()) this._subscribe();
+    if (this.isConnected && !this._sub && hass && this._mayRetry()) this._subscribe();
   }
   // after a failed subscribe, wait before the next try instead of retrying
   // on every state change of Home Assistant
@@ -281,6 +288,7 @@ class MC3000Card extends HTMLElement {
     return !this._subFailed || Date.now() - this._subFailed > 30000;
   }
   connectedCallback() {
+    if (this._error) this._render();
     if (this._hass && !this._sub && this._mayRetry()) this._subscribe();
     // wide layout (panel tab on big screens): slots and controls left,
     // details of one slot with charts right
@@ -302,6 +310,10 @@ class MC3000Card extends HTMLElement {
           }
           this._hostW = width;
           this._wide = wide;
+          if (!wide) {
+            clearTimeout(this._fv?.refresh);
+            this._fv = null;
+          }
           if (wide && this._view.name === "detail") {
             this._focus(this._view.slot);
             this._go({ name: "home" });
@@ -311,44 +323,74 @@ class MC3000Card extends HTMLElement {
       this._ro.observe(this);
     }
   }
-  disconnectedCallback() {
+  _transportLost() {
+    // Drop a pending confirmation. A new subscription supplies fresh slot data.
+    clearTimeout(this._timer);
+    clearTimeout(this._view?.refresh);
+    clearTimeout(this._fv?.refresh);
+    this._fv = null;
+    this._view = {name:"home"};
+    this._sel = null;
+    this._stopSel = [];
+    this._plugAsk = false;
+    this._starting = null;
+    this._state = {connected:false, slots:[]};
+    this._error = "Verbindung unterbrochen. Warte auf aktuelle Daten …";
+    if (this.isConnected) this._render();
+  }
+  _detachSubscription() {
+    clearTimeout(this._retry);
+    this._transport?.removeEventListener?.("disconnected", this._lost);
+    this._transport = null;
+    this._subscriptionKey = null;
     if (this._sub) {
       this._sub.then((u) => u && u()).catch(() => {});
       this._sub = null;
     }
-    clearTimeout(this._timer);
-    clearTimeout(this._view?.refresh);
-    if (this._view) this._view.active = false;
-    clearTimeout(this._fv?.refresh);
-    this._fv = null;
+  }
+  disconnectedCallback() {
+    this._detachSubscription();
+    this._transportLost();
+    this._subFailed = 0;
+    this._lastView = this._lastBody = null;
+    this._root?.replaceChildren();
     cancelAnimationFrame(this._resizeFrame);
     clearTimeout(this._rsz);
     this._ro?.disconnect();
     this._ro = null;
   }
   _subscribe() {
-    const msg = { type: `${DOMAIN}/subscribe` };
+    clearTimeout(this._retry);
+    this._transport = this._hass.connection;
+    this._lost = () => this._transportLost();
+    this._transport.addEventListener?.("disconnected", this._lost);
+    const key = this._subscriptionKey = Symbol();
+    const msg = { type: `${DOMAIN}/subscribe`, changes_only: true };
+    if (this._config.panel) msg.panel = true;
     if (this._config?.entry_id) msg.entry_id = this._config.entry_id;
     const sub = this._hass.connection
       .subscribeMessage((s) => {
+        if (key !== this._subscriptionKey) return;
         if (s.closed) {
           // integration reloaded: drop this subscription and connect anew
-          sub.then((u) => u && u()).catch(() => {});
-          if (this._sub === sub) this._sub = null;
+          this._detachSubscription();
+          this._transportLost();
           // the reloaded entry needs a moment; no immediate retry from hass updates
           this._subFailed = Date.now() - 28000;
-          setTimeout(() => this._hass && !this._sub && this.isConnected && this._subscribe(), 2000);
+          this._retry = setTimeout(() => this._hass && !this._sub && this.isConnected && this._subscribe(), 2000);
           return;
         }
         this._subFailed = 0;
         this._error = null;
-        this._state = s;
+        if (s.reminder_count != null) this.dispatchEvent(new CustomEvent("reminder-count", {detail:s.reminder_count}));
+        this._state = {...s, cells:s.cells ?? this._state?.cells, models:s.models ?? this._state?.models};
         this._render();
       }, msg)
       .catch((e) => {
+        if (key !== this._subscriptionKey) return;
         this._error = e.message || "Integration nicht gefunden";
         this._subFailed = Date.now();
-        if (this._sub === sub) this._sub = null;
+        this._detachSubscription();
         this._render();
       });
     this._sub = sub;
@@ -377,6 +419,7 @@ class MC3000Card extends HTMLElement {
   _go(view) {
     clearTimeout(this._view?.refresh);
     this._view = view;
+    if (!this.isConnected) return;
     this._kick();
     this._render();
   }
@@ -396,18 +439,19 @@ class MC3000Card extends HTMLElement {
 
   // Load the curve for one slot and keep it fresh while it is shown.
   _loadCurve(dv, shown) {
-    // Own samples of all slots come from HA memory (cheap); the charger's
+    // The wide view shows four slots, the detail view only one. The charger's
     // voltage curve goes over Bluetooth, so only fetch it as a fallback.
     dv.active = true;
     // one chain per view: an older chain ends as soon as a newer one starts
     const gen = (dv.gen = (dv.gen || 0) + 1);
     const load = async () => {
-      if (dv.gen !== gen) return;
+      if (dv.gen !== gen || !shown() || !this.isConnected) return;
       try {
-        dv.logs = (await this._ws("logs")).slots || {};
+        dv.logs = (await this._ws("logs", this._wide ? {} : {slot:dv.slot})).slots || {};
       } catch (err) {
         dv.logs = dv.logs || {};
       }
+      if (dv.gen !== gen || !shown() || !this.isConnected) return;
       const own = dv.logs[dv.slot];
       if (own && own.log?.length >= 2) dv.curve = { ...own, points_mv: [] };
       else if (dv.curve === undefined || dv.curve?.log?.length) {
@@ -480,13 +524,22 @@ class MC3000Card extends HTMLElement {
     if (!this._root || this._root.localName !== tag || !this._root.isConnected) {
       this.shadowRoot.innerHTML = `<style>${CSS}</style>`;
       this._root = document.createElement(tag);
+      this._lastBody = null;
       this.shadowRoot.appendChild(this._root);
     }
     const cls = `dev ${this._wide ? "wide" : ""}`;
     if (this._root.className !== cls) this._root.className = cls;
     if (body !== this._lastBody) {
+      // Live voltage updates must not replace a key under the user's finger.
+      if (!this._wide && this._lastView === this._view && this._lastBody != null) {
+        const template = document.createElement("template");
+        template.innerHTML = body;
+        this._patchChildren(this._root, template.content);
+      } else {
+        this._root.innerHTML = body;
+      }
+      this._lastView = this._view;
       this._lastBody = body;
-      this._root.innerHTML = body;
     }
     // charts are drawn at their real width so text stays sharp
     const w = this.shadowRoot.querySelector(".chw")?.clientWidth;
@@ -498,6 +551,21 @@ class MC3000Card extends HTMLElement {
       return;
     }
     this._drawHover();
+  }
+
+  _patchChildren(parent, incoming) {
+    const before = [...parent.childNodes], after = [...incoming.childNodes];
+    if (before.length !== after.length) {
+      parent.replaceChildren(...after);
+      return;
+    }
+    after.forEach((node, i) => {
+      const current = before[i];
+      if (current.isEqualNode(node)) return;
+      if (node.classList?.contains("slots") && current.classList?.contains("slots"))
+        this._patchChildren(current, node);
+      else current.replaceWith(node);
+    });
   }
 
   _drawHover() {
@@ -844,7 +912,7 @@ class MC3000Card extends HTMLElement {
         ${(p.warnings || []).map((w) => `<div class="warn${w.startsWith("Achtung") ? " alert" : ""}">${esc(w)}</div>`).join("")}</div>`;
     }
     h += `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:10px">
-      <button class="btn" data-a="start" ${any && !v.busy ? "" : "disabled"}>${v.busy ? "Starte …" : "Starten"}</button>
+      <button class="btn" data-a="start" ${any && !v.busy && this._state.connected && this._state.plug?.on !== false ? "" : "disabled"}>${v.busy ? "Starte …" : "Starten"}</button>
       <button class="btn ghost" data-a="home">Abbrechen</button></div></div>`;
     return h;
   }
@@ -895,7 +963,7 @@ class MC3000Card extends HTMLElement {
   /* ----------------------------------------------------------- events */
   async _click(e) {
     const el = e.target.closest("[data-a]");
-    if (!el || el.disabled || this._stoppingSelected) return;
+    if (!el || el.disabled || this._stoppingSelected || this._starting || !this.shadowRoot.contains(el)) return;
     const a = el.dataset.a;
     const v = this._view;
     this._kick();
@@ -1031,18 +1099,25 @@ class MC3000Card extends HTMLElement {
         this._go(view);
         try {
           const res = await this._ws("plan", { requests: view.requests, action: view.action });
+          if (this._view !== view || !this.isConnected) return;
           view.plans = res.plans;
         } catch (err) {
+          if (this._view !== view || !this.isConnected) return;
           view.plans = [];
           return this._go({ name: "msg", lines: [{ ok: false, text: err.message }] });
         }
         return this._render();
       }
       case "start": {
+        if (v.name !== "confirm" || v.busy || !v.plans?.some(p => p.ok) ||
+            !this._state?.connected || this._state.plug?.on === false) return;
         v.busy = true;
+        this._starting = v;
+        clearTimeout(this._timer);
         this._render();
         try {
           const res = await this._ws("start", { requests: v.requests, action: v.action });
+          if (this._view !== v) return;
           const lines = res.results.map((r) => ({
             ok: r.ok,
             text: r.ok ? `Schacht ${r.slot + 1} läuft.` : `Schacht ${r.slot + 1}: ${r.reason}`,
@@ -1051,7 +1126,9 @@ class MC3000Card extends HTMLElement {
           this._sel = null;
           return this._go({ name: "msg", lines });
         } catch (err) {
-          return this._go({ name: "msg", lines: [{ ok: false, text: err.message }] });
+          if (this._view === v) return this._go({ name: "msg", lines: [{ ok: false, text: err.message }] });
+        } finally {
+          if (this._starting === v) this._starting = null;
         }
       }
       case "detail": {

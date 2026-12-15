@@ -16,9 +16,13 @@ window.state = {
 window.commands = [];
 window.listeners = new Set();
 window.emit = () => listeners.forEach(fn => fn(state));
+const lifecycle = new EventTarget();
 window.hass = {
   states:{}, panels:{}, connection:{
-    async subscribeMessage(fn) {
+    addEventListener: (...a) => lifecycle.addEventListener(...a),
+    removeEventListener: (...a) => lifecycle.removeEventListener(...a),
+    async subscribeMessage(fn,msg) {
+      window.subscription = msg;
       listeners.add(fn);
       queueMicrotask(() => fn(state));
       return () => listeners.delete(fn);
@@ -28,6 +32,8 @@ window.hass = {
     const method = msg.type.split("/").pop();
     commands.push(msg);
     switch(method) {
+      case "cell_resistance": return {cell:structuredClone(cell), values:[], dates:[]};
+      case "cell_preview": return {};
       case "cells": return {cells:[cell],active:{}};
       case "config_get": return config;
       case "reminders": return {reminders:[{text:"Test fällig",cell:cell.code}]};

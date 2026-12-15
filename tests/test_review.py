@@ -311,6 +311,7 @@ async def test_lost_stop_is_retried_until_confirmed(hass, setup):
     fake.stop = orig_stop
     await _poll(hass, setup)
     assert mgr.data["sessions"] == {} and fake.slots[0].status == p.STATUS_STANDBY
+    assert [row["result"] for row in mgr.data["cells"]["AA01"]["history"]] == ["stopped"]
 
 
 async def test_rejected_profile_is_not_started(hass, setup):

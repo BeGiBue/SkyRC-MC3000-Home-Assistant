@@ -76,6 +76,7 @@ def setup(page):
                    suggest_capacity:1600,last_test:{ts:1700000000.25,mah:1600}}];
       window.calls = [];
       p._ws = async (action, data) => {
+        if (action === "cell_resistance") return {cell:p._cells.find(c=>c.code===data.code),values:[], dates:[]};
         if (action === "cell_preview") return {charge:{label:"Laden",rule:{charge_ma:data.capacity_mah/2}}};
         calls.push([action, data]);
         return new Promise((ok,fail) => { window.resolveSave=ok; window.rejectSave=fail; });

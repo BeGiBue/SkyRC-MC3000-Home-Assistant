@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -638,6 +639,34 @@ def weak_reasons(
     peers: list[dict[str, Any]] | None = None,
 ) -> list[str]:
     """Why a cell counts as weak; empty list if it does not."""
+    return assess_health(cell, rules, type_ir_median(peers or []))[1]
+
+
+def group_medians(cells: dict[str, dict[str, Any]]) -> dict[str, float | None]:
+    """Sort once. Skip one occurrence of the cell's value, even with ties."""
+    values = {}
+    for code, cell in cells.items():
+        readings = [x for x in cell.get("ir", []) if x]
+        if readings:
+            values[code] = statistics.median(readings[-3:])
+    ordered = sorted(values.values())
+    result = {}
+    for code in cells:
+        skip = bisect_left(ordered, values[code]) if code in values else len(ordered)
+        n = len(ordered) - int(code in values)
+        if n < 3:
+            result[code] = None
+            continue
+        left, right = (n - 1) // 2, n // 2
+        low = ordered[left + int(left >= skip)]
+        high = ordered[right + int(right >= skip)]
+        result[code] = (low + high) / 2
+    return result
+
+
+def assess_health(cell: dict[str, Any], rules: dict[str, Any] | None,
+                  med: float | None) -> tuple[dict[str, Any], list[str]]:
+    """Use the unrounded peer median for the strict threshold comparison."""
     r = {**DEFAULT_RULES, **(rules or {})}
     h = cell_health(cell)
     out = []
@@ -648,13 +677,12 @@ def weak_reasons(
     if h["ir_mohm"] and h["ir_base_mohm"] and len(irs) >= 6:
         if h["ir_mohm"] > h["ir_base_mohm"] * (1 + r["weak_ir_rise_pct"] / 100):
             out.append("ir_rise")
-    med = type_ir_median(peers or [])
     if med and irs:
         cap = med * (1 + r["weak_ir_type_pct"] / 100)
         hits = sum(1 for x in irs[-3:] if x > cap)
         if hits >= min(3, max(1, int(r["weak_ir_type_hits"]))):
             out.append("ir_type")
-    return out
+    return h, out
 
 
 def is_weak(

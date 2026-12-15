@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 import logging
 import re
 import time
 from collections import deque
 from collections.abc import Callable
 from typing import Any
+from pathlib import Path
 
 from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant, callback
@@ -21,6 +23,8 @@ from . import protocol as p
 from . import rules as r
 from .client import ChargerNotConnected, MC3000Client
 from .plug import Plug
+from .archive import CurveArchive
+from .migration import prepare_history, protect_legacy, resistance_dates
 from .const import (
     DOMAIN,
     EVENT_REMINDER,
@@ -34,7 +38,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-HISTORY_MAX = 200
+LEGACY_HISTORY_MAX = 200
 VERIFY_INTERVAL_S = 2.0
 VERIFY_TRIES = 7  # about 14 s
 # Typical cell voltage while charging, for the power estimate (V).
@@ -131,14 +135,15 @@ class MC3000Manager:
         self.title = title
         self.client: MC3000Client = client_factory(self._on_disconnect)
         self._store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}"
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}", atomic_writes=True
         )
-        # measured curves per cell (capacity tests and charges), kept in a
-        # separate file that is written only when a run ends
+        # Only used to import the old combined file or after a failed migration.
         self._curves_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry_id}.curves"
         )
-        self.curves: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        self._legacy_curves = None
+        self._archive = None
+        self._curve_task = None
         self.data: dict[str, Any] = {}
         self.statuses: dict[int, p.SlotStatus] = {}
         self.basic: p.BasicSettings | None = None
@@ -150,6 +155,7 @@ class MC3000Manager:
         self._start_lock = asyncio.Lock()
         # slots stopped by the user while a start is in progress
         self._cancelled: set[int] = set()
+        self._health_cache: dict[str, dict[str, dict[str, Any]]] = {}
         self.closed = False
         self.last_error: str | None = None
         self.last_connected_at: float | None = None
@@ -173,9 +179,54 @@ class MC3000Manager:
     # ------------------------------------------------------------ lifecycle
 
     async def async_load(self) -> None:
-        self.curves = await self._curves_store.async_load() or {}
+        self._health_cache.clear()
+        await self.hass.async_add_executor_job(
+            protect_legacy, Path(self._store.path), Path(self._curves_store.path)
+        )
         stored = await self._store.async_load() or {}
+        state = stored.get("curve_archive")
+        self._single_result = True
+        if state is None:
+            logs = await self._curves_store.async_load() or {}
+            state = {"index": {}, "pending": {}, "removed": []}
+            archive = CurveArchive(self.hass, self._store.key, state)
+            if stored or logs:
+                try:
+                    candidate = await self.hass.async_add_executor_job(
+                        prepare_history, Path(self._store.path), Path(self._curves_store.path),
+                        stored, logs,
+                    )
+                    await archive.migrate(logs)
+                    candidate["curve_archive"] = state
+                    # Validate a complete round trip before switching the main file.
+                    stage = Store(self.hass, STORAGE_VERSION, self._store.key + ".stage",
+                                  private=True, atomic_writes=True)
+                    await stage.async_save(candidate)
+                    if await stage.async_load() != candidate:
+                        raise HomeAssistantError("Prüfung der übernommenen Daten fehlgeschlagen")
+                    await stage.async_remove()
+                    await self._store.async_save(candidate)
+                    if await self._store.async_load() != candidate:
+                        raise HomeAssistantError("Umschaltung fehlgeschlagen")
+                except Exception:
+                    _LOGGER.exception("Übernahme fehlgeschlagen. Bisherige Speicherung bleibt aktiv. "
+                                      "Bitte freien Speicherplatz und Schreibrechte prüfen.")
+                    self._single_result = False
+                    self._legacy_curves = logs
+                else:
+                    stored = candidate
+                    # The verified ZIP remains untouched. The superseded working
+                    # file must not retain deleted cells or be loaded again.
+                    if logs:
+                        try:
+                            await self._curves_store.async_remove()
+                        except OSError:
+                            _LOGGER.warning("Alte Kurvendatei konnte nicht entfernt werden.")
+        if self._single_result:
+            self._archive = CurveArchive(self.hass, self._store.key, state, self._save_main)
         self.data = {
+            "single_result": self._single_result,
+            **({"curve_archive": state} if self._archive else {}),
             "cells": stored.get("cells", {}),
             "rules": {**r.DEFAULT_RULES, **{k: v for k, v in stored.get("rules", {}).items() if k in r.DEFAULT_RULES}},
             "settings": {**DEFAULT_SETTINGS, **stored.get("settings", {})},
@@ -199,6 +250,8 @@ class MC3000Manager:
         self.data["cells"] = {k: c for k, c in self.data["cells"].items() if c.get("model") in r.MODELS}
         self.data["sessions"] = {k: v for k, v in self.data["sessions"].items() if v.get("model") in r.MODELS}
         for c in self.data["cells"].values():
+            if c.get("ir") and not c.get("ir_ts") and self._single_result:
+                c["ir_ts"] = resistance_dates(c)
             c.pop("retired", None)  # feature removed
 
     def save(self) -> None:
@@ -211,6 +264,8 @@ class MC3000Manager:
 
     async def async_start(self) -> None:
         self.plug.setup()
+        if self._archive and (self._archive.state["pending"] or self._archive.state["removed"]):
+            self._queue_curves()
         self._task = self.hass.async_create_background_task(
             self._run(), f"{DOMAIN}_poll_{self.entry_id}"
         )
@@ -235,10 +290,7 @@ class MC3000Manager:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         await self.client.disconnect()
-        await self._store.async_save(self.data | {
-            "sessions": {str(k): v for k, v in self.data["sessions"].items()}
-        })
-        await self._curves_store.async_save(self.curves)
+        await self.flush()
 
     @callback
     def wake(self) -> None:
@@ -340,10 +392,43 @@ class MC3000Manager:
 
     async def flush(self) -> None:
         """Write everything now, e.g. before the plug cuts the power."""
-        await self._store.async_save(self.data | {
+        try:
+            if self._archive:
+                await self._archive.flush()
+            else:
+                await self._curves_store.async_save(self._legacy_curves)
+        finally:
+            # Even a failed curve write must preserve sessions and retry data.
+            await self._save_main()
+
+    async def _save_main(self):
+        payload = deepcopy(self.data | {
             "sessions": {str(k): v for k, v in self.data["sessions"].items()}
         })
-        await self._curves_store.async_save(self.curves)
+        await self._store.async_save(payload)
+        # Read through a fresh Store, not a pending delayed save in memory.
+        disk = await Store(self.hass, STORAGE_VERSION, self._store.key).async_load()
+        if disk != payload:
+            raise HomeAssistantError("Speichern fehlgeschlagen. Speicherplatz und Schreibrechte prüfen.")
+
+    def _queue_curves(self):
+        if not self._archive:
+            self._curves_store.async_delay_save(lambda: self._legacy_curves, 10)
+        elif not self._curve_task or self._curve_task.done():
+            self._curve_task = self.hass.async_create_task(self._write_curves())
+
+    async def _write_curves(self):
+        try:
+            while self._archive.state["pending"] or self._archive.state["removed"]:
+                await self._archive.flush()
+        except Exception:
+            _LOGGER.exception("Kurven konnten nicht gespeichert werden. Speicherplatz prüfen.")
+        finally:
+            if not self.closed:
+                self._save()
+
+    async def export_curves(self):
+        return await self._archive.export() if self._archive else self._legacy_curves
 
     @callback
     def _on_disconnect(self) -> None:
@@ -468,6 +553,8 @@ class MC3000Manager:
                 self.data["sessions"].pop(slot, None)
                 if not sess.get("cell") and not sess.get("seen_working") and self.data["unlabeled"]:
                     self.data["unlabeled"].pop()
+                if sess.get("seen_working"):
+                    self._record_end(slot, sess, "stopped")
                 _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
                 self._save()
         for slot in SLOTS:
@@ -576,18 +663,16 @@ class MC3000Manager:
 
         The second charge of a capacity test starts from empty, so it shows
         which voltage belongs to which charged amount for this very cell.
-        Kept small: at most CURVE_POINTS samples, last two runs per kind.
+        Keep both endpoints and at most CURVE_POINTS samples per run.
         """
         log = sess.get("log") or []
         if len(log) < 10:
             return
-        step = max(1, -(-len(log) // CURVE_POINTS))
-        slim = log[::step]
-        if slim[-1] is not log[-1]:
-            slim.append(log[-1])
+        slim = log[:] if len(log) <= CURVE_POINTS else [
+            log[i * (len(log) - 1) // (CURVE_POINTS - 1)] for i in range(CURVE_POINTS)
+        ]
         params = sess.get("params") or {}
-        runs = self.curves.setdefault(code, {}).setdefault(kind, [])
-        runs.append({
+        run = {
             "ts": int(now),
             "action": sess["action"],
             "capacity_mah": int(cell.get("capacity_mah") or 0),
@@ -596,9 +681,14 @@ class MC3000Manager:
             "ir": sess.get("ir"),
             "cv_min": sess.get("cv_last_min"),
             "log": slim,  # [seconds since start, mV, mA, mAh, status]
-        })
-        del runs[:-2]
-        self._curves_store.async_delay_save(lambda: self.curves, 10)
+        }
+        if self._archive:
+            self._archive.append(code, kind, run)
+        else:
+            runs = self._legacy_curves.setdefault(code, {}).setdefault(kind, [])
+            runs.append(run)
+            del runs[:-2]
+        self._queue_curves()
 
     def forecast(self, slot: int) -> dict[str, Any] | None:
         """Expected end of the run in a slot, rounded so it does not jump."""
@@ -658,10 +748,10 @@ class MC3000Manager:
             "started": sess.get("started"),
         }
 
-    def logs(self) -> dict[int, dict[str, Any]]:
+    def logs(self, selected: int | None = None) -> dict[int, dict[str, Any]]:
         """Own samples of every slot: running sessions, else the last run."""
         out = {}
-        for slot in SLOTS:
+        for slot in SLOTS if selected is None else (selected,):
             sess = self.data["sessions"].get(slot)
             v = self._log_view(sess) if sess else self.last_logs.get(slot)
             if v and v.get("log"):
@@ -718,10 +808,9 @@ class MC3000Manager:
             entry["note"] = "Kapazität nicht sicher gemessen: Home Assistant hat das Ende der Entladung nicht mitbekommen"
         cell = self.data["cells"].get(code) if code else None
         if cell is not None:
-            hist = cell.setdefault("history", [])
-            hist.append(entry)
-            del hist[:-HISTORY_MAX]
+            self._save_result(cell, entry)
             if result == "done":
+                self._health_cache.pop(cell["model"], None)
                 cell["cycles"] = int(cell.get("cycles", 0)) + 1
                 cell["last_charge_ts"] = now
                 # learn how long the constant voltage phase takes for this cell
@@ -732,7 +821,10 @@ class MC3000Manager:
                         tails.append(tail)
                         del tails[:-5]
                 if ir:
+                    if "ir_ts" not in cell:
+                        cell["ir_ts"] = [None] * len(cell.get("ir", []))
                     cell.setdefault("ir", []).append(ir)
+                    cell["ir_ts"].append(now)
                 if test_ok:
                     test = {"ts": now, "mah": discharged}
                     if estimated:
@@ -783,7 +875,7 @@ class MC3000Manager:
             if test_ok:
                 parts = []
                 if cell is not None:
-                    h = r.cell_health(cell)
+                    h = self._health(code, cell)
                     if h["health_pct"] is not None:
                         parts.append(f"{h['health_pct']} %" + (" (geschätzt)" if estimated else ""))
                     if self._is_weak(code, cell):
@@ -1165,6 +1257,16 @@ class MC3000Manager:
         self._notify_listeners()
         self._wake.set()
 
+    def _save_result(self, cell: dict[str, Any], entry: dict[str, Any]) -> None:
+        # Keep the existing wire format. Replace the whole record, including
+        # optional fields that may be absent from the new result.
+        if self._single_result:
+            cell["history"] = [entry]
+        else:
+            history = cell.setdefault("history", [])
+            history.append(entry)
+            del history[:-LEGACY_HISTORY_MAX]
+
     def _record_end(self, slot: int, sess: dict[str, Any], result: str, note: str | None = None) -> None:
         """History entry for a run that ended without a result of its own."""
         self._keep_log(slot, sess)
@@ -1184,9 +1286,7 @@ class MC3000Manager:
         }
         if note:
             entry["note"] = note
-        hist = cell.setdefault("history", [])
-        hist.append(entry)
-        del hist[:-HISTORY_MAX]
+        self._save_result(cell, entry)
 
     async def set_beep(self, on: bool) -> None:
         basic = await self.client.get_basic()  # always read first, change one field
@@ -1209,15 +1309,26 @@ class MC3000Manager:
 
     # ------------------------------------------------------------ cells
 
-    def _peers(self, code: str, cell: dict[str, Any]) -> list[dict[str, Any]]:
-        return [c for k, c in self.data["cells"].items()
-                if k != code and c["model"] == cell["model"]]
+    def _health(self, code: str, cell: dict[str, Any]) -> dict[str, Any]:
+        model = cell["model"]
+        tests = cell.get("tests")
+        last = tests[-1] if tests else None
+        group = self._health_cache.get(model)
+        if group is None or code not in group or group[code]["last_test"] is not last:
+            cells = {k: c for k, c in self.data["cells"].items() if c["model"] == model}
+            group = {}
+            for key, median in r.group_medians(cells).items():
+                health, reasons = r.assess_health(cells[key], self.data["rules"], median)
+                group[key] = dict(health, weak=bool(reasons), weak_reasons=reasons,
+                                  ir_type_mohm=round(median) if median else None)
+            self._health_cache[model] = group
+        return group[code]
 
     def _is_weak(self, code: str, cell: dict[str, Any]) -> bool:
-        return r.is_weak(cell, self.data["rules"], self._peers(code, cell))
+        return self._health(code, cell)["weak"]
 
     def cell_view(self, code: str, cell: dict[str, Any]) -> dict[str, Any]:
-        h = r.cell_health(cell)
+        h = self._health(code, cell)
         model = r.MODELS[cell["model"]]
         last = h["last_test"]
         suggestion = None
@@ -1233,10 +1344,7 @@ class MC3000Manager:
             "capacity_mah": cell["capacity_mah"],
             "note": cell.get("note", ""),
             "overrides": cell.get("overrides", {}),
-            "weak": self._is_weak(code, cell),
             "due": self.next_due(cell),
-            "weak_reasons": r.weak_reasons(cell, self.data["rules"], self._peers(code, cell)),
-            "ir_type_mohm": (round(m) if (m := r.type_ir_median(self._peers(code, cell))) else None),
             "suggest_capacity": suggestion,
             "last_charge_ts": cell.get("last_charge_ts"),
             "created": cell.get("created"),
@@ -1246,7 +1354,7 @@ class MC3000Manager:
     def cells_index(self) -> dict[str, Any]:
         out = {}
         for code, c in self.data["cells"].items():
-            h = r.cell_health(c)
+            h = self._health(code, c)
             due = self.next_due(c)
             # never tested, or the test is due: suggest the capacity test
             day = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).strftime("%d.%m.%Y")  # noqa: E731
@@ -1262,7 +1370,7 @@ class MC3000Manager:
             test_due = bool(why)
             out[code] = {
                 "model": c["model"],
-                "weak": self._is_weak(code, c),
+                "weak": h["weak"],
                 "health_pct": h["health_pct"],
                 "suggest": r.ACTION_TEST if test_due else r.ACTION_CHARGE,
                 "suggest_why": why,
@@ -1280,13 +1388,17 @@ class MC3000Manager:
         self._notify_listeners()
 
     def save_cell(self, code: str, payload: dict[str, Any]) -> dict[str, Any]:
+        code = self._store_cell(code, payload)
+        return self.cell_view(code, self.data["cells"][code])
+
+    def _store_cell(self, code: str, payload: dict[str, Any]) -> str:
         model_key, num = r.parse_code(code)
         code = r.make_code(model_key, num)
         model = r.MODELS[model_key]
         if code not in self.data["cells"] and not self.chem_enabled(model.chemistry):
             raise ValueError(f"{self.chem_off_reason(model)}, neue Akkus lassen sich nicht anlegen")
         cell = self.data["cells"].get(code, {"created": time.time()})
-        cell["model"] = model_key
+        old_model = cell.get("model", model_key)
         nominal = int(payload.get("nominal_mah") or cell.get("nominal_mah") or model.default_mah)
         cap = int(payload.get("capacity_mah") or cell.get("capacity_mah") or nominal)
         lo, hi = max(100, model.default_mah // 4), min(10000, model.default_mah * 2)
@@ -1304,7 +1416,10 @@ class MC3000Manager:
         # validate every action with the new values before saving
         for action in r.actions_for(model):
             r.compute_params(model, cap, action, self.data["rules"], clean.get(action))
+        self._health_cache.pop(old_model, None)
+        self._health_cache.pop(model_key, None)
         cell.update(
+            model=model_key,
             nominal_mah=nominal,
             capacity_mah=cap,
             overrides=clean,
@@ -1313,7 +1428,7 @@ class MC3000Manager:
         self.data["cells"][code] = cell
         self._save()
         self._notify_listeners()
-        return self.cell_view(code, cell)
+        return code
 
     def create_series(self, model_key: str, count: int, start: int, nominal_mah: int | None, note: str = "") -> list[str]:
         if model_key not in r.MODELS or not r.MODELS[model_key].numbered:
@@ -1325,7 +1440,7 @@ class MC3000Manager:
         if taken:
             raise ValueError("Schon angelegt: " + ", ".join(taken))
         for c in codes:
-            self.save_cell(c, {"nominal_mah": nominal_mah, "note": note})
+            self._store_cell(c, {"nominal_mah": nominal_mah, "note": note})
         return codes
 
     def delete_cells(self, codes: list[str]) -> list[str]:
@@ -1339,9 +1454,13 @@ class MC3000Manager:
         if busy:
             raise ValueError("Läuft gerade, erst stoppen: " + ", ".join(busy))
         for c in wanted:
-            self.data["cells"].pop(c)
-            self.curves.pop(c, None)
-        self._curves_store.async_delay_save(lambda: self.curves, 10)
+            removed = self.data["cells"].pop(c)
+            self._health_cache.pop(removed["model"], None)
+            if self._archive:
+                self._archive.discard(c)
+            else:
+                self._legacy_curves.pop(c, None)
+        self._queue_curves()
         self._save()
         self._notify_listeners()
         return wanted
@@ -1404,6 +1523,7 @@ class MC3000Manager:
         except ValueError as err:
             r.set_models(old_types)
             raise ValueError(f"{code}: {err}") from err
+        self._health_cache.clear()
         self.data["types"] = clean
         self._save()
         self._notify_listeners()
@@ -1484,6 +1604,7 @@ class MC3000Manager:
                     new[k] = val
         # assign only after both parts passed the checks
         if rules:
+            self._health_cache.clear()
             self.data["rules"] = merged
         if settings:
             if new.get("plug_auto_off") and not self.data["settings"].get("plug_auto_off"):
@@ -1534,7 +1655,7 @@ class MC3000Manager:
                 out.append({"key": f"refresh:{code}", "cell": code, "kind": "refresh",
                             "text": f"{code}: {c.get('charges_since_test')} Ladungen seit dem letzten Test. Ein Kapazitätstest frischt den Akku auf."})
             if self._is_weak(code, c):
-                h = r.cell_health(c)
+                h = self._health(code, c)
                 pct = f" ({h['health_pct']} %)" if h["health_pct"] is not None else ""
                 out.append({"key": f"weak:{code}", "cell": code, "kind": "weak",
                             "text": f"{code} ist schwach{pct}. Aussortieren?"})

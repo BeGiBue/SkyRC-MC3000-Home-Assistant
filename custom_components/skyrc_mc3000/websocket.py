@@ -38,6 +38,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_beep,
         ws_plug,
         ws_cells,
+        ws_cell_resistance,
         ws_cell_save,
         ws_cell_decline_capacity,
         ws_cell_series,
@@ -52,7 +53,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, handler)
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe", ENTRY: str})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe", ENTRY: str, vol.Optional("changes_only"): bool, vol.Optional("panel"): bool})
 @callback
 def ws_subscribe(hass, connection, msg):
     try:
@@ -61,12 +62,24 @@ def ws_subscribe(hass, connection, msg):
         _err(connection, msg, err)
         return
 
+    previous = {}
+
     @callback
     def push() -> None:
         if mgr.closed:  # entry unloaded or reloaded: the card subscribes again
             connection.send_message(websocket_api.event_message(msg["id"], {"closed": True}))
             return
-        connection.send_message(websocket_api.event_message(msg["id"], mgr.state()))
+        state = mgr.state()
+        if msg.get("panel") and connection.user.is_admin and not previous:
+            state["reminder_count"] = len(mgr.reminders())
+        if msg.get("changes_only"):
+            # First message of every subscription is complete, including reconnects.
+            for field in ("models", "cells"):
+                if previous.get(field) == state[field]:
+                    del state[field]
+                else:
+                    previous[field] = state[field]
+        connection.send_message(websocket_api.event_message(msg["id"], state))
 
     connection.subscriptions[msg["id"]] = mgr.add_listener(push)
     connection.send_result(msg["id"])
@@ -133,24 +146,30 @@ async def ws_curve(hass, connection, msg):
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/curves_export", ENTRY: str})
 @websocket_api.require_admin
-@callback
-def ws_curves_export(hass, connection, msg):
+@websocket_api.async_response
+async def ws_curves_export(hass, connection, msg):
     mgr = _mgr(hass, msg)
+    try:
+        curves = await mgr.export_curves()
+    except Exception as err:
+        _err(connection, msg, err)
+        return
     connection.send_result(msg["id"], {
         "version": mgr.version,
         "types": mgr.data["types"],
         "cells": {code: {"model": c["model"], "nominal_mah": c.get("nominal_mah"),
                          "capacity_mah": c.get("capacity_mah"), "tests": c.get("tests", []),
-                         "ir": c.get("ir", []), "cv_tail_min": c.get("cv_tail_min", [])}
+                         "ir": c.get("ir", []), "ir_ts": c.get("ir_ts", []),
+                         "cv_tail_min": c.get("cv_tail_min", [])}
                   for code, c in mgr.data["cells"].items()},
-        "curves": mgr.curves,
+        "curves": curves,
     })
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/logs", ENTRY: str})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/logs", ENTRY: str, vol.Optional("slot"): vol.All(int, vol.Range(min=0, max=3))})
 @callback
 def ws_logs(hass, connection, msg):
-    logs = _mgr(hass, msg).logs()
+    logs = _mgr(hass, msg).logs(msg.get("slot"))
     connection.send_result(msg["id"], {"slots": {str(k): v for k, v in logs.items()}})
 
 
@@ -193,14 +212,35 @@ async def ws_plug(hass, connection, msg):
 # ------------------------------------------------------------------ admin
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/cells", ENTRY: str})
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/cell_resistance", ENTRY: str, vol.Optional("details"): bool,
+    vol.Required("code"): str,
+})
+@websocket_api.require_admin
+@callback
+def ws_cell_resistance(hass, connection, msg):
+    cell = _mgr(hass, msg).data["cells"].get(msg["code"])
+    if cell is None:
+        connection.send_error(msg["id"], "not_found", "Akku nicht gefunden")
+        return
+    result = {"values": cell.get("ir", []), "dates": cell.get("ir_ts", [])}
+    if msg.get("details"):
+        result["cell"] = _mgr(hass, msg).cell_view(msg["code"], cell)
+        result["cell"].update(tests=cell.get("tests", []), history=cell.get("history", [])[-1:])
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/cells", ENTRY: str, vol.Optional("compact"): bool})
 @websocket_api.require_admin
 @callback
 def ws_cells(hass, connection, msg):
     mgr = _mgr(hass, msg)
     cells = [mgr.cell_view(code, c) for code, c in sorted(mgr.data["cells"].items())]
     for c in cells:
-        c["history"] = mgr.data["cells"][c["code"]].get("history", [])[-30:]
+        if msg.get("compact"):
+            c.pop("overrides", None)
+            continue
+        c["history"] = mgr.data["cells"][c["code"]].get("history", [])[-1:]
         c["tests"] = mgr.data["cells"][c["code"]].get("tests", [])
         c["ir_series"] = mgr.data["cells"][c["code"]].get("ir", [])[-30:]
     connection.send_result(msg["id"], {"cells": cells, "active": mgr.active_cells()})
@@ -313,24 +353,26 @@ def ws_cell_preview(hass, connection, msg):
     connection.send_result(msg["id"], res)
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/config_get", ENTRY: str})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/config_get", ENTRY: str, vol.Optional("view"): vol.In(["cells", "types", "rules", "settings"])})
 @websocket_api.require_admin
 @callback
 def ws_config_get(hass, connection, msg):
     mgr = _mgr(hass, msg)
     from .rules import CHEM_BY_NAME, CHEM_LABEL, chemistries_view
 
-    connection.send_result(
-        msg["id"],
-        {
-            "rules": mgr.data["rules"],
-            "settings": mgr.data["settings"],
-            "types": mgr.types_view(),
-            "chem_labels": CHEM_LABEL,
-            "chemistries": chemistries_view(),
-            "chem_groups": {k: v[0] for k, v in CHEM_BY_NAME.items()},
-        },
-    )
+    view = msg.get("view")
+    result = {"settings": mgr.data["settings"] if view in (None, "settings")
+              else {"chemistries": mgr.data["settings"].get("chemistries")}}
+    if view in (None, "rules"):
+        result["rules"] = mgr.data["rules"]
+    if view in (None, "types", "cells"):
+        result["types"] = mgr.types_view()
+    if view in (None, "types"):
+        result.update(chem_labels=CHEM_LABEL,
+                      chem_groups={k: v[0] for k, v in CHEM_BY_NAME.items()})
+    if view in (None, "settings", "rules"):
+        result["chemistries"] = chemistries_view()
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
