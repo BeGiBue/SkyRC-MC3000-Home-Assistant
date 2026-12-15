@@ -37,7 +37,11 @@ function dueText(d, short = false) {
   const now = Date.now() / 1000;
   const when = (ts) => (ts <= now ? `<b class="due">jetzt</b>` : date(ts));
   const parts = [];
-  if (d.charge_ts) parts.push(`Nachladen ${when(d.charge_ts)}`);
+  if (d.charge_ts) parts.push(`Lagerung prüfen ${when(d.charge_ts)}`);
+  if (!d.test_ts) {
+    if (d.test_charges_left != null) parts.push(d.test_charges_left ? `Test nach ${d.test_charges_left} Lad.` : 'Test <b class="due">jetzt</b>');
+    return parts.join(short ? " · " : "<br>") || "–";
+  }
   let t = `Test ${when(d.test_ts)}`;
   if (d.test_charges_left === 0) t = `Test <b class="due">jetzt</b>`;
   else if (d.test_charges_left != null && d.test_ts > now)
@@ -47,13 +51,38 @@ function dueText(d, short = false) {
 }
 
 // Status filter of the cell list: label and test.
-const testDue = (c) => !!c.due && (c.due.test_charges_left === 0 || c.due.test_ts <= Date.now() / 1000);
+const testDue = (c) => !!c.due && (c.due.test_charges_left === 0 || (c.due.test_ts && c.due.test_ts <= Date.now() / 1000));
 const CELL_FILTERS = {
   weak: ["nur schwache", (c) => c.weak],
   tested: ["nur getestete", (c) => !!c.last_test],
   untested: ["nur ungetestete", (c) => !c.last_test],
   due: ["Test fällig", testDue],
 };
+
+const GROUP_KEY = D + ".cell_groups";
+const SORT_KEY = D + ".cell_sort";
+const LEVELS = {retire:"Ausmustern empfohlen",check:"Nachprüfung empfohlen",limited:"Eingeschränkt verwendbar",normal:"Unauffällig"};
+const collator = new Intl.Collator("de",{numeric:true,sensitivity:"base"});
+const percent = c => c.last_test && c.nominal_mah ? 100*c.last_test.mah/c.nominal_mah : c.health_pct;
+const SORTS = {
+  code:["Akkunummer", c=>c.code],
+  model:["Akkutyp", c=>c.model_label || c.model],
+  level:["Gesundheitszustand", c=>Object.keys(LEVELS).includes(c.level) ? Object.keys(LEVELS).indexOf(c.level) : null],
+  ir:["Innenwiderstand", c=>c.ir_mohm],
+  mah:["Gemessene Kapazität", c=>c.last_test?.estimated ? null : c.last_test?.mah],
+  pct:["Kapazität in %", percent],
+  cycles:["Ladezyklen", c=>c.cycles],
+  used:["Letzte Verwendung", c=>c.last_used],
+};
+function sortCells(list, {key,desc}) {
+  const value = SORTS[key][1];
+  return list.sort((a,b)=>{
+    const x = value(a), y = value(b);
+    if ((x == null) !== (y == null)) return x == null ? 1 : -1;
+    const cmp = x == null ? 0 : typeof x === "string" ? collator.compare(x,y) : x-y;
+    return (desc ? -cmp : cmp) || collator.compare(a.code,b.code);
+  });
+}
 
 const WEAK_TEXT = {
   capacity: (c) => `Kapazität bei ${c.health_pct} % der Nennkapazität`,
@@ -152,6 +181,18 @@ code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monosp
 @media(max-width:700px){.hide-s{display:none}}
 .fbar input[data-f="q"]{width:200px}
 .fbar .sp{flex:1}
+.group-head{box-sizing:border-box;width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:12px;margin-top:10px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;text-align:left;cursor:pointer;font:inherit}
+.group-title{flex:1;min-width:120px;overflow-wrap:anywhere;font-weight:600}
+.counts{display:flex;gap:12px;flex-wrap:wrap}
+.count{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.count::before{content:"";height:10px;width:10px;border-radius:50%;background:var(--dot)}
+.count.normal{--dot:#24864c}.count.limited{--dot:#d2ad12}.count.check{--dot:#dd7617}.count.retire{--dot:#ca3636}.count.unknown{--dot:#858990}
+.group-tools button.b{min-height:44px;flex:1 1 auto;padding:8px}
+@media(min-width:701px){.group-tools button.b{flex:none}}
+@media(max-width:600px){.counts{width:100%;justify-content:space-between}.group-tools button.b:first-child{flex-basis:100%}}
+.sortbar select{max-width:100%;min-width:0}
+.sortbar select,.sortbar button.b{min-height:44px}
+@media(max-width:600px){.sortbar label{width:100%}.sortbar select{flex:1;width:0}.sortbar button.b{padding:8px}}
 .lst{display:none}
 .ci{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .ci-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
@@ -178,7 +219,10 @@ class MC3000Panel extends HTMLElement {
   constructor() {
     super();
     this._tab = "control";
+    this._sort = {key:"code",desc:false};
     this._filter = { q: "", model: "", state: "" };
+    this._grouped = true;
+    this._closedGroups = new Set();
     this._picked = new Set();
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
@@ -245,14 +289,23 @@ class MC3000Panel extends HTMLElement {
     this._syncBlocked = keep;
     if (!keep) this._render();
     try {
-      const [cells, cfg, rem, svc] = await Promise.all([
+      const [cells, cfg, rem, svc, sort, groups] = await Promise.all([
         tab === "cells" && this._ws("cells", {compact:true}),
         tab !== "rem" && this._ws("config_get", {view:tab}),
         tab === "rem" && this._ws("reminders"),
         tab === "settings" && this._ws("notify_services"),
+        tab === "cells" && this._readSort(),
+        tab === "cells" && this._readGroups(),
       ]);
       if (key !== this._loadingKey) return;
       if (cells) {
+        this._sortError = sort ? "" : "Sortierung konnte nicht geladen werden.";
+        if (sort) this._sort = sort;
+        this._groupError = groups ? "" : "Ansicht konnte nicht geladen werden.";
+        if (groups) {
+          this._grouped = groups.grouped;
+          this._closedGroups = groups.closed;
+        }
         this._cells = cells.cells;
         const known = new Set(this._cells.map(c => c.code));
         this._bulkConfirm = false;
@@ -261,6 +314,7 @@ class MC3000Panel extends HTMLElement {
       }
       if (cfg) this._cfg = cfg;
       if (rem) {
+        this._care = rem;
         this._rem = rem.reminders;
         this._remCount = this._rem.length;
       }
@@ -274,7 +328,7 @@ class MC3000Panel extends HTMLElement {
     if (reconnect && edit && this._edit === edit && !this._err) return this._openEditor(edit.cell.code, edit);
     this._syncBlocked = false;
     // Keep unsaved settings on reconnect, including selections keyed by service.
-    const inputs = () => this.shadowRoot.querySelectorAll("input[data-r],input[data-set],input[data-chem],input[data-n],input[data-u],input[data-b]");
+    const inputs = () => this.shadowRoot.querySelectorAll("input[data-r],input[data-set],input[data-chem],input[data-n],input[data-u],input[data-b],input[data-care]");
     const id = node => JSON.stringify([node.dataset, node.dataset.set && node.value]);
     const drafts = new Map();
     if (reconnect) {
@@ -616,6 +670,186 @@ class MC3000Panel extends HTMLElement {
   }
 
   /* ------------------------------------------------------------- cells */
+  async _readSort() {
+    const hass = this._hass;
+    await this._sortWrite;
+    try {
+      const {value} = await hass.callWS({type:"frontend/get_user_data",key:SORT_KEY});
+      return value && Object.hasOwn(SORTS,value.key) && typeof value.desc==="boolean"
+        ? value : {key:"code",desc:false};
+    } catch {
+      return null;
+    }
+  }
+
+  _changeSort(key,desc) {
+    this._sort = {key,desc};
+    this._bulkConfirm = false;
+    this._sortError = "";
+    this._render();
+    const hass = this._hass, value = this._sort;
+    // Keep rapid changes in order, even while leaving the tab.
+    this._sortWrite = Promise.resolve(this._sortWrite).then(() =>
+      hass.callWS({type:"frontend/set_user_data",key:SORT_KEY,value})
+    ).catch(()=>{
+      if (this._sort !== value) return;
+      this._sortError = "Sortierung nicht gespeichert. Prüfe die Verbindung und wähle erneut.";
+      const note = this.shadowRoot.querySelector("#sort-error");
+      if (note) note.textContent = this._sortError;
+    });
+  }
+
+  _sortNote(c) {
+    let text;
+    if (this._sort.key === "used") text = c.last_used ? dt(c.last_used) : "Noch kein Abschluss";
+    if (this._sort.key === "mah") text = c.last_test && !c.last_test.estimated ? c.last_test.mah+" mAh gemessen" : "Keine direkte Messung";
+    if (this._sort.key === "level") text = LEVELS[c.level] || "Bewertung noch nicht möglich";
+    return text ? `<div class="muted">${esc(text)}</div>` : "";
+  }
+
+  _capacityText(c) {
+    const pct = percent(c);
+    return pct.toLocaleString("de-DE",{maximumFractionDigits:1})+" %";
+  }
+
+  _status(c) {
+    const running = c.code in (this._active || {});
+    const state = c.weak ? "schwach" : !c.last_test ? "kein Test" : c.last_test.estimated ? "Schätzung" : "ok";
+    return `<span style="display:inline-flex;flex-direction:column;gap:6px;align-items:start">
+      ${running ? `<span class="tag t-run">Schacht ${this._active[c.code]+1}</span>` : ""}
+      <span class="tag ${c.weak ? "t-weak" : state === "ok" ? "t-ok" : "muted"}">${state}</span></span>`;
+  }
+
+  _advice(c) {
+    const a = c.advice;
+    if (!a) return "";
+    const ram = a.chemistry === "ram";
+    const last = ram ? null : c.last_test;
+    const fmt = n => n == null ? "–" : n.toLocaleString("de-DE",{maximumFractionDigits:2});
+    const diff = (value,ref) => value && ref ? ` (${value>ref?"+":""}${fmt((value/ref-1)*100)} %)` : "";
+    const [color,title,next] = {
+      retire:["#ca3636","Ausmustern empfohlen","Zwei niedrige Tests und wiederholt hoher Innenwiderstand sprechen für deutlichen Leistungsverlust. Nimm den Akku aus dem regulären Einsatz und gib ihn bei einer Batteriesammelstelle ab."],
+      check:["#dd7617","Nachprüfung empfohlen",a.warning
+        ? "Prüfe die Kontakte. Vergleiche den Innenwiderstand bei ähnlicher Temperatur und ähnlichem Ladezustand."
+        : "Bestätige den niedrigen Wert bei gleicher Temperatur und mit demselben Testprogramm, sofern die Zelle intakt ist."],
+      limited:["#d2ad12","Eingeschränkt verwendbar","Zwei vergleichbare Tests liegen unter der Grenze." + (a.comparable_ir ? " Für Geräte mit geringer Last kommt eine intakte Zelle noch infrage." : " Ohne Widerstandsvergleich lässt sich die Belastbarkeit nicht einschätzen.")],
+      unknown:["#858990","Bewertung noch nicht möglich",ram ? "Für RAM gibt es keinen Kapazitätstest. Die Lademenge sagt nichts über die entnehmbare Kapazität aus." :
+        !last ? "Ein direkt gemessener Kapazitätstest fehlt." : last.estimated ? "Eine Schätzung reicht für die Bewertung nicht aus." : "Für den Widerstandsvergleich fehlen Messwerte."],
+      normal:["#24864c","Unauffällig","Die Messwerte geben derzeit keinen Hinweis auf Leistungsverlust. Das ist keine Freigabe für Hochstrombetrieb."]
+    }[a.level];
+    const hint = {
+      ni:"Nach längerer Lagerung kann ein einzelner Test niedrig ausfallen.",
+      nicd:"Nach längerer Lagerung kann ein einzelner Test niedrig ausfallen.",
+      life:"Die Ruhespannung allein zeigt die Restkapazität nicht zuverlässig.",
+      lto:"Die Ruhespannung allein zeigt die Restkapazität nicht zuverlässig.",
+      nizn:"Vergleiche nur typgerechte NiZn-Tests.", naion:"Vergleiche nur typgerechte Na-Ion-Tests."
+    }[a.chemistry];
+    const info = {
+      current:"Mindestens ein Strom weicht um mehr als 10 % ab. Die beiden Tests sind nur eingeschränkt vergleichbar.",
+      settings:"Die Programmeinstellungen unterscheiden sich. Die beiden Tests sind nur eingeschränkt vergleichbar.",
+      legacy:"Ältere Testbedingungen sind unvollständig. Der Vergleich setzt dasselbe Messprogramm voraus.",
+      matched:"Die gespeicherten Programmeinstellungen sind vergleichbar."
+    }[a.comparison];
+    const n = Math.min(3,a.ir_count);
+    const count = a.ir_count === 1 ? "1 Messung" : a.ir_count+" Messungen";
+    const required = a.required === 1 ? "Ein Treffer genügt." : "Erforderlich sind "+a.required+" Treffer unter den letzten 3 Messungen.";
+    return `<div class="card" id="advice" style="border-left:5px solid ${color}">
+      <h2>${title}</h2>
+      <p>${a.low ? "Weniger Kapazität verkürzt die Laufzeit. " : ""}${a.warning ? "Hoher Innenwiderstand kann unter Last zu Spannungseinbruch und Wärme führen. " : ""}${next}</p>
+      <p><b>Bei Schäden sofort aufhören.</b> Bei Beschädigung, Aufblähen, Auslaufen oder ungewöhnlicher Hitze weder verwenden noch laden oder testen. Vor dem Transport die Rücknahmestelle kontaktieren. Kein Hausmüll.</p>
+      <h3>Kapazität und Zyklen</h3>
+      <p>Nennkapazität ${fmt(a.nominal)} mAh · ${fmt(c.cycles)} ${c.cycles === 1 ? "Zyklus" : "Zyklen"}<br>
+      ${ram ? "RAM · kein Kapazitätstest verfügbar" : last ? `Letzter Test ${dt(last.ts)} · ${fmt(last.mah)} mAh${last.estimated ? " (geschätzt)" : ""} · ${fmt(a.percent)} %<br>
+      Änderung seit dem ersten Test ${a.change == null ? "noch offen" : (a.change>0?"+":"")+fmt(a.change)+" mAh"+(c.tests[0].estimated ? " (erster Wert geschätzt)" : "")}` : "Noch kein Kapazitätstest"}
+      ${ram ? "" : `<br>Grenze ${a.limit} % · für den Vergleich auf ganze Prozent gerundet`}</p>
+      ${info ? `<p>${info}</p>` : ""}
+      ${last && !last.conditions ? "<p>Testbedingungen nicht gespeichert.</p>" : ""}
+      <h3>Innenwiderstand (IR)</h3>
+      <p>${count} · ${n === 1 ? "Einzelwert" : n ? "Median der letzten "+n+" Werte" : "Messwert fehlt"} ${fmt(c.ir_mohm)} mΩ<br>
+      Eigene Referenz ${fmt(c.ir_base_mohm)} mΩ${diff(c.ir_mohm,c.ir_base_mohm)} · Grenze +${a.rise_pct} %
+      ${a.own_limit == null ? " (ab 6 Messungen)" : ` · ${fmt(a.own_limit)} mΩ · ${a.own_hits} von 3 darüber`}<br>
+      Typ-Median ${fmt(a.peer_median)} mΩ${diff(c.ir_mohm,a.peer_median)} · Grenze +${a.type_pct} %
+      ${a.peer_limit == null ? " (mindestens 3 andere Akkus nötig)" : ` · ${fmt(a.peer_limit)} mΩ · ${a.hits} von ${n} darüber`}.
+      ${required}</p>
+      ${!a.comparable_ir ? "<p>Kein auswertbarer IR-Vergleich.</p>" : ""}
+      <p class="muted">${hint || ""} Maßgeblich sind Datenblatt und Einsatz. Keine Sicherheitsfreigabe.</p>
+    </div>`;
+  }
+
+  async _readGroups() {
+    const hass = this._hass;
+    await this._groupWrite;
+    try {
+      const {value} = await hass.callWS({type:"frontend/get_user_data",key:GROUP_KEY});
+      return {
+        grouped:value?.grouped !== false,
+        closed:new Set(Array.isArray(value?.closed) ? value.closed.filter(k=>typeof k==="string") : [])
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  _changeGroups(action, key) {
+    this._bulkConfirm = false;
+    const closed = this._filterClosed ?? this._closedGroups;
+    if (action === "group-view") this._grouped = !this._grouped;
+    else if (action === "group-toggle") {
+      if (closed.has(key)) closed.delete(key);
+      else closed.add(key);
+    } else {
+      closed.clear();
+      if (action === "groups-close") {
+        for (const cell of this._cells) closed.add(cell.model);
+      }
+    }
+    // Search results can be folded independently without changing the saved layout.
+    const save = action === "group-view" || !this._filterClosed;
+    if (save) this._groupError = "";
+    this._render();
+    const target = [...this.shadowRoot.querySelectorAll(`[data-a="${action}"]`)].find(el=>el.dataset.k===key);
+    target?.focus({preventScroll:true});
+    if (!save) return;
+    const hass = this._hass;
+    const value = {grouped:this._grouped,closed:[...this._closedGroups]};
+    const write = this._groupWrite = Promise.resolve(this._groupWrite).then(() =>
+      hass.callWS({type:"frontend/set_user_data",key:GROUP_KEY,value})
+    ).catch(()=>{
+      if (this._groupWrite !== write) return;
+      this._groupError = "Ansicht nicht gespeichert. Prüfe die Verbindung und wähle erneut.";
+      const note = this.shadowRoot.querySelector("#group-error");
+      if (note) note.textContent = this._groupError;
+    });
+  }
+
+  _cellGroups(list) {
+    const groups = new Map();
+    const closed = this._filterClosed ?? this._closedGroups;
+    for (const c of list) {
+      const key = c.model;
+      if (!groups.has(key)) groups.set(key, {
+        key,label:c.model_label || key, rows:[], open:!closed.has(key),
+        counts:{normal:0,limited:0,check:0,retire:0,unknown:0}
+      });
+      const group = groups.get(key);
+      group.rows.push(c);
+      group.counts[Object.hasOwn(LEVELS,c.level) ? c.level : "unknown"]++;
+    }
+    const sign = this._sort.key==="model" && this._sort.desc ? -1 : 1;
+    return [...groups.values()].sort((a,b)=>sign*(collator.compare(a.label,b.label) || collator.compare(a.key,b.key)));
+  }
+
+  _groupHeader({key,label,rows,open,counts}) {
+    const badges = Object.entries(counts).map(([level,n])=>{
+      const title = LEVELS[level] || "Bewertung noch nicht möglich";
+      return `<span class="count ${level}" title="${title}" aria-label="${title} ${n}">${n}</span>`;
+    }).join("");
+    return `<button class="group-head" data-a="group-toggle" data-k="${esc(key)}" aria-expanded="${open}">
+      <span class="group-title"><span aria-hidden="true">${open?"▾":"▸"}</span> ${esc(label)}${key!==label ? " ("+esc(key)+")" : ""}</span>
+      <span>${rows.length} ${rows.length===1?"Akku":"Akkus"}</span>
+      <span class="counts">${badges}</span></button>`;
+  }
+
   _cellsTab() {
     const f = this._filter;
     let list = this._cells.filter(
@@ -624,6 +858,7 @@ class MC3000Panel extends HTMLElement {
         (!f.model || c.model === f.model) &&
         (!f.state || CELL_FILTERS[f.state][1](c))
     );
+    sortCells(list,this._sort);
     let h = `<div class="card"><div class="bar fbar">
       <input data-f="q" placeholder="Suchen: AAP, 18, Notiz …" value="${esc(f.q)}">
       <select data-f="model"><option value="">Alle Typen</option>${this._models(true).map(
@@ -633,13 +868,31 @@ class MC3000Panel extends HTMLElement {
         ([k, [l]]) => `<option value="${k}" ${f.state === k ? "selected" : ""}>${l}</option>`
       ).join("")}</select>
       <span class="sp"></span><button class="b" data-a="single">Akku anlegen</button><button class="b p" data-a="series">Serie anlegen</button></div>`;
+    h += `<div class="bar sortbar">
+      <label for="sort-key">Sortieren nach</label>
+      <select id="sort-key">${Object.entries(SORTS).map(([k,[label]]) =>
+        `<option value="${k}" ${k===this._sort.key?"selected":""}>${label}</option>`).join("")}</select>
+      <button class="b" data-a="direction" aria-label="Sortierrichtung ändern, aktuell ${this._sort.desc?"absteigend":"aufsteigend"}">${this._sort.desc?"↓ Absteigend":"↑ Aufsteigend"}</button>
+      </div><div role="status" id="sort-error">${this._sortError || ""}</div>
+      <details class="fold"><summary>Symbole und Status erklären</summary>
+      <p>Die fünf Zähler im Gruppenkopf zeigen von links nach rechts Grün (unauffällig), Gelb (eingeschränkt), Orange (Nachprüfung), Rot (ausmustern empfohlen) und Grau (Bewertung offen). Bei einem Filter zählen nur die Treffer.</p>
+      <p>Der Balken zeigt die Kapazität im Verhältnis zum Nennwert. Türkis bedeutet keine ausgelöste Schwelle, Orange bedeutet „schwach“. IR steht für Innenwiderstand in Milliohm (mΩ).</p>
+      <p>„ok“ bedeutet, dass keine vorhandene Messung eine Warnregel auslöst. „Schwach“ kann auch allein am IR liegen. Öffne den Akku für die Nutzungsempfehlung. „Schacht“ kennzeichnet einen laufenden Vorgang.</p>
+      <p>⚠ schlägt eine Anpassung der Berechnungskapazität vor, wenn der letzte Test unter 90 % davon liegt. „Geschätzt“ kennzeichnet einen indirekt ermittelten Wert. „Jetzt“ bedeutet fällige Pflege. „Lad.“ steht für Ladungen, „–“ für fehlende Werte.</p></details>`;
     if (this._series) h += this._seriesForm();
     h += `<div id="results">`;
     if (!this._cells.length)
       h += `<p class="muted">Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an.</p>`;
     else {
-      const allPicked = list.length > 0 && list.every((c) => this._picked.has(c.code));
-      const visible = new Set(list.map(c => c.code));
+      const groups = this._grouped ? this._cellGroups(list) : null;
+      const shown = groups ? groups.flatMap(g=>g.open ? g.rows : []) : list;
+      const visible = new Set(shown.map(c => c.code));
+      const allPicked = shown.length > 0 && shown.every(c=>this._picked.has(c.code));
+      h += `<div class="bar group-tools">
+        <button class="b" data-a="group-view">${groups ? "Gesamtliste" : "Nach Akkutyp gruppieren"}</button>
+        ${groups ? '<button class="b" data-a="groups-open">Alle öffnen</button><button class="b" data-a="groups-close">Alle schließen</button>' : ""}
+      </div><div id="group-error" role="status">${this._groupError || ""}</div>`;
+      if (groups && this._filterClosed) h += '<p class="muted">Nur Treffer · Auf- und Zuklappen gilt bis zur nächsten Filteränderung.</p>';
       this._visible = [...visible];
       const codes = [...this._picked];
       const hidden = codes.filter(k => !visible.has(k));
@@ -666,45 +919,47 @@ class MC3000Panel extends HTMLElement {
                <button class="b" data-a="bulk-clear">Auswahl aufheben</button>`}
           </div>`;
       }
-      h += `<table class="tbl"><tr><th style="width:32px"><input type="checkbox" data-a="pick-all" aria-label="Alle auswählen" ${allPicked ? "checked" : ""}></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
-      for (const c of list) {
-        const pct = c.health_pct;
-        const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
-        const running = c.code in (this._active || {});
-        const tag = running
-          ? `<span class="tag t-run">Schacht ${this._active[c.code] + 1}</span>`
-          : c.weak
-          ? `<span class="tag t-weak">schwach</span>`
-          : `<span class="tag t-ok">ok</span>`;
-        h += `<tr class="click" data-a="edit" data-k="${esc(c.code)}">
-          <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}></td>
-          <td><b style="font-weight:500">${esc(c.code)}</b></td><td>${esc(c.model_label)}</td>
-          <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} %${c.last_test?.estimated ? " (geschätzt)" : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
-          <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
-          <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
-      }
-      h += `</table>`;
-      // phone: one compact row per battery instead of the wide table
-      h += `<div class="lst"><label class="chk" style="padding:6px 0"><input type="checkbox" data-a="pick-all" ${allPicked ? "checked" : ""}>alle auswählen</label>`;
-      for (const c of list) {
-        const pct = c.health_pct;
-        const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
-        const running = c.code in (this._active || {});
-        const tag = running
-          ? `<span class="tag t-run">Schacht ${this._active[c.code] + 1}</span>`
-          : c.weak
-          ? `<span class="tag t-weak">schwach</span>`
-          : `<span class="tag t-ok">ok</span>`;
-        h += `<div class="ci click" data-a="edit" data-k="${esc(c.code)}">
-          <input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}>
-          <div class="ci-m"><div><b style="font-weight:500">${esc(c.code)}</b> <span class="muted">${esc(c.model_label)}</span></div>
-          <div class="muted">${pct == null ? "kein Test" : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${pct} %`}</div>
-          <div class="ci-d">${dueText(c.due, true)}</div></div>${tag}</div>`;
-      }
-      h += `</div><p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus.</p>`;
-
+      if (shown.length) h += `<label class="chk"><input type="checkbox" data-a="pick-all" ${allPicked ? "checked" : ""}>Alle sichtbaren Akkus auswählen (${shown.length})</label>`;
+      if (groups) {
+        for (const group of groups) {
+          h += this._groupHeader(group);
+          if (group.open) h += this._cellRows(group.rows);
+        }
+      } else if (list.length) h += this._cellRows(list);
+      h += `<p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus.</p>`;
     }
     return h + `</div></div>`;
+  }
+
+  _cellRows(list) {
+    let h = "";
+    h += `<table class="tbl"><tr><th style="width:32px"></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
+    for (const c of list) {
+      const pct = c.health_pct;
+      const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
+      const tag = this._status(c);
+      h += `<tr class="click" data-a="edit" data-k="${esc(c.code)}">
+        <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}></td>
+        <td><b style="font-weight:500">${esc(c.code)}</b>${this._sortNote(c)}</td><td>${esc(c.model_label)}</td>
+        <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " (geschätzt)" : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
+        <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
+        <td class="hide-s">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""}</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
+    }
+    h += `</table>`;
+    // phone: one compact row per battery instead of the wide table
+    h += `<div class="lst">`;
+    for (const c of list) {
+      const pct = c.health_pct;
+      const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
+      const tag = this._status(c);
+      h += `<div class="ci click" data-a="edit" data-k="${esc(c.code)}">
+        <input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}>
+        <div class="ci-m"><div><b style="font-weight:500">${esc(c.code)}</b> <span class="muted">${esc(c.model_label)}</span></div>
+        <div class="muted">${pct == null ? "kein Test" : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " (geschätzt)" : ""} · ${date(c.last_test?.ts)}`}</div>
+        <div class="muted">${c.capacity_mah} mAh${c.suggest_capacity ? " ⚠" : ""} · IR ${c.ir_mohm ?? "–"} mΩ · ${c.cycles ?? "–"} Zyklen</div>
+        ${this._sortNote(c)}<div class="ci-d">${dueText(c.due, true)}</div></div>${tag}</div>`;
+    }
+    return h + "</div>";
   }
 
   _seriesRange() {
@@ -746,27 +1001,46 @@ class MC3000Panel extends HTMLElement {
   /* ------------------------------------------------------------ editor */
   _healthPlot(e) {
     const { values = [], dates = [] } = e.resistance || {};
-    const tests = (e.cell.tests || []).filter(t => t.ts > 0);
+    const tests = e.cell.advice?.chemistry === "ram" ? [] : (e.cell.tests || []).filter(t => t.ts > 0);
     const ir = [], recent = [];
+    const a = e.cell.advice || {};
+    const allIR = [];
     let missing = 0;
     values.forEach((value, i) => {
       if (!(value > 0)) return;
       recent.push(value);
       if (recent.length > 3) recent.shift();
+      allIR.push({value, median:recent.length===3 ? [...recent].sort((a,b)=>a-b)[1] : null});
       if (!(dates[i] > 0)) { missing++; return; }
-      ir.push({ts: dates[i], value, median: recent.length === 3 ? [...recent].sort((a,b) => a-b)[1] : null});
+      ir.push({ts:dates[i], ...allIR.at(-1)});
     });
     let h = e.plotError ? '<p class="msg warn">Innenwiderstände konnten nicht geladen werden. Öffne den Akku erneut.</p>' : "";
-    if (missing) h += `<p class="muted">Ohne Datum und daher nicht eingezeichnet: ${missing} Widerstandsmessung(en).</p>`;
-    if (!ir.length && !tests.length) return h;
+
     const times = [...new Set([...tests, ...ir].map(t => t.ts))].sort((a,b) => a-b);
     const start = times[0], end = times.at(-1);
     const x = t => start === end ? 180 : 47 + 266 * (t - start) / (end - start);
-    const nom = Number(e.cell.nominal_mah) || 0;
+    const nom = a.nominal || Number(e.cell.nominal_mah) || 0;
     const maxCap = Math.ceil(Math.max(1, nom, ...tests.map(t => t.mah)) / 200) * 200;
-    const maxIR = Math.ceil(Math.max(1, ...ir.map(t => Math.max(t.value, t.median))) / 10) * 10;
+    const refs = [["Eigene Referenz",e.cell.ir_base_mohm,"6 4"],["Eigene Grenze",a.own_limit,"2 3"],
+      ["Typ-Median",a.peer_median,"9 3 2 3"],["Typgrenze",a.peer_limit,"1 2"]].filter(r=>r[1]>0);
+    const maxIR = Math.ceil(Math.max(1, ...refs.map(r=>r[1]), ...allIR.map(t=>t.value)) / 10) * 10;
     const y = (v, max) => 158 - 130 * v / max;
     const cap = "#008b88", ohm = "#e28224";
+    const irLines = refs.map(([,v,d])=>`<path d="M47 ${y(v,maxIR)}H313" stroke="${ohm}" stroke-dasharray="${d}"/>`).join("");
+    const irKey = refs.map(([l,v,d])=>`<span style="display:inline-block"><svg width="26" height="10"><path d="M0 5H26" stroke="${ohm}" stroke-dasharray="${d}"/></svg> ${l} ${Number(v.toFixed(2)).toLocaleString("de-DE")} mΩ</span>`).join(" · ");
+    if (missing) {
+      // Preserve the time axis for dated tests. Never pair legacy samples by index with tests.
+      const pos = i => allIR.length===1 ? 180 : 47 + 266*i/(allIR.length-1);
+      const points = allIR.map((t,i)=>`<circle cx="${pos(i)}" cy="${y(t.value,maxIR)}" r="3" fill="none" stroke="${ohm}"/>`).join("");
+      const trend = allIR.slice(2).map((t,i)=>pos(i+2)+","+y(t.median,maxIR)).join(" ");
+      h += `<details class="fold" open><summary>IR nach Messfolge · ${missing} ohne Datum</summary>
+        <svg viewBox="0 0 360 188" role="img" aria-label="Alle Innenwiderstände in Messreihenfolge" style="width:100%;max-width:680px" fill="currentColor" font-size="12">
+        <text x="8" y="16">mΩ</text><text x="8" y="32">${maxIR}</text><text x="8" y="158">0</text>
+        <text x="47" y="180">Messung 1</text><text x="313" y="180" text-anchor="end">${allIR.length}</text>
+        ${irLines}${points}<polyline fill="none" stroke="${ohm}" stroke-width="2" points="${trend}"/></svg>
+        <p class="muted">Alle Messungen in Reihenfolge. Die Linie zeigt den Median der letzten drei Werte. ${irKey}</p></details>`;
+    }
+    if (!ir.length && !tests.length) return h;
     const toggle = (key, label, color) => `<button class="b" data-a="plot-toggle" data-series="${key}" aria-pressed="${!e[key]}"
       style="${e[key] ? 'text-decoration:line-through' : 'border-bottom:3px solid '+color}">${label}</button>`;
     h += `<div class="bar">${tests.length ? toggle("hideCap","Kapazität",cap) : ""}
@@ -798,6 +1072,7 @@ class MC3000Panel extends HTMLElement {
     const details = [];
     if (visibleCap) {
       if (nom) h += `<path d="M47 ${y(nom,maxCap)}H313" stroke="${cap}" stroke-dasharray="6 4"/>`;
+      if (nom && a.limit && a.chemistry !== "ram") h += `<path d="M47 ${y(nom*a.limit/100,maxCap)}H313" stroke="${cap}" stroke-dasharray="2 3"/>`;
       h += line(tests,"mah",maxCap,cap);
       for (const t of tests) {
         h += `<circle cx="${x(t.ts)}" cy="${y(t.mah,maxCap)}" r="${t.ts===focus?5:3}" fill="${cap}"/>`;
@@ -805,6 +1080,7 @@ class MC3000Panel extends HTMLElement {
       }
     }
     if (visibleIR) {
+      h += irLines;
       const med = ir.filter(t => t.median != null);
       if (med.length) h += line(med,"median",maxIR,ohm);
       for (const t of ir) {
@@ -813,10 +1089,20 @@ class MC3000Panel extends HTMLElement {
         if (t.ts === focus) details.push(t.value+" mΩ", ...(t.median == null ? [] : ["Median "+t.median+" mΩ"]));
       }
     }
+    const params = visibleCap && tests.find(t=>t.ts===focus)?.conditions;
+    const settings = params ? [["charge_ma","Laden","mA"],["discharge_ma","Entladen","mA"],
+      ["charge_cut_mv","Ladeschluss","mV"],["discharge_cut_mv","Entladeschluss","mV"],
+      ["charge_rest_min","Pause nach Laden","min"],["discharge_rest_min","Pause nach Entladen","min"],
+      ["charge_term_ma","Ladeschlussstrom","mA"],["temp_cut_c","Temperaturgrenze","°C"],
+      ["time_limit_min","Zeitlimit","min"],["temp_c","Erste Temperatur beim Entladen","°C"]].filter(([k])=>params[k]!=null)
+      .map(([k,l,u])=>k==="time_limit_min" && !params[k] ? "Zeitlimit aus" : l+" "+esc(params[k])+" "+u).join(" · ") : "";
     return h + `</svg><div class="bar">
       <button class="b" data-a="plot-prev" aria-label="Früherer Messpunkt" ${idx===0?"disabled":""}>‹</button>
       <span aria-live="polite" style="flex:1">${dt(focus)}<br>${details.join(" · ")}</span>
       <button class="b" data-a="plot-next" aria-label="Späterer Messpunkt" ${idx===visible.length-1?"disabled":""}>›</button></div>
+      ${settings ? `<p class="muted">${settings}</p>` : ""}
+      ${visibleIR ? `<p class="muted">${irKey}</p>` : ""}
+      ${visibleCap && nom && a.limit && a.chemistry !== "ram" ? `<p class="muted">Türkis gepunktet · ${a.limit} % der Nennkapazität</p>` : ""}
       <p class="muted">${visibleCap && nom ? "Gestrichelt: Nennkapazität "+nom+" mAh. " : ""}
       ${visibleIR ? "Orange Kreise zeigen Einzelwerte. Die orange Linie zeigt ab der dritten Messung den Median der jeweils letzten drei Werte." : ""}</p>`;
   }
@@ -857,6 +1143,7 @@ class MC3000Panel extends HTMLElement {
       <button class="b" data-a="back">Abbrechen</button><span style="flex:1"></span>
       ${e.confirmDelete ? `<span class="muted">Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="del-yes">Wirklich löschen</button>` : `<button class="b d" data-a="del">Löschen</button>`}</div></div>`;
 
+    h += this._advice(c);
     h += `<div class="card"><h2>Verlauf</h2>`;
     h += `<div id="health-plot">${this._healthPlot(e)}</div>`;
     h += `<h3>Letzter beendeter Vorgang</h3>`;
@@ -985,13 +1272,39 @@ class MC3000Panel extends HTMLElement {
 
   /* --------------------------------------------------------- reminders */
   _remTab() {
-    if (!this._rem.length) return `<div class="card"><p class="muted">Keine offenen Erinnerungen.</p></div>`;
-    return `<div class="card"><h2>Akkupflege</h2>${this._rem
-      .map(
-        (r) => `<div class="rem">${esc(r.text)} ${r.cell ? `<button class="b" style="margin-left:8px" data-a="edit" data-k="${esc(r.cell)}">Öffnen</button>` : ""}</div>`
-      )
-      .join("")}</div>`;
+    const {pause,clock="19:00"} = this._care || {};
+    const until = day => day.split("-").reverse().join(".")+" um "+clock+" Uhr";
+    const action = (days,title,key) => `<button class="b" data-a="care-change" data-days="${days}"
+      ${key ? `data-k="${esc(key)}"` : ""}>${title}</button>`;
+    return `<div class="card"><h2>Akkupflege</h2>
+      <p>${pause ? `<b>Für alle pausiert bis ${until(pause)}</b>` : `Versand um ${esc(clock)} Uhr · Ortszeit von Home Assistant`}</p>
+      <div class="bar">${pause ? action(0,"Pause beenden")+action(7,"Weitere 7 Tage pausieren") : action(7,"7 Tage pausieren")}</div>
+      <p class="muted">Die Pause gilt für alle Empfänger und neue Pflegehinweise. Fertig- und Fehlermeldungen kommen weiterhin sofort.</p>
+      <h3>${this._rem.length ? "Offene Hinweise ("+this._rem.length+")" : "Keine offenen Erinnerungen."}</h3>
+      ${this._rem.map(r=>`<div class="rem">${esc(r.text)}
+        ${r.until ? `<p class="muted">Erneut ab ${until(pause && pause>r.until ? pause : r.until)}</p>` : ""}
+        <div class="bar" style="margin-top:8px">
+          ${r.cell ? `<button class="b" data-a="edit" data-k="${esc(r.cell)}">Öffnen</button>` : ""}
+          ${r.key ? action(1,"Morgen erinnern",r.key)+action(7,"In 7 Tagen erinnern",r.key) : ""}
+        </div></div>`).join("")}</div>`;
   }
+
+  _careSettings(s) {
+    const labels = {test:"Test nach Tagen",charges:"Test nach Ladungen",idle:"Lagerung prüfen nach Tagen"};
+    return `<h3>Pflege planen</h3>
+      <label class="f">Versandzeit in Home Assistant
+        <input type="time" required data-u="care_time" value="${esc(s.care_time || "19:00")}">
+      </label>
+      <p class="muted">Alle fälligen Hinweise kommen gemeinsam. Nach sieben Tagen erinnern wir erneut. 0 schaltet das jeweilige Intervall aus. Bei zwei Testfristen zählt die zuerst erreichte.</p>
+      ${Object.entries(s.care_intervals || {}).map(([key,row])=>`
+        <details class="fold" data-fold="s:care-${key}" ${this._folds?.has("s:care-"+key) ? "open" : ""}><summary>${esc(s.care_labels[key])}</summary>
+          <div class="grid">${Object.entries(row).map(([field,value])=>`
+            <label class="f">${labels[field]}<input type="number" min="0" step="1" required
+              data-care="${key}" data-field="${field}" value="${value}"></label>`).join("")}</div>
+          <div class="bar"><button class="b" data-a="care-reset" data-k="${key}">Standardwerte einsetzen</button></div>
+        </details>`).join("")}`;
+  }
+
 
   /* ---------------------------------------------------------- settings */
   _settingsTab() {
@@ -1025,11 +1338,7 @@ class MC3000Panel extends HTMLElement {
       <label class="f">Dashboard oder Seite, z. B. /mc3000 oder /dashboard-akkus/laden
         <input data-u="notify_url" list="mc-pages" value="${esc(s.notify_url || "/mc3000")}"></label>
       <datalist id="mc-pages">${pages.map(([u, t]) => `<option value="${esc(u)}">${esc(t)}</option>`).join("")}</datalist>
-      <h3>Erinnerungen</h3><div class="grid">
-        <label class="f">Li-Ion nicht geladen seit (Tagen)<input type="number" data-n="li_idle_days" value="${s.li_idle_days}"></label>
-        <label class="f">Kapazitätstest fällig nach (Tagen)<input type="number" data-n="test_due_days" value="${s.test_due_days}"></label>
-        <label class="f">NiMH: Test nach (Ladungen)<input type="number" data-n="ni_refresh_after" value="${s.ni_refresh_after}"></label>
-      </div>
+      ${this._careSettings(s)}
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
       <div class="card"><h2>Ladegerät</h2>
       <p>Signaltöne: <b style="font-weight:500">${beep == null ? "unbekannt" : beep ? "an" : "aus"}</b>
@@ -1060,10 +1369,16 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
   /* ------------------------------------------------------------ events */
   _input(e) {
     const t = e.target;
+    if (t.id === "sort-key" && e.type === "change") {
+      this._changeSort(t.value,this._sort.desc);
+      this.shadowRoot.querySelector("#sort-key")?.focus({preventScroll:true});
+      return;
+    }
     if (t.dataset.f) {
       if (e.type === "change" && t.type === "text") return;
       this._bulkConfirm = false;
       this._filter[t.dataset.f] = t.type === "checkbox" ? t.checked : t.value;
+      this._filterClosed = Object.values(this._filter).some(Boolean) ? new Set() : null;
       // Keep the search field and any open form attached while filtering.
       const template = document.createElement("template");
       template.innerHTML = this._cellsTab();
@@ -1101,7 +1416,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
     const el = e.target.closest("[data-a]");
     if (!el) return;
     const a = el.dataset.a;
-    const save = a === "save" || a === "no-suggest" || a.endsWith("-save");
+    const save = a === "care-change" || a === "save" || a === "no-suggest" || a.endsWith("-save");
     if (this._saving) return;
     if (a === "retry-load") return this._load(true);
     if (this._syncBlocked && (save || a.endsWith("del-yes")))
@@ -1113,6 +1428,15 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
     }
     try {
       switch (a) {
+        case "group-view":
+        case "group-toggle":
+        case "groups-open":
+        case "groups-close":
+          return this._changeGroups(a,el.dataset.k);
+        case "direction":
+          this._changeSort(this._sort.key,!this._sort.desc);
+          this.shadowRoot.querySelector('[data-a="direction"]')?.focus({preventScroll:true});
+          return;
         case "plot-pick":
         case "plot-prev":
         case "plot-next":
@@ -1288,8 +1612,35 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           await this._load();
           return this._flash("ok", "Regeln gespeichert.");
         }
+        case "care-change": {
+          const rem = await this._ws("care_change", {days:Number(el.dataset.days),
+            revision:this._care.revision, ...(el.dataset.k ? {key:el.dataset.k} : {})});
+          if (this._tab !== "rem" || this._edit) return;
+          this._care = rem;
+          this._rem = rem.reminders;
+          this._remCount = this._rem.length;
+          this._render();
+          if (!el.dataset.k && !Number(el.dataset.days))
+            this._flash("ok", "Pause beendet. Versand zum nächsten Termin.");
+          return;
+        }
+        case "care-reset":
+          for (const input of this.shadowRoot.querySelectorAll("[data-care]")) {
+            if (input.dataset.care === el.dataset.k)
+              input.value = this._cfg.settings.care_defaults[el.dataset.k][input.dataset.field];
+          }
+          return this._flash("ok", "Standardwerte eingesetzt. Bitte noch speichern.");
         case "settings-save": {
           const settings = { notify_targets: [], reminder_targets: [] };
+          for (const input of this.shadowRoot.querySelectorAll("[data-care]")) {
+            if (!input.validity.valid) {
+              input.closest("details").open = true;
+              input.reportValidity();
+              return;
+            }
+            const values = settings.care_intervals ||= {};
+            (values[input.dataset.care] ||= {})[input.dataset.field] = Number(input.value);
+          }
           this.shadowRoot.querySelectorAll("[data-set]").forEach((i) => i.checked && settings[i.dataset.set].push(i.value));
           this.shadowRoot.querySelectorAll("[data-n]").forEach((i) => i.value.trim() !== "" && (settings[i.dataset.n] = Number(i.value)));
           this.shadowRoot.querySelectorAll("[data-u]").forEach((i) => (settings[i.dataset.u] = i.value.trim()));

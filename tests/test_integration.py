@@ -155,8 +155,8 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     assert res.get("success"), res
     c = [x for x in res["result"]["cells"] if x["code"] == "AAP03"][0]
     assert c["health_pct"] == 72 and c["weak"] and c["suggest_capacity"] == 1800
-    # NiMH: no recharge date, test by date or after 10 charges (counter reset by the test)
-    assert c["due"]["charge_ts"] is None and c["due"]["test_charges_left"] == 10
+    # Eneloop: no recharge date, test by date or after 20 charges (counter reset by the test)
+    assert c["due"]["charge_ts"] is None and c["due"]["test_charges_left"] == 20
     li = [x for x in res["result"]["cells"] if x["code"] == "18-02"][0]
     assert li["due"]["charge_ts"] > li["due"]["test_ts"] - 365 * 86400
 
@@ -368,7 +368,10 @@ async def test_restart_during_capacity_test(hass: HomeAssistant, setup, ha_off_a
         assert cell.get("tests", []) == []
         assert "nicht sicher" in last["note"]
     else:
-        assert cell["tests"][-1] == {"ts": cell["tests"][-1]["ts"], "mah": 1800}
+        test = cell["tests"][-1]
+        assert test["ts"] > 0 and test["mah"] == 1800 and not test.get("estimated")
+        assert test["conditions"]["discharge_ma"] == res[0]["params"]["discharge_ma"]
+        assert "temp_c" in test["conditions"]
         assert "note" not in last
 
 
@@ -392,7 +395,8 @@ async def test_li_estimate_from_final_charge(hass: HomeAssistant, setup):
     await _restart(hass, entry, end_of_discharge_missed, offline_s=600)
     mgr = entry.runtime_data
     t = mgr.data["cells"]["18-01"]["tests"][-1]
-    assert t == {"ts": t["ts"], "mah": 2900, "estimated": True}
+    assert t["ts"] > 0 and t["mah"] == 2900 and t["estimated"] is True
+    assert t["conditions"]["charge_cut_mv"] == 4200
     assert "geschätzt" in mgr.data["cells"]["18-01"]["history"][-1]["note"]
 
 
@@ -670,6 +674,7 @@ async def test_view_specific_data(hass, setup, hass_ws_client):
     assert summary["health_pct"] and not {"tests", "history", "ir_series", "overrides"} & summary.keys()
     detail = await request(2, "cell_resistance", details=True, code="AA01")
     assert detail["cell"]["tests"][0]["mah"] == 1800 and detail["values"] == [41, 42]
+    assert "advice" not in summary and detail["cell"]["advice"]["level"] == "unknown"
     assert set((await request(3, "logs", slot=1))["slots"]) == {"1"}
     assert set(await request(4, "config_get", view="cells")) == {"settings", "types"}
     assert set(await request(5, "config_get", view="settings")) == {"settings", "chemistries"}
@@ -694,3 +699,45 @@ async def test_live_messages_skip_unchanged_data(hass, setup, hass_ws_client):
     assert "AA01" in update["cells"] and "models" not in update
     await ws.send_json({"id": 2, "type": "unsubscribe_events", "subscription": 1})
     await ws.receive_json()
+
+
+async def test_ram_no_test_prompts(hass, setup, monkeypatch):
+    from dataclasses import replace
+    from custom_components.skyrc_mc3000 import rules
+
+    mgr = setup.runtime_data
+    mgr.save_cell("AA01", {})
+    monkeypatch.setitem(rules.MODELS, "AA", replace(rules.MODELS["AA"], chemistry="ram", family=rules.FAMILY_LI))
+    c = mgr.data["cells"]["AA01"]
+    c["created"] = 1
+    assert mgr.next_due(c)["test_ts"] is None
+    assert mgr.cells_index()["AA01"]["suggest"] != "test"
+    assert not any(m["kind"] == "test" for m in mgr.reminders())
+
+
+async def test_sort_summary_matches_details(hass, setup):
+    from custom_components.skyrc_mc3000 import health
+
+    mgr = setup.runtime_data
+    mgr.create_series("AA", 4, 1, 2000)
+    cells = mgr.data["cells"]
+    current = cells["AA01"]
+    peers = list(cells.values())[1:]
+    for peer in peers:
+        peer["ir"] = [40, 41]
+    for ir, values, expected in (
+        ([], [], "unknown"),
+        ([40], [1500], "normal"),
+        ([40], [1300], "check"),
+        ([40], [1300, 1300], "limited"),
+        ([61, 61], [1300, 1300], "retire"),
+        ([40]*10+[61]*3, [1300, 1300], "retire"),
+    ):
+        current.update(ir=ir, tests=[{"mah":v, "ts":1} for v in values])
+        mgr._health_cache.clear()
+        summary = mgr.cell_view("AA01", current, overview=True)
+        assert summary["level"] == health.advice(current, peers, mgr.data["rules"])["level"] == expected
+        assert not {"tests", "history", "_median", "advice"} & summary.keys()
+        assert summary["last_used"] is None
+    current["history"] = [{"ts":123, "result":"aborted"}]
+    assert mgr.cell_view("AA01", current, overview=True)["last_used"] == 123

@@ -15,10 +15,9 @@ from pathlib import Path
 from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
-from datetime import timedelta
 
+from . import care, health
 from . import protocol as p
 from . import rules as r
 from .client import ChargerNotConnected, MC3000Client
@@ -27,7 +26,6 @@ from .archive import CurveArchive
 from .migration import prepare_history, protect_legacy, resistance_dates
 from .const import (
     DOMAIN,
-    EVENT_REMINDER,
     EVENT_SLOT_ERROR,
     EVENT_SLOT_FINISHED,
     POLL_INTERVAL_S,
@@ -69,6 +67,7 @@ STOP_CHECK_S = 0.5
 DEFAULT_SETTINGS: dict[str, Any] = {
     "notify_targets": [],  # e.g. ["mobile_app_iphone_peter", "mobile_app_iphone_anna"]
     "reminder_targets": [],
+    "care_time": "19:00",
     "li_idle_days": 180,
     "test_due_days": 365,
     "ni_refresh_after": 10,  # manual: Refresh about every ten cycles
@@ -165,7 +164,7 @@ class MC3000Manager:
         self.diagnostic_events: deque[tuple[float, str, int | None]] = deque(maxlen=10)
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
-        self._unsub_timer: Callable[[], None] | None = None
+        self.care = care.Care(self)
         self._stopping = False
         self._wake = asyncio.Event()
         self._banner_seq = 0
@@ -232,6 +231,7 @@ class MC3000Manager:
             "settings": {**DEFAULT_SETTINGS, **stored.get("settings", {})},
             "sessions": {int(k): v for k, v in stored.get("sessions", {}).items()},
             "unlabeled": stored.get("unlabeled", []),
+            "care": stored.get("care", {}),
             "reminder_sent": stored.get("reminder_sent", {}),
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
             "flags": stored.get("flags", []),
@@ -239,6 +239,8 @@ class MC3000Manager:
             # error notices stay until confirmed in the card (also over restarts)
             "errors": stored.get("errors", []),
         }
+        settings = self.data["settings"]
+        settings["care_intervals"] = care.intervals(settings)
         self._banner_seq = max([b.get("id", 0) for b in self.data["errors"]] + [0])
         # LiFePO4 was removed in 0.3.3 (it could not be told from Li-Ion by voltage)
         self.data["types"] = [t for t in self.data["types"] if t.get("chem") in r.CHEM_BY_NAME]
@@ -269,9 +271,7 @@ class MC3000Manager:
         self._task = self.hass.async_create_background_task(
             self._run(), f"{DOMAIN}_poll_{self.entry_id}"
         )
-        self._unsub_timer = async_track_time_interval(
-            self.hass, self._reminder_tick, timedelta(hours=6)
-        )
+        self.care.start()
 
     async def async_stop(self) -> None:
         self._stopping = True
@@ -281,8 +281,7 @@ class MC3000Manager:
         self._listeners.clear()
         self.plug.teardown()
         self._wake.set()
-        if self._unsub_timer:
-            self._unsub_timer()
+        self.care.stop()
         if self._task:
             self._task.cancel()
             try:
@@ -465,7 +464,6 @@ class MC3000Manager:
     # ------------------------------------------------------------ poll loop
 
     async def _run(self) -> None:
-        first = True
         while not self._stopping:
             if self.plug.is_off:
                 # switched off at the plug: nothing to reach, nothing to report
@@ -492,9 +490,6 @@ class MC3000Manager:
                         self.basic = await self.client.get_basic()
                     except TimeoutError:
                         pass
-                    if first:
-                        first = False
-                        await self._reminder_tick()
                 await self.poll_once()
                 delay = POLL_INTERVAL_S
             except (ChargerNotConnected, TimeoutError, Exception) as err:  # noqa: BLE001
@@ -610,6 +605,8 @@ class MC3000Manager:
             sess["max_chg"] = max(sess.get("max_chg", 0), st.capacity_mah)
             sess["seen_working"] = True
         elif st.status == p.STATUS_DISCHARGE:
+            if sess.get("action") == r.ACTION_TEST:
+                sess.setdefault("discharge_temp_c", st.temp_c)
             sess["max_dis"] = max(sess.get("max_dis", 0), st.capacity_mah)
             sess["seen_working"] = True
         elif st.status == p.STATUS_PAUSE:
@@ -813,6 +810,9 @@ class MC3000Manager:
                 self._health_cache.pop(cell["model"], None)
                 cell["cycles"] = int(cell.get("cycles", 0)) + 1
                 cell["last_charge_ts"] = now
+                for kind in (("idle", "test") if test_ok else ("idle",)):
+                    self.data["care"].get("later", {}).pop(f"{kind}:{code}", None)
+                    self.data["reminder_sent"].pop(f"{kind}:{code}", None)
                 # learn how long the constant voltage phase takes for this cell
                 tail = sess.get("cv_last_min")
                 if tail and action in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO):
@@ -827,6 +827,8 @@ class MC3000Manager:
                     cell["ir_ts"].append(now)
                 if test_ok:
                     test = {"ts": now, "mah": discharged}
+                    if conditions := health.conditions(sess):
+                        test["conditions"] = conditions
                     if estimated:
                         test["estimated"] = True
                     cell.setdefault("tests", []).append(test)
@@ -961,7 +963,9 @@ class MC3000Manager:
         targets: list[str],
         actions: list[dict[str, str]] | None = None,
         hint: str | None = None,
-    ) -> None:
+        *, urgent: bool = True,
+    ) -> bool:
+        queued = False
         url = self.data["settings"].get("notify_url") or "/mc3000"
         for target in targets:
             svc = target.removeprefix("notify.")
@@ -975,7 +979,8 @@ class MC3000Manager:
                 if actions:
                     data["actions"] = actions
                     # errors come through focus modes; iOS shows buttons only on a long press
-                    data["push"] = {"interruption-level": "time-sensitive"}
+                    if urgent:
+                        data["push"] = {"interruption-level": "time-sensitive"}
                     if hint and not self._is_android(svc):
                         sep = " " if message.endswith(".") else " · "
                         call["message"] = f"{message}{sep}{hint}"
@@ -983,6 +988,9 @@ class MC3000Manager:
             self.hass.async_create_task(
                 self.hass.services.async_call("notify", svc, call, blocking=False)
             )
+
+            queued = True
+        return queued
 
     # ------------------------------------------------------------ start/stop
 
@@ -1054,6 +1062,7 @@ class MC3000Manager:
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None
     ) -> list[dict[str, Any]]:
         plans = self.plan(requests, action)
+        test_factors = {k: self.data["rules"][k] for k in ("capacity_cut_factor", "time_limit_factor")} if action == r.ACTION_TEST else None
         results: list[dict[str, Any]] = []
         started_mask = 0
         for pl in plans:
@@ -1091,6 +1100,7 @@ class MC3000Manager:
                 "action": action,
                 "started": time.time(),
                 "params": pl.params.to_dict(),
+                **({"test_factors": test_factors} if test_factors else {}),
                 "energy_start": self.plug.energy_wh(),
                 "energy_shared": bool(self.data["sessions"]),
                 **(extra or {}),
@@ -1342,8 +1352,8 @@ class MC3000Manager:
             cells = {k: c for k, c in self.data["cells"].items() if c["model"] == model}
             group = {}
             for key, median in r.group_medians(cells).items():
-                health, reasons = r.assess_health(cells[key], self.data["rules"], median)
-                group[key] = dict(health, weak=bool(reasons), weak_reasons=reasons,
+                metrics, reasons = r.assess_health(cells[key], self.data["rules"], median)
+                group[key] = dict(metrics, _median=median, weak=bool(reasons), weak_reasons=reasons,
                                   ir_type_mohm=round(median) if median else None)
             self._health_cache[model] = group
         return group[code]
@@ -1351,8 +1361,25 @@ class MC3000Manager:
     def _is_weak(self, code: str, cell: dict[str, Any]) -> bool:
         return self._health(code, cell)["weak"]
 
-    def cell_view(self, code: str, cell: dict[str, Any]) -> dict[str, Any]:
-        h = self._health(code, cell)
+    def cell_view(self, code: str, cell: dict[str, Any], *, overview=False) -> dict[str, Any]:
+        h = self._health(code, cell).copy()
+        median = h.pop("_median")
+        if overview:
+            # Use K2's exact median, not the rounded display value. Never
+            # transmit the histories or recompute all the peers per cell.
+            rules = self.data["rules"]
+            recent = []
+            for value in reversed(cell.get("ir", [])):
+                if value:
+                    recent.append(value)
+                    if len(recent) == 6:
+                        break
+            _, _, hits, own_hits, comparable = health.comparisons(
+                recent[::-1], h["ir_base_mohm"], median, rules
+            )
+            h["level"], _ = health.classify(cell, rules, h["weak_reasons"], comparable, hits, own_hits)
+            history = cell.get("history")
+            h["last_used"] = (history[-1].get("ts") if history else None) or cell.get("last_charge_ts")
         model = r.MODELS[cell["model"]]
         last = h["last_test"]
         suggestion = None
@@ -1373,6 +1400,7 @@ class MC3000Manager:
             "last_charge_ts": cell.get("last_charge_ts"),
             "created": cell.get("created"),
             **h,
+            "last_test": {k: v for k, v in last.items() if k != "conditions"} if last else None,
         }
 
     def cells_index(self) -> dict[str, Any]:
@@ -1382,12 +1410,14 @@ class MC3000Manager:
             due = self.next_due(c)
             # never tested, or the test is due: suggest the capacity test
             day = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).strftime("%d.%m.%Y")  # noqa: E731
-            if not c.get("tests"):
+            if due["test_ts"] is None and due["test_charges_left"] is None:
+                why = ""
+            elif not c.get("tests"):
                 why = "noch nie getestet"
             elif due["test_charges_left"] == 0:
                 n = int(c.get("charges_since_test", 0))
                 why = f"{n} {'Ladung' if n == 1 else 'Ladungen'} seit dem letzten Test"
-            elif due["test_ts"] <= time.time():
+            elif due["test_ts"] and due["test_ts"] <= time.time():
                 why = f"Test fällig seit {day(due['test_ts'])}"
             else:
                 why = ""  # gentle charge needs no reason
@@ -1479,6 +1509,9 @@ class MC3000Manager:
             raise ValueError("Läuft gerade, erst stoppen: " + ", ".join(busy))
         for c in wanted:
             removed = self.data["cells"].pop(c)
+            for kind in ("idle", "test", "refresh", "weak"):
+                self.data["reminder_sent"].pop(f"{kind}:{c}", None)
+                self.data["care"].get("later", {}).pop(f"{kind}:{c}", None)
             self._health_cache.pop(removed["model"], None)
             if self._archive:
                 self._archive.discard(c)
@@ -1589,6 +1622,12 @@ class MC3000Manager:
                     if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
                         raise ValueError(f"{k}: Liste von Diensten erwartet")
                     new[k] = [x.removeprefix("notify.") for x in v]
+                elif k == "care_time":
+                    if not isinstance(v, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", v):
+                        raise ValueError("Bitte eine gültige Uhrzeit auswählen.")
+                    new[k] = v
+                elif k == "care_intervals":
+                    new[k] = care.validated(v)
                 elif k in ENTITY_SETTINGS:
                     if v is not None and not isinstance(v, str):
                         raise ValueError(f"{k}: Entität erwartet")
@@ -1635,7 +1674,16 @@ class MC3000Manager:
         if settings:
             if new.get("plug_auto_off") and not self.data["settings"].get("plug_auto_off"):
                 self.plug.forget_done()  # only runs finished from now on count
+            if "care_intervals" not in settings:
+                # Earlier panel versions still send the three global values.
+                for field, (key, _) in care.LEGACY.items():
+                    if key in settings and new[key] != self.data["settings"][key]:
+                        new["care_intervals"] = care.intervals(new)
+                        for chem, row in new["care_intervals"].items():
+                            if field in row and not (field == "idle" and chem in ("ram", "nizn")):
+                                row[field] = new[key]
             self.data["settings"] = new
+            self.care.schedule()
             self.plug.setup()
         self._save()
         self._notify_listeners()
@@ -1643,68 +1691,44 @@ class MC3000Manager:
     # ------------------------------------------------------------ reminders
 
     def next_due(self, cell: dict[str, Any]) -> dict[str, Any]:
-        """When the next recharge (Li-Ion idle) and capacity test are due."""
-        s = self.data["settings"]
-        now = time.time()
-        fam = r.MODELS[cell["model"]].family
-        lithium = r.chemistry_of(r.MODELS[cell["model"]]).lithium
-        out: dict[str, Any] = {"charge_ts": None, "test_ts": None, "test_charges_left": None}
-        if lithium:
-            last_charge = cell.get("last_charge_ts") or cell.get("created") or now
-            out["charge_ts"] = int(last_charge + s["li_idle_days"] * DAY)
+        model = r.MODELS[cell["model"]]
+        chem = "ram" if model.chemistry == "ram" else care.BY_CHEM[model.chem]
+        policy = self.data["settings"]["care_intervals"][chem]
+        start = cell.get("created") or time.time()
+        last_charge = cell.get("last_charge_ts") or start
         tests = cell.get("tests", [])
-        last_test = tests[-1]["ts"] if tests else (cell.get("created") or now)
-        out["test_ts"] = int(last_test + s["test_due_days"] * DAY)
-        if fam == r.FAMILY_NI:
-            out["test_charges_left"] = max(0, int(s["ni_refresh_after"]) - int(cell.get("charges_since_test", 0)))
-        return out
+        last_test = (tests[-1].get("ts") if tests else None) or start
+        return {
+            "charge_ts": int(last_charge + policy["idle"] * DAY) if policy.get("idle") else None,
+            "test_ts": int(last_test + policy["test"] * DAY) if policy.get("test") else None,
+            "test_charges_left": max(0, policy["charges"] - int(cell.get("charges_since_test", 0)))
+            if policy.get("charges") else None,
+        }
 
     def reminders(self) -> list[dict[str, Any]]:
         now = time.time()
-        s = self.data["settings"]
         out: list[dict[str, Any]] = []
         active = self.active_cells()
         for code, c in sorted(self.data["cells"].items()):
             if code in active:
                 continue
-            fam = r.MODELS[c["model"]].family
-            last_charge = c.get("last_charge_ts") or c.get("created") or now
-            if r.chemistry_of(r.MODELS[c["model"]]).lithium and now - last_charge > s["li_idle_days"] * DAY:
+            due = self.next_due(c)
+            if due["charge_ts"] and now >= due["charge_ts"]:
                 out.append({"key": f"idle:{code}", "cell": code, "kind": "idle",
-                            "text": f"{code} seit über {s['li_idle_days'] // 30} Monaten nicht geladen. Spannung prüfen oder auf Lagerspannung bringen."})
-            tests = c.get("tests", [])
-            last_test = tests[-1]["ts"] if tests else (c.get("created") or now)
-            if now - last_test > s["test_due_days"] * DAY:
+                            "text": f"{code} · Lagerzustand nach Datenblatt prüfen."})
+            if (due["test_ts"] and now >= due["test_ts"]) or due["test_charges_left"] == 0:
                 out.append({"key": f"test:{code}", "cell": code, "kind": "test",
-                            "text": f"{code}: Kapazitätstest fällig."})
-            if fam == r.FAMILY_NI and int(c.get("charges_since_test", 0)) >= s["ni_refresh_after"]:
-                out.append({"key": f"refresh:{code}", "cell": code, "kind": "refresh",
-                            "text": f"{code}: {c.get('charges_since_test')} Ladungen seit dem letzten Test. Ein Kapazitätstest frischt den Akku auf."})
+                            "text": f"{code} · Kapazitätstest fällig."})
             if self._is_weak(code, c):
-                h = self._health(code, c)
-                pct = f" ({h['health_pct']} %)" if h["health_pct"] is not None else ""
-                out.append({"key": f"weak:{code}", "cell": code, "kind": "weak",
-                            "text": f"{code} ist schwach{pct}. Aussortieren?"})
+                level = self.cell_view(code, c, overview=True)["level"]
+                label = care.HEALTH_LABELS.get(level, "Akkuzustand prüfen")
+                out.append({"key": f"weak:{code}", "cell": code, "kind": "weak", "level": level,
+                            "text": f"{code} · {label}. Bitte die Akkudetails prüfen."})
         recent = [t for t in self.data["unlabeled"] if now - t < 7 * DAY]
         if recent:
             out.append({"key": "unlabeled", "cell": None, "kind": "unlabeled",
                         "text": f"{len(recent)} Ladung(en) ohne Nummer in den letzten 7 Tagen. Neue Akkus anlegen?"})
         return out
-
-    async def _reminder_tick(self, _now: Any = None) -> None:
-        now = time.time()
-        sent = self.data["reminder_sent"]
-        due = [x for x in self.reminders() if now - sent.get(x["key"], 0) > 7 * DAY]
-        if not due:
-            return
-        for x in due:
-            sent[x["key"]] = now
-            self.hass.bus.async_fire(EVENT_REMINDER, {"entry_id": self.entry_id, **x})
-        text = "\n".join(x["text"] for x in due[:8])
-        if len(due) > 8:
-            text += f"\n… und {len(due) - 8} weitere (siehe Panel)."
-        self._send("Akkupflege", text, self.data["settings"]["reminder_targets"])
-        self._save()
 
     # ------------------------------------------------------------ state for UI
 

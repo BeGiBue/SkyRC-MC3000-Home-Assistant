@@ -187,8 +187,8 @@ const CSS = `
 div.dev{isolation:isolate;background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none)}
 div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
-.top{gap:6px;overflow-wrap:anywhere}
-.mushroom{flex:0 0 76px;height:76px;background:#ffcd09;border:1px solid #a47700;border-radius:50%;padding:7px;cursor:pointer;touch-action:manipulation;box-shadow:inset 0 2px 3px #fff9}
+.top{gap:10px}.top .ttl{flex-shrink:0;max-width:45%;overflow-wrap:anywhere}
+.mushroom{display:block;box-sizing:border-box;width:76px;margin:14px auto 0;height:76px;background:#ffcd09;border:1px solid #a47700;border-radius:50%;padding:7px;cursor:pointer;touch-action:manipulation;box-shadow:inset 0 2px 3px #fff9}
 .mushroom span{display:grid;place-content:center;height:100%;border-radius:50%;background:radial-gradient(circle at 38% 25%,#ff5140,#c60000 58%,#860000);color:white;font:bold 11px/1.2 system-ui;text-shadow:0 1px 2px #520000;transform:translateY(-3px);box-shadow:inset 0 2px 3px #fff7,0 4px #770000,0 6px 5px #45000088}
 .mushroom[aria-pressed=true] span,.mushroom:active span{background:#920000;transform:none;box-shadow:inset 0 3px 6px #400}
 dialog.cut{position:fixed;inset:auto 0 max(12px,env(safe-area-inset-bottom));margin:0 auto;width:min(380px,86vw);padding:14px;border:none;border-radius:16px;background:var(--surface);color:var(--ink);font:16px/1.4 system-ui}
@@ -231,7 +231,7 @@ dialog.cut.above{top:max(12px,env(safe-area-inset-top));bottom:auto}
 .ban button{margin-left:auto;background:none;border:none;color:inherit;font-size:18px;cursor:pointer;line-height:1}
 .ov{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--raised);font-size:14px}
-.pl{border-top:1px solid var(--line);padding:8px 0}
+.pl{border-top:1px solid var(--line);padding:4px 0}
 .chw{width:100%;overflow:hidden}
 .chw svg{display:block;touch-action:pan-y;width:100%;height:auto}
 svg .ax{font-size:10px;fill:var(--muted)}
@@ -776,7 +776,7 @@ class MC3000Card extends HTMLElement {
     const off = st.plug?.on === false;
     let html = `<div class="top"><span class="ttl">${esc(this._config.title)}</span><span class="m">${
       off ? "ausgeschaltet" : st.connected ? "verbunden" : "nicht verbunden"
-    }${st.beep === false && !off ? " · Töne aus" : ""}${this._plugLine(st)}</span>${this._mushroom(st.plug)}</div>`;
+    }${st.beep === false && !off ? " · Töne aus" : ""}${this._plugLine(st)}</span></div>`;
     html += this._plugNotes(st);
     if (off)
       html += `<div class="offline">Das Ladegerät ist an der Steckdose ausgeschaltet.</div>`;
@@ -805,7 +805,7 @@ class MC3000Card extends HTMLElement {
       else if (v.name === "confirm") left += this._confirm();
       else if (v.name === "stop-confirm") left += this._stopConfirmation();
       else if (v.name === "msg") left += this._msg();
-      return html + `<div class="cols"><div class="lft">${left}${this._detail(this._fv, true)}</div><div class="rgt">${this._allCharts()}</div></div>`;
+      return html + `<div class="cols"><div class="lft">${left}${this._mushroom(st.plug)}${this._detail(this._fv, true)}</div><div class="rgt">${this._allCharts()}</div></div>`;
     }
     html += this._slotRow();
     if (v.name === "home") html += this._home();
@@ -819,7 +819,7 @@ class MC3000Card extends HTMLElement {
       if (!v.active) this._loadCurve(v, () => this._view === v && !this._wide);
       html += this._detail(v);
     }
-    return html;
+    return html + this._mushroom(st.plug);
   }
 
   _slotRow() {

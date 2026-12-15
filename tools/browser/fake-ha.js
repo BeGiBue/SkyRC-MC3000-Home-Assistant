@@ -2,8 +2,11 @@
 const model = { key: "AA", label: "Test AA", chemistry: "ni", family: "ni", chem: "eneloop",
   numbered: true, mah: 1900, actions: [{key: "charge", label: "Laden"}] };
 const cell = { code: "AA01", model: "AA", model_label: model.label, nominal_mah: 1900, capacity_mah: 1900 };
+const reminders = {reminders:[{key:"test:AA01", text:"Test fällig",cell:cell.code}],clock:"19:00",revision:""};
 const config = {
-  types: [model], settings: {notify_targets: [], reminder_targets: []},
+  types: [model], settings: {notify_targets: [], reminder_targets: [],care_time:"19:00",
+    care_defaults:{eneloop:{test:365,charges:20}},care_intervals:{eneloop:{test:365,charges:20}},
+    care_labels:{eneloop:"NiMH (Eneloop-Typ)"}},
   chem_labels: { eneloop: "NiMH" }, chem_groups: {eneloop:"ni"},
   rules: {ni_charge_c:0.5, ni_discharge_cut_mv:1000, ni_weak:80},
   chemistries: [{key:"ni",label:"NiMH",fields:[{key:"ni_charge_c",label:"Laden"}],weak_key:"ni_weak"}]
@@ -14,6 +17,8 @@ window.state = {
     voltage_mv:1200, current_ma:0, capacity_mah:0, time_s:0, temp_c:22}}))
 };
 window.commands = [];
+window.account = 1;
+const preferences = {};
 window.listeners = new Set();
 window.emit = () => listeners.forEach(fn => fn(state));
 const lifecycle = new EventTarget();
@@ -32,11 +37,20 @@ window.hass = {
     const method = msg.type.split("/").pop();
     commands.push(msg);
     switch(method) {
+      case "get_user_data": return {value:preferences[account+msg.key]};
+      case "set_user_data":
+        if (window.sortFail) throw Error("offline");
+        preferences[account+msg.key]=msg.value;
+        return {};
       case "cell_resistance": return {cell:structuredClone(cell), values:[], dates:[]};
       case "cell_preview": return {};
       case "cells": return {cells:[cell],active:{}};
       case "config_get": return config;
-      case "reminders": return {reminders:[{text:"Test fällig",cell:cell.code}]};
+      case "reminders": return reminders;
+      case "care_change":
+        if (msg.key) reminders.reminders[0].until="2027-01-02";
+        else reminders.pause = msg.days ? "2027-01-08" : null;
+        return reminders;
       case "notify_services": return {services:["test"]};
       case "logs": return {slots:{0:{started:1700000000,capacity_mah:1900,
         log:[[0,1200,500,0,20],[60,1250,500,8,21],[120,1300,500,16,22]]}}};

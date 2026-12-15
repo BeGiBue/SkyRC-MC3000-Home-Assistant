@@ -10,6 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
+from . import care, health
 from .const import DOMAIN
 
 ENTRY = vol.Optional("entry_id")
@@ -49,6 +50,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_config_get,
         ws_config_save,
         ws_reminders,
+        ws_care_change,
         ws_notify_services,
         ws_types_save,
     ):
@@ -247,7 +249,10 @@ def ws_cell_resistance(hass, connection, msg):
         return
     result = {"values": cell.get("ir", []), "dates": cell.get("ir_ts", [])}
     if msg.get("details"):
-        result["cell"] = _mgr(hass, msg).cell_view(msg["code"], cell)
+        mgr = _mgr(hass, msg)
+        result["cell"] = mgr.cell_view(msg["code"], cell)
+        peers = [c for c in mgr.data["cells"].values() if c is not cell and c["model"] == cell["model"]]
+        result["cell"]["advice"] = health.advice(cell, peers, mgr.data["rules"])
         result["cell"].update(tests=cell.get("tests", []), history=cell.get("history", [])[-1:])
     connection.send_result(msg["id"], result)
 
@@ -257,7 +262,8 @@ def ws_cell_resistance(hass, connection, msg):
 @callback
 def ws_cells(hass, connection, msg):
     mgr = _mgr(hass, msg)
-    cells = [mgr.cell_view(code, c) for code, c in sorted(mgr.data["cells"].items())]
+    cells = [mgr.cell_view(code, c, overview=bool(msg.get("compact")))
+             for code, c in sorted(mgr.data["cells"].items())]
     for c in cells:
         if msg.get("compact"):
             c.pop("overrides", None)
@@ -394,6 +400,8 @@ def ws_config_get(hass, connection, msg):
                       chem_groups={k: v[0] for k, v in CHEM_BY_NAME.items()})
     if view in (None, "settings", "rules"):
         result["chemistries"] = chemistries_view()
+    if view in (None, "settings"):
+        result["settings"] = dict(result["settings"], care_defaults=care.DEFAULTS, care_labels=CHEM_LABEL)
     connection.send_result(msg["id"], result)
 
 
@@ -434,7 +442,25 @@ def ws_config_save(hass, connection, msg):
 @websocket_api.require_admin
 @callback
 def ws_reminders(hass, connection, msg):
-    connection.send_result(msg["id"], {"reminders": _mgr(hass, msg).reminders()})
+    connection.send_result(msg["id"], _mgr(hass, msg).care.panel())
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/care_change", ENTRY: str,
+    vol.Required("days"): vol.In([0, 1, 7]), vol.Optional("key"): str,
+    vol.Required("revision"): str,
+})
+@websocket_api.require_admin
+@callback
+def ws_care_change(hass, connection, msg):
+    try:
+        scheduler = _mgr(hass, msg).care
+        if msg["revision"] != scheduler.state.get("revision", ""):
+            raise ValueError("Erinnerungen wurden geändert. Bitte den Tab erneut öffnen.")
+        scheduler.change(msg["days"], msg.get("key"))
+        connection.send_result(msg["id"], scheduler.panel())
+    except (ValueError, HomeAssistantError) as err:
+        _err(connection, msg, err)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/notify_services"})

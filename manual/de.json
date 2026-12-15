@@ -181,10 +181,16 @@
     ],
     "s015": [
       "c03",
-      "Suchen, filtern und löschen",
+      "Akkus gruppieren, sortieren und löschen",
       [
-        "Nutze die Suche und grenze die Liste nach Typ und Zustand ein. Öffne einen Akku für Details. Für mehrere Einträge markierst du die Zeilen oder wählst die gefilterte Liste über das Kästchen im Tabellenkopf aus.",
-        "„Alle auswählen“ gilt für die sichtbaren Akkus. Beim Filtern bleiben Markierungen erhalten. Prüfe vor dem Löschen beide Listen. Auch ausgeblendete markierte Akkus verlieren dauerhaft alle Messwerte, Testergebnisse und den Verlauf. „Abbrechen“ behält die Auswahl. „Auswahl aufheben“ entfernt alle Markierungen."
+        "Im Tab „Akkus“ siehst du beim ersten Öffnen alle Akkutypen aufgeklappt. Tippe auf den Namen, um eine Gruppe zu schließen oder wieder zu öffnen. „Alle öffnen“ und „Alle schließen“ gelten für alle angezeigten Gruppen. Home Assistant merkt sich die Ansicht und die geschlossenen Gruppen für dein Benutzerkonto.",
+        "Neben jedem Typ steht die Anzahl seiner Akkus. Die fünf Zähler zeigen von links nach rechts Grün (unauffällig), Gelb (eingeschränkt verwendbar), Orange (Nachprüfung empfohlen), Rot (Ausmustern empfohlen) und Grau (Bewertung noch nicht möglich). Die Zahlen bleiben bei geschlossener Gruppe sichtbar.",
+        "Suche und Filter berücksichtigen auch geschlossene Gruppen. Passende Gruppen öffnen sich und die Zähler zeigen nur die Treffer. Solange du filterst, gilt das Auf- und Zuklappen bis zur nächsten Filteränderung. Wenn du alle Filter zurücksetzt, siehst du wieder die gespeicherten Gruppen.",
+        "Die Sortierung gilt innerhalb jedes Akkutyps. Tippe auf „Gesamtliste“, um alle Akkus zusammen zu sortieren. Mit „Nach Akkutyp gruppieren“ kehrst du zu den Gruppen zurück. Öffne einen Akku für die Details.",
+        "Unter „Sortieren nach“ stehen acht Kriterien zur Wahl. Die Liste beginnt mit der Akkunummer in aufsteigender Reihenfolge. Die Pfeiltaste neben dem Auswahlfeld kehrt die Reihenfolge um. Home Assistant merkt sich beides für dein Benutzerkonto. Auf einem anderen Gerät siehst du die Auswahl beim nächsten Öffnen des Tabs.",
+        "Du kannst auch nach Akkutyp, Gesundheitszustand, Innenwiderstand, gemessener Kapazität, Anteil an der Nennkapazität, Ladezyklen oder letzter Verwendung sortieren. Beim Gesundheitszustand siehst du aufsteigend zuerst Akkus mit der Empfehlung „Ausmustern“, dann „Nachprüfung“, „Eingeschränkt verwendbar“ und „Unauffällig“. Akkus ohne Bewertung bleiben am Ende.",
+        "Für „Gemessene Kapazität“ zählt der letzte Test nur bei direkter Messung. Die Prozentansicht berücksichtigt auch gekennzeichnete Schätzungen. Als letzte Verwendung zählt das Ende des letzten Vorgangs, auch nach Stopp, Fehler oder Abbruch. Fehlt der Abschluss, zählt der letzte bekannte Ladezeitpunkt. Fehlende Werte stehen immer am Ende. Bei Gleichstand entscheidet die Akkunummer.",
+        "„Alle sichtbaren Akkus auswählen“ erfasst nur eingeblendete Zeilen. Beim Filtern und Einklappen bleiben bestehende Markierungen erhalten. Prüfe vor dem Löschen beide Listen. Auch ausgeblendete markierte Akkus verlieren dauerhaft alle Messwerte, Testergebnisse und den Verlauf. „Abbrechen“ behält die Auswahl. „Auswahl aufheben“ entfernt alle Markierungen."
       ],
       null
     ],
@@ -203,8 +209,14 @@
       "c03",
       "Gesundheit und schwache Akkus",
       [
-        "Die Gesundheit ergibt sich aus dem letzten Kapazitätstest geteilt durch die Nennkapazität, multipliziert mit 100 und auf ganze Prozent gerundet. 1740 mAh von 2000 mAh ergeben 87 %. Ohne Test fehlt dieser Prozentwert.",
-        "Auch bei 87 % kann „Schwach“ erscheinen, wenn der Innenwiderstand auffällt. Öffne den Akku, um den konkreten Grund zu sehen. Die Grenzwerte findest du unter „Profile & Regeln“."
+        "Öffne unter „Akkus“ die Legende „Symbole und Status erklären“. Der Balken zeigt die Kapazität im Verhältnis zum Nennwert. Türkis bedeutet, dass keine Warnregel ausgelöst hat. Orange steht für „schwach“. „Schacht“ zeigt einen laufenden Vorgang, „jetzt“ eine fällige Pflege. IR steht für Innenwiderstand in Milliohm (mΩ), „Lad.“ für Ladungen.",
+        "Das Zeichen ⚠ neben der Berechnungskapazität schlägt eine Anpassung vor, wenn der letzte Test weniger als 90 % davon ergab. Bei 2.693 mAh von 3.000 mAh Nennkapazität stehen in den Details 89,8 %. Auch wenn du die Berechnungskapazität auf 2.700 mAh änderst, bleiben die 89,8 % erhalten. Für die Warnschwelle zählt der auf ganze Prozent gerundete Wert, hier 90 %.",
+        "„ok“ bedeutet nur, dass keine Warnregel ausgelöst hat. Auch bei guter Kapazität kann der Innenwiderstand auffallen. Dann kann unter Last die Spannung einbrechen oder der Akku warm werden. Prüfe Kontakte, Temperatur und Ladezustand. Ein einzelner Ausreißer rechtfertigt keine Ausmusterung.",
+        "Öffne einen Akku für die Einschätzung. Grau bedeutet, dass Daten fehlen oder nur eine Schätzung vorliegt. Grün steht für einen unauffälligen direkten Test mit auswertbarem IR-Vergleich. Beides ist keine Sicherheitsfreigabe. Bei RAM gibt es keinen Kapazitätstest.",
+        "Orange empfiehlt eine Nachprüfung, etwa bei einem einzelnen niedrigen Test, einer niedrigen Schätzung oder auffälligem IR. Gelb bedeutet eingeschränkte Verwendung. Zwei aufeinanderfolgende vergleichbare Entladetests liegen unter der Grenze. Die Laufzeit ist kürzer. Prüfe bei fehlendem IR-Vergleich zuerst die Belastbarkeit.",
+        "Rot empfiehlt das Ausmustern. Zusätzlich zu den beiden niedrigen Tests muss eine IR-Warnregel mit mindestens zwei auffälligen Messwerten erfüllt sein. Nimm den Akku aus dem regulären Einsatz und gib ihn an einer Batteriesammelstelle ab. Die Integration löscht keine Akkus automatisch.",
+        "Bei Beschädigung, Aufblähen, Auslaufen oder ungewöhnlicher Hitze den Akku weder verwenden noch laden oder testen. Kontaktiere vor dem Transport die Rücknahmestelle. Akkus gehören nie in den Hausmüll.",
+        "Neue Tests speichern die eingestellten Ströme, Spannungsgrenzen, Pausen und die erste verfügbare Temperatur beim Entladen. Vergleiche bei ähnlicher Temperatur. Für Ladestrom, Entladestrom und Ladeschlussstrom sind jeweils bis zu 10 % Unterschied bezogen auf den höheren Strom zulässig. Geänderte Programmarten, Spannungsgrenzen, Pausen, Temperaturgrenzen oder Regeln für die Zeit- und Kapazitätsabschaltung verhindern die gemeinsame Bestätigung. Bei älteren Messungen ohne vollständige Angaben setzt die Integration dasselbe Programm voraus. Schätzungen zählen nie als Bestätigung."
       ],
       "health"
     ],
@@ -214,7 +226,7 @@
       [
         "Die Übersicht zeigt die Zyklenzahl und die nächste Fälligkeit. Öffne einen Akku und tippe im Verlauf auf einen Messpunkt. Mit den Pfeilen wechselst du zwischen den Zeitpunkten. Über die beiden Schaltflächen blendest du die Messreihen einzeln ein und aus.",
         "Links liest du die Kapazität in mAh ab. Die gestrichelte Linie zeigt die Nennkapazität. Geschätzte Testergebnisse sind gekennzeichnet. Die orangefarbenen Kreise zeigen den Innenwiderstand in mΩ auf der rechten Skala. Nach drei gültigen Messungen desselben Akkus erscheint der erste Median. Dafür zählt jeweils der mittlere der letzten drei Werte.",
-        "Als Datum gilt das Ende des erfolgreichen Vorgangs. Ältere Widerstandswerte ohne eindeutiges Datum bleiben für die Bewertung erhalten. Im Diagramm fehlen dafür die einzelnen Punkte.",
+        "Als Datum gilt das Ende des erfolgreichen Vorgangs. Ältere Widerstandswerte ohne eindeutiges Datum bleiben für die Bewertung erhalten. Bei fehlenden Zeitangaben zeigt ein weiteres Diagramm alle Widerstände nach Messfolge. Die Linien in den Diagrammen markieren Referenzen und Grenzwerte. Wähle einen Kapazitätswert aus, um die gespeicherten Testbedingungen zu sehen.",
         "Unter „Letzter beendeter Vorgang“ siehst du das Ergebnis für diesen Akku. Es bleibt sichtbar, bis der nächste Vorgang endet. Auch ein Stopp, ein Abbruch oder ein Fehler ersetzt den bisherigen Eintrag. Der Kapazitätsverlauf bleibt erhalten. „Mit anderen“ bei einem Energiewert bedeutet, dass weitere Schächte gleichzeitig liefen. Die Steckdose misst den gesamten Lader. Addiere solche Werte nicht als getrennte Einzelverbräuche."
       ],
       null
@@ -325,8 +337,9 @@
       "c06",
       "Wann wird ein Test fällig?",
       [
-        "Unter „Einstellungen → Benachrichtigungen“ legst du die Fristen fest. Der Test zählt ab dem letzten Kapazitätstest, bei neuen Akkus ab dem Anlegen. Vorgabe sind 365 Tage, möglich sind 30 bis 1825 Tage.",
-        "Bei NiMH kann die Zahl der Ladungen früher einen Test auslösen. Voreingestellt sind 10 Ladungen seit dem letzten Test, einstellbar sind 1 bis 100. Ein Testvorschlag beim allerersten Start kann schon vor dem ersten Fälligkeitstermin erscheinen."
+        "Öffne „Einstellungen → Benachrichtigungen“ und klappe unter „Pflege planen“ die Akkuchemie auf. Für Eneloop gilt ein Test nach 20 Ladungen oder 365 Tagen, je nachdem, was zuerst eintritt. Für klassische NiMH und NiCd sind es 10 Ladungen oder 365 Tage.",
+        "Für NiZn, Li-Ion, LiHV, LiFePO₄ und Na-Ion sind 365 Tage voreingestellt, für LTO 730 Tage. Für RAM gibt es keinen Kapazitätstest. Die Frist beginnt mit dem letzten Test oder dem Anlegen des Akkus. Sind beide Fristen erreicht, erscheint nur ein Testhinweis.",
+        "Für Tests kannst du 30 bis 1825 Tage und bei Nickel-Akkus 1 bis 100 Ladungen wählen. 0 schaltet das jeweilige Intervall aus. Mit „Standardwerte einsetzen“ stellst du die Vorgaben für eine Chemie wieder her. Speichere danach. Die Erinnerungen starten kein Programm."
       ],
       "due"
     ],
@@ -334,8 +347,9 @@
       "c06",
       "Weitere Hinweise zur Akkupflege",
       [
-        "Für Lithium-Akkus zählt die Zeit seit der letzten Ladung oder seit dem Anlegen. Voreingestellt sind 180 Tage, möglich sind 7 bis 730. Außerdem erscheinen Hinweise auf schwache Akkus und auf Ladungen ohne Nummer in den vergangenen sieben Tagen.",
-        "Über „Öffnen“ gelangst du bei einem zugeordneten Hinweis zum Akku. Während ein Akku aktiv ist, setzt die Integration seine individuellen Hinweise aus."
+        "Die Lagerprüfung zählt ab der letzten erfolgreichen Ladung oder dem Anlegen des Akkus. Voreingestellt sind 90 Tage für NiZn und LiHV, 180 Tage für Li-Ion, LiFePO₄, Na-Ion und RAM sowie 365 Tage für LTO. Du kannst 7 bis 730 Tage wählen oder mit 0 abschalten. Prüfe den Zustand nach Datenblatt. Die Frist allein sagt nichts über den tatsächlichen Ladezustand.",
+        "Beim Update bleiben frühere Fristen erhalten, die von den alten Vorgaben abweichen. Bei den bisherigen Standardwerten setzt die Integration die neuen Vorgaben je Chemie ein. Prüfe die Werte einmal, wenn du früher bewusst 10 Ladungen, 180 oder 365 Tage gewählt hast.",
+        "Der Tab „Erinnerungen“ zeigt auch auffällige Akkus und Ladungen ohne Nummer in den letzten sieben Tagen. „Öffnen“ führt zu den Akkudetails. Hinweise zu laufenden Vorgängen pausieren, bis der Schacht fertig ist."
       ],
       null
     ],
@@ -344,7 +358,10 @@
       "Wann verschwindet eine Erinnerung?",
       [
         "Die Liste wird aus den gespeicherten Daten berechnet. Ein neuer Test setzt den Bezugstermin für die Testfrist, eine neue Ladung den für die Ladefrist. Der Hinweis „Schwach“ bleibt, solange mindestens ein Kriterium zutrifft. Das Öffnen des Akkus quittiert die Fälligkeit nicht.",
-        "Eine weiterhin offene Meldung wird nach mehr als sieben Tagen erneut zur Benachrichtigung berücksichtigt. Eine Nachricht enthält bis zu acht einzelne Hinweise. Die übrigen findest du im Panel."
+        "Offene Hinweise kommen nach sieben Tagen erneut. Bis zu acht Hinweise liest du direkt in der Nachricht. Bei mehr Hinweisen siehst du die Anzahl je Anlass und die Zahl der betroffenen Akkus. Ein Akku kann mehrere Hinweise haben. Die vollständige Liste findest du im Tab „Erinnerungen“.",
+        "In der Push-Nachricht der Companion App gelten „Morgen erinnern“ und „7 Tage pausieren“ für alle Empfänger und auch für neue Pflegehinweise. Halte die Nachricht auf dem iPhone gedrückt, um die Tasten zu sehen. Bei anderen Benachrichtigungsdiensten stehen diese Tasten möglicherweise nicht zur Verfügung.",
+        "Im Tab „Erinnerungen“ kannst du die gemeinsame Pause starten, um weitere sieben Tage verlängern oder beenden. Am nächsten vorgesehenen Termin kommen nur noch offene Hinweise. Fertig- und Fehlermeldungen bleiben sofort aktiv. Wird Home Assistant während des Termins ausgeschaltet, erfolgt die Prüfung beim nächsten regulären Termin.",
+        "Direkt unter einem einzelnen Hinweis verschieben „Morgen erinnern“ und „In 7 Tagen erinnern“ nur diesen Hinweis. Eine gemeinsame Pause hat Vorrang. Ein späterer Einzeltermin bleibt erhalten."
       ],
       null
     ],
@@ -362,7 +379,7 @@
       "Benachrichtigungen und Zielseite",
       [
         "Wähle die Empfänger für „Akku fertig“ und Fehler getrennt von den Empfängern für Akkupflege. Fehlt ein Handy, prüfe die Anmeldung der Home-Assistant-App und ob der zugehörige Benachrichtigungsdienst verfügbar ist.",
-        "Unter „Antippen öffnet“ wählst du das Panel oder ein Dashboard. Der Standardpfad für das Panel ist /mc3000. Stelle darunter die drei Pflegefristen ein und speichere."
+        "Unter „Antippen öffnet“ wählst du das Panel oder ein Dashboard. Der Standardpfad für das Panel ist /mc3000. Unter „Pflege planen“ ist 19:00 Uhr in der Zeitzone von Home Assistant voreingestellt. Ändere bei Bedarf die Uhrzeit und speichere. Ohne fällige Hinweise gibt es keine Nachricht."
       ],
       null
     ],

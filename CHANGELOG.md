@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.0b4
+
+**Vor dem Update ein vollständiges Home-Assistant-Backup erstellen.** Die Beta zwischen zwei Ladevorgängen installieren.
+
+### Akkus beurteilen und vergleichen
+
+Die Akkudetails erklären die fünf Stufen der Gesundheitsbewertung und geben Hinweise zur weiteren Verwendung. Maßstab bleibt die Nennkapazität des Herstellers. Die Übersicht gruppiert Akkus nach Typ. Du kannst Gruppen zuklappen, die Gesamtliste einschalten und nach acht Kriterien sortieren. Beim Löschen zählen auch zuvor markierte, inzwischen ausgeblendete Akkus mit.
+
+### Pflege gemeinsam pausieren
+
+Home Assistant bündelt fällige Pflegehinweise täglich zur eingestellten Ortszeit. Die Vorgabe ist 19 Uhr. „Morgen erinnern“ und „7 Tage pausieren“ gelten für alle Empfänger und auch für neu fällige Hinweise. Im Panel kannst du einzelne Hinweise verschieben. Sofortmeldungen bleiben aktiv.
+
+Prüfe nach dem Update die Pflegefristen je Chemie. Für Eneloop gelten 20 Ladungen oder 365 Tage, je nachdem, was zuerst eintritt. Früher ausdrücklich gewählte Standardwerte lassen sich bei der Übernahme nicht von unveränderten Vorgaben unterscheiden.
+
+### Bedienung
+
+Bei eingerichteter Steckdose sitzt der rote NOT-AUS mittig unter der Bedienung. Die Bestätigung bleibt räumlich getrennt. Die Funktion ist kein zertifizierter Not-Aus. Prüfe den tatsächlichen Schaltzustand vor Ort.
+
+### Beim Wechsel von einer Version vor 1.5.0b2
+
+Die Integration sichert die bisherigen Akkudaten und Kurven vor der Umstellung. Pro Akku zeigt sie nur den letzten beendeten Vorgang. Auch ein Stopp, Fehler oder Abbruch ersetzt diesen Eintrag. Kapazitätstests, Innenwiderstände und Zähler bleiben erhalten. Die Sicherung bleibt auch nach dem Löschen von Akkus bestehen. Für eine Rückkehr stelle das vollständige Backup von vor dem Update wieder her. Spätere Messungen fehlen in diesem Stand.
+
 ## 1.5.0b3
 
 **Erstelle vor dem Update ein vollständiges Home-Assistant-Backup.** Installiere die Beta zwischen zwei Ladevorgängen.

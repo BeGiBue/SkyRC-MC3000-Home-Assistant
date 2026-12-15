@@ -57,12 +57,29 @@ def check(page, panel, width, four_slots=False):
     assert page.evaluate("document.querySelector('mc3000-card')._state.cells.AA01.code") == "AA01"
     button = page.locator('[data-a="emergency"]')
     confirm = page.locator('dialog [data-confirm]')
+    def check_position():
+        stop = page.locator('[data-a="stop-selected"]')
+        stop.wait_for()
+        assert button.count() == 1
+        # The panel may replace both controls during its first width update.
+        # Measure the live elements together after the responsive layout settles.
+        s, b = page.evaluate("""async () => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const root = (window.panel?._card || document.querySelector("mc3000-card")).shadowRoot;
+          return ["stop-selected", "emergency"].map(action =>
+            root.querySelector('[data-a="' + action + '"]').getBoundingClientRect().toJSON());
+        }""")
+        assert b["top"] >= s["bottom"] + 10
+        assert abs(b["left"] + b["right"] - s["left"] - s["right"]) < 2
+        assert b["width"] == b["height"] == 76
+
     for action in ("cut", "unlock"):
         button.wait_for(state="visible")
         box = button.evaluate("el => el.getBoundingClientRect().toJSON()")
         hit("emergency")
         target = confirm.bounding_box()
-        assert target["y"] > box["y"] + box["height"] + 24
+        assert (target["y"] > box["bottom"] + 24 or
+                target["y"] + target["height"] + 24 < box["top"])
         tap = page.mouse.click if width == 1920 else page.touchscreen.tap
         tap(box["x"] + box["width"]/2, box["y"] + box["height"]/2)
         for dx, dy in ((0, -36), (0, 36), (-36, 0), (36, 0), (5, 6)):
@@ -170,7 +187,7 @@ def check(page, panel, width, four_slots=False):
     page.get_by_text("Schacht 4 gestoppt.").wait_for()
     assert page.evaluate("commands.filter(m=>m.type.endsWith('/stop')).map(m=>m.slot)") == [0,1,2,3]
     hit("home")
-    page.locator('[data-a="stop-selected"]').wait_for()
+    check_position()
     fits()
     if not panel:
         return
@@ -188,6 +205,7 @@ def check(page, panel, width, four_slots=False):
 
     page.wait_for_function("listeners.size===1 && subscription.panel")
     assert page.evaluate(r"commands.every(m=>/\/(logs|curve)$/.test(m.type))")
+    check_position()
     hit("emergency")
     page.keyboard.press("Escape")
     assert not confirm.is_visible()
@@ -210,11 +228,28 @@ def check(page, panel, width, four_slots=False):
     hit("rules-save")
     assert page.evaluate("commands.find(m=>m.rules).rules.ni_charge_c") == 0.4
     tab("settings")
+    page.locator("summary").filter(has_text="Benachrichtigungen").click()
+    clock = page.locator('[data-u="care_time"]')
+    assert clock.input_value() == "19:00"
+    clock.fill("18:35")
+    page.locator("summary").filter(has_text="Eneloop-Typ").click()
+    charges = page.locator('[data-care="eneloop"][data-field="charges"]')
+    charges.fill("0")
+    hit("care-reset")
+    assert charges.input_value() == "20"
+    charges.fill("25")
+    fits()
     page.locator("summary").filter(has_text="Akkuchemien").click()
     hit("settings-save")
-    assert page.evaluate("commands.some(m=>m.settings)")
+    assert page.evaluate("commands.some(m=>m.settings?.care_time==='18:35' && m.settings.care_intervals.eneloop.charges===25)")
     tab("rem")
     page.get_by_text("Test fällig", exact=False).first.wait_for()
+    hit("care-change", '[data-days="7"]:not([data-k])')
+    page.get_by_text("Für alle pausiert", exact=False).wait_for()
+    hit("care-change", '[data-days="0"]')
+    hit("care-change", '[data-days="1"][data-k]')
+    page.get_by_text("Erneut ab", exact=False).wait_for()
+    fits()
     hit("edit")
     page.locator('[data-e="note"]').fill("Bleibt erhalten")
     page.evaluate("""async () => {
@@ -252,6 +287,9 @@ def check(page, panel, width, four_slots=False):
     assert page.evaluate("commands.length") == 0
     tab("cells")
     assert page.evaluate("commands.some(m=>m.compact) && !commands.some(m=>m.details)")
+    grouping(page)
+    sorting(page)
+    fits()
     page.locator('[data-f="q"]').fill("AA01")
     assert page.locator('[data-f="q"]').evaluate("el=>el.matches(':focus')")
     tab("control")
@@ -278,7 +316,114 @@ def check(page, panel, width, four_slots=False):
         assert samples[-1] < samples[0] + 4 * 1024 * 1024, samples
 
 
+def grouping(page):
+    page.evaluate("""() => {
+      const row = (model,n,level,cycles)=>({...cell,code:model+n,model,model_label:model+" Test",level,cycles});
+      window.groupRows=[row("AA",1,"normal",5),row("AA",2,"limited",1),row("AA",3,"check",7),
+        row("AA",4,"retire",8),row("AA",5,"unknown",9),row("AAA",1,"normal",2)];
+      panel._cells=groupRows;
+      panel._render();
+    }""")
+    def button(a):
+        return page.locator(f'[data-a="{a}"]:visible')
+
+    def visible():
+        return page.evaluate("panel._visible")
+
+    head = button("group-toggle")
+    assert head.count() == 2
+    assert head.first.locator(".count").all_text_contents() == ["1"] * 5
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+    page.locator("#sort-key").select_option("cycles")
+    assert visible() == ["AA2", "AA1", "AA3", "AA4", "AA5", "AAA1"]
+    button("pick").first.click()
+    head.first.press("Enter")
+    assert head.first.get_attribute("aria-expanded") == "false"
+    assert head.first.locator(".count").all_text_contents() == ["1"] * 5
+    assert visible() == ["AAA1"]
+    button("pick-all").click()
+    button("bulk-del").click()
+    assert "ausgeblendete Akku" in page.get_by_role("alert").inner_text()
+    assert page.evaluate("panel._bulkConfirm") == ["AA2","AAA1"]
+    button("groups-close").click()
+    assert not button("bulk-del-yes").count() and not visible()
+    button("bulk-clear").click()
+    search = page.locator('[data-f="q"]')
+    search.fill("AA2")
+    assert visible() == ["AA2"]
+    search.fill("")
+    assert not visible()
+    page.locator('[data-f="state"]').select_option("untested")
+    assert len(visible()) == 6
+    page.locator('[data-f="state"]').select_option("")
+    assert not visible()
+    button("group-view").click()
+    assert not head.count() and visible()[:2] == ["AA2","AAA1"]
+    page.evaluate("async()=>{await panel._groupWrite; await panel._load()}")
+    assert not head.count()
+    page.evaluate("async()=>{window.account=2; await panel._load()}")
+    assert head.count() == 1 and visible() == ["AA01"]
+    page.evaluate("async()=>{window.account=1; await panel._load()}")
+    button("group-view").click()
+    assert not visible()
+    button("groups-open").click()
+    assert visible() == ["AA01"]
+    page.evaluate("window.sortFail=true")
+    head.first.click()
+    page.get_by_text("Ansicht nicht gespeichert", exact=False).wait_for()
+    page.evaluate("window.sortFail=false")
+    button("groups-open").click()
+    page.locator("#sort-key").select_option("code")
+    assert page.evaluate("!commands.some(m=>m.details)")
+
+
+def sorting(page):
+    page.evaluate("""() => {
+      const row = (code,model_label,level,ir_mohm,mah,nominal_mah,cycles,last_used) =>
+        ({...cell,code,model_label,level,ir_mohm,last_test:{mah,ts:123},nominal_mah,cycles,last_used});
+      window.sortRows=[
+        row("AA10","B","normal",10,1700,2000,3,200),
+        row("AA2","A","retire",30,1800,3000,0,500),
+        {...cell,code:"AA20",model_label:"C",level:"unknown",last_test:{mah:100,estimated:true}}
+      ];
+      panel._cells=sortRows;
+      panel._render();
+    }""")
+    select = page.locator("#sort-key")
+    arrow = page.locator('[data-a="direction"]')
+    assert select.input_value() == "code"
+    for key, first in dict(code="AA2",model="AA2",level="AA2",ir="AA10",
+                           mah="AA10",pct="AA20",cycles="AA2",used="AA10").items():
+        select.select_option(key)
+        assert page.evaluate("panel._visible[0]") == first, key
+        arrow.click()
+        order = page.evaluate("panel._visible")
+        assert order[0] != first, key
+        if key in ("level", "ir", "mah", "cycles", "used"):
+            assert order[-1] == "AA20", key
+        arrow.click()
+    arrow.click()
+    page.evaluate("async()=>{await panel._sortWrite; await panel._load()}")
+    assert select.input_value() == "used" and "Absteigend" in arrow.inner_text()
+    page.evaluate("async()=>{window.account=2; await panel._load()}")
+    assert select.input_value() == "code" and "Aufsteigend" in arrow.inner_text()
+    page.evaluate("async()=>{window.account=1; await panel._load()}")
+    assert select.input_value() == "used" and "Absteigend" in arrow.inner_text()
+    page.evaluate("window.sortFail=true")
+    select.select_option("cycles")
+    page.get_by_text("Sortierung nicht gespeichert", exact=False).wait_for()
+    page.evaluate("window.sortFail=false")
+    select.select_option("code")
+    arrow.click()
+    assert page.evaluate("!commands.some(m=>m.details)")
+
+
 def plot_check(page):
+    legend = page.get_by_text("Symbole und Status erklären", exact=True)
+    legend.focus()
+    page.keyboard.press("Enter")
+    assert legend.evaluate("el=>el.parentElement.open")
+    legend.click()
     page.evaluate("""async () => {
       const t = 1700000000;
       panel._cells[0].tests = [{ts:t, mah:1830, estimated:true}];
@@ -307,6 +452,20 @@ def plot_check(page):
     assert not plot.locator("svg").count()
     plot.locator('[data-series="hideCap"]').click()
     assert "1830 mAh" in plot.inner_text()
+    page.evaluate("""() => {
+      panel._edit.resistance = {values:[42,100,44,47],dates:[]};
+      const cell=panel._edit.cell=structuredClone(panel._edit.cell);
+      cell.advice={level:"unknown",chemistry:"ni",nominal:1900,limit:75,percent:96.3,ir_count:4,
+        required:2,rise_pct:50,type_pct:50,peer_limit:60,peer_median:40,hits:1};
+      cell.last_test=cell.tests[0];
+      cell.tests[0].conditions={charge_ma:950};
+      panel._render();
+    }""")
+    assert "4 ohne Datum" in plot.inner_text()
+    assert "Laden 950 mA" in plot.inner_text()
+    assert "Typgrenze 60 mΩ" in plot.inner_text()
+    assert "Bewertung noch nicht möglich" in page.locator("#advice").inner_text()
+    assert page.locator("#advice").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert plot.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.locator('[data-a="back"]').first.click()
 

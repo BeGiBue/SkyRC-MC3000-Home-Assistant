@@ -75,3 +75,88 @@ def test_strict_thresholds_and_valid_count():
     assert not r.weak_reasons(cell([40, 0, 40, 40, 99, 99]))
     assert not r.weak_reasons(cell([40] * 3 + [60] * 3), peers=PEERS)
     assert r.weak_reasons(cell([40] * 3 + [61] * 3), peers=PEERS) == ["ir_rise", "ir_type"]
+
+
+def test_advice_levels_and_limits():
+    from custom_components.skyrc_mc3000.health import advice
+
+    def level(ir, tests, **rules):
+        return advice(cell(ir, tests), PEERS, rules)["level"]
+
+    assert level([], []) == "unknown"
+    assert level([], [1900]) == "unknown"
+    assert level([40], [1500]) == "normal"
+    assert level([40], [1499]) == "normal"  # rounded K2 comparison
+    assert level([40], [1500], weak_ni_pct=76) == "check"
+    assert level([40], [1400]) == "check"
+    assert level([], [1400, 1300]) == "limited"
+    assert level([95, 42, 97], []) == "check"
+    assert level([95, 42, 97], [1900]) == "check"
+    assert level([95, 42, 97], [1400, 1300]) == "retire"
+    assert level([95, 42, 97], [1400, 1300], weak_ir_type_hits=3) == "limited"
+    assert level([95, 42, 41], [1400, 1300], weak_ir_type_hits=1) == "check"
+    assert level([40]*3+[60]*3, [1500]) == "normal"
+    assert advice(cell([40]*3+[61]*3, [1400, 1300]), [], {})["level"] == "retire"
+    assert advice(cell([40]*5, [1600]), [], {})["level"] == "unknown"
+
+
+def test_advice_comparison():
+    from custom_components.skyrc_mc3000.health import advice, conditions
+
+    c = cell([90, 90], [1300, 1300])
+    a, b = c["tests"]
+    a["conditions"] = conditions({"params": r.compute_params(r.MODELS["AA"], 2000, "test").to_dict()})
+    b["conditions"] = dict(a["conditions"])
+    for key in ("charge_ma", "discharge_ma"):
+        a["conditions"][key] = 600
+        b["conditions"][key] = 540
+        assert advice(c, PEERS, {})["level"] == "retire"
+        b["conditions"][key] = 539
+        assert advice(c, PEERS, {})["level"] == "check"
+        b["conditions"][key] = 540
+    b["conditions"]["discharge_cut_mv"] += 1
+    assert advice(c, PEERS, {})["level"] == "check"
+    del a["conditions"]
+    assert advice(c, PEERS, {})["level"] == "retire"
+    a["estimated"] = True
+    assert advice(c, PEERS, {})["level"] == "check"
+    b["estimated"] = True
+    assert advice(c, PEERS, {})["level"] == "check"
+    b["mah"] = 1900
+    assert advice(c, [], {})["level"] == "unknown"
+
+
+def test_advice_capacity_independence_and_ram(monkeypatch):
+    from dataclasses import replace
+    from custom_components.skyrc_mc3000.health import advice
+
+    c = cell([40], [2693], "18", 3000)
+    before = advice(c, PEERS, {})
+    c["capacity_mah"] = 2700
+    assert before == advice(c, PEERS, {})
+    assert before["percent"] == 89.8 and before["level"] == "normal"
+    monkeypatch.setitem(r.MODELS, "RAM", replace(r.MODELS["AA"], chemistry="ram"))
+    result = advice(cell([40], [100, 100], "RAM"), PEERS, {})
+    assert result["level"] == "unknown" and result["percent"] is None
+
+
+def test_cutoffs_and_scaled_timer():
+    from custom_components.skyrc_mc3000.health import conditions, advice
+
+    c = cell([90, 90], [2000, 2100], "18", 3000)
+    a, b = c["tests"]
+    for test, cap in zip((a, b), (3000, 2800)):
+        test["conditions"] = conditions({
+            "params": r.compute_params(r.MODELS["18"], cap, "test").to_dict(),
+            "test_factors": {"time_limit_factor": 1.5, "capacity_cut_factor": 1.2},
+        })
+    assert advice(c, PEERS, {})["level"] == "retire"
+    for key, value in (("charge_term_ma", 300), ("temp_cut_c", 35),
+                       ("time_limit_factor", 1.9), ("capacity_cut_factor", 1.4)):
+        b["conditions"] = dict(a["conditions"], **{key: value})
+        assert advice(c, PEERS, {})["level"] == "check"
+    # Actual 50 mA steps matter. The 3000 -> 2700 mAh change here
+    # programs 900 -> 800 mA, which exceeds the 10% tolerance.
+    b["conditions"] = conditions({"params": r.compute_params(r.MODELS["18"], 2700, "test").to_dict()})
+    assert advice(c, PEERS, {})["comparison"] == "current"
+    assert advice(c, PEERS, {})["level"] == "check"
