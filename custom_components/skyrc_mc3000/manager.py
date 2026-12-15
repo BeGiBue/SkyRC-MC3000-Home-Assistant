@@ -1029,10 +1029,15 @@ class MC3000Manager:
     async def start(
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
+        if self.plug.locked:
+            raise HomeAssistantError("NOT-AUS AKTIV. Start gesperrt.")
+        revision = self.plug.emergency_revision
         if self.plug.is_off or self.plug.switching_off:
             raise HomeAssistantError("Das Ladegerät ist an der Steckdose ausgeschaltet.")
         try:
             async with self._start_lock:
+                if self.plug.locked or revision != self.plug.emergency_revision:
+                    raise HomeAssistantError("Notabschaltung. Start verworfen.")
                 # checked again: a switch-off may have held the lock until now
                 if self.plug.is_off or self.plug.switching_off:
                     raise HomeAssistantError("Das Ladegerät ist an der Steckdose ausgeschaltet.")
@@ -1054,6 +1059,9 @@ class MC3000Manager:
         for pl in plans:
             res = pl.to_dict()
             results.append(res)
+            if self.plug.locked:
+                res.update(ok=False, reason="Notabschaltung")
+                continue
             if not pl.ok or pl.params is None:
                 continue
             try:
@@ -1066,6 +1074,9 @@ class MC3000Manager:
                 _LOGGER.exception("Profile for slot %s failed", pl.slot + 1)
                 res["ok"] = False
                 res["reason"] = f"Profil konnte nicht geschrieben werden ({err})"
+                continue
+            if self.plug.locked:
+                res.update(ok=False, reason="Notabschaltung")
                 continue
             if ack is False:
                 res["ok"] = False
@@ -1101,6 +1112,15 @@ class MC3000Manager:
         if started_mask:
             self.plug.cancel_off()
             await asyncio.sleep(0.3)
+            if self.plug.locked:
+                for pl, res in zip(plans, results):
+                    if started_mask & (1 << pl.slot):
+                        res.update(ok=False, reason="Notabschaltung")
+                        sess = self.data["sessions"].pop(pl.slot, None)
+                        if sess and not sess.get("cell") and self.data["unlabeled"]:
+                            self.data["unlabeled"].pop()
+                self._save()
+                return results
             try:
                 await self.client.start(started_mask)
             except Exception as err:  # noqa: BLE001
@@ -1149,6 +1169,10 @@ class MC3000Manager:
             last_try = attempt == VERIFY_TRIES - 1
             for slot in list(pending):
                 pl, res = by_slot[slot]
+                if self.plug.locked and self.plug.is_off:
+                    pending.discard(slot)
+                    res.update(ok=False, reason="Notabschaltung")
+                    continue
                 if slot in self._cancelled or slot not in self.data["sessions"]:
                     # stopped by the user meanwhile: make sure it really stops
                     pending.discard(slot)
@@ -1602,6 +1626,8 @@ class MC3000Manager:
                     if not lo <= val <= hi:
                         raise ValueError(f"{k}: {val} liegt nicht zwischen {lo} und {hi}")
                     new[k] = val
+        if settings and self.plug.locked and new.get("plug_switch") != self.plug.switch:
+            raise ValueError("Steckdose erst nach Entriegeln des Not-Aus wechseln.")
         # assign only after both parts passed the checks
         if rules:
             self._health_cache.clear()

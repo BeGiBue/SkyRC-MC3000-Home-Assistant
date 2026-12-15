@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
@@ -37,6 +38,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_banner_dismiss,
         ws_beep,
         ws_plug,
+        ws_emergency,
         ws_cells,
         ws_cell_resistance,
         ws_cell_save,
@@ -207,6 +209,26 @@ async def ws_plug(hass, connection, msg):
         _err(connection, msg, err)
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/emergency", ENTRY: str,
+    vol.Required("action"): vol.In(["cut", "unlock"]),
+    vol.Required("switch"): str, vol.Required("revision"): str,
+    vol.Required("confirmed"): vol.All(bool, vol.In([True])),
+})
+@websocket_api.async_response
+async def ws_emergency(hass, connection, msg):
+    try:
+        plug = _mgr(hass, msg).plug
+        # A disconnected dashboard must not cancel an accepted request.
+        await asyncio.shield(hass.async_create_task(
+            plug.emergency(msg["action"], msg["switch"], msg["revision"])
+        ))
+    except Exception as err:
+        _err(connection, msg, err)
+        return
+    connection.send_result(msg["id"], plug.view())
 
 
 # ------------------------------------------------------------------ admin

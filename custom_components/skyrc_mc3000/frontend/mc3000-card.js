@@ -187,6 +187,17 @@ const CSS = `
 div.dev{isolation:isolate;background:var(--surface);color:var(--ink);border-radius:var(--ha-card-border-radius,12px);border:var(--ha-card-border-width,1px) solid var(--ha-card-border-color,var(--divider-color,transparent));box-shadow:var(--ha-card-box-shadow,none)}
 div.dev::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--ha-card-glass-tint,transparent);box-shadow:var(--ha-card-glass-inset-shadow,none);-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.top{gap:6px;overflow-wrap:anywhere}
+.mushroom{flex:0 0 76px;height:76px;background:#ffcd09;border:1px solid #a47700;border-radius:50%;padding:7px;cursor:pointer;touch-action:manipulation;box-shadow:inset 0 2px 3px #fff9}
+.mushroom span{display:grid;place-content:center;height:100%;border-radius:50%;background:radial-gradient(circle at 38% 25%,#ff5140,#c60000 58%,#860000);color:white;font:bold 11px/1.2 system-ui;text-shadow:0 1px 2px #520000;transform:translateY(-3px);box-shadow:inset 0 2px 3px #fff7,0 4px #770000,0 6px 5px #45000088}
+.mushroom[aria-pressed=true] span,.mushroom:active span{background:#920000;transform:none;box-shadow:inset 0 3px 6px #400}
+dialog.cut{position:fixed;inset:auto 0 max(12px,env(safe-area-inset-bottom));margin:0 auto;width:min(380px,86vw);padding:14px;border:none;border-radius:16px;background:var(--surface);color:var(--ink);font:16px/1.4 system-ui}
+dialog.cut::backdrop{background:#0009}
+.cut section{display:flex;flex-direction:column;gap:10px}
+dialog.cut.above{top:max(12px,env(safe-area-inset-top));bottom:auto}
+.cut button{font:inherit;min-height:48px;color:inherit;background:transparent;border:1px solid currentColor;border-radius:12px;cursor:pointer}
+.cut [data-confirm]{background:#aa1010;color:white;font-weight:bold}
+.cut.above [data-confirm]{order:-1}
 .ttl{font-weight:500;font-size:15px}.m{color:var(--muted);font-size:12px}
 .slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .s{border:1.5px solid var(--line);border-radius:12px;padding:8px 5px;text-align:center;cursor:pointer;min-height:118px;display:flex;flex-direction:column;gap:2px;background:transparent}
@@ -324,6 +335,8 @@ class MC3000Card extends HTMLElement {
     }
   }
   _transportLost() {
+    this._dismissEmergency?.();
+    this._emergencyError = "";
     // Drop a pending confirmation. A new subscription supplies fresh slot data.
     clearTimeout(this._timer);
     clearTimeout(this._view?.refresh);
@@ -383,6 +396,17 @@ class MC3000Card extends HTMLElement {
         this._subFailed = 0;
         this._error = null;
         if (s.reminder_count != null) this.dispatchEvent(new CustomEvent("reminder-count", {detail:s.reminder_count}));
+        if (s.plug?.emergency_revision !== this._state?.plug?.emergency_revision ||
+            s.plug?.emergency_pending_on !== this._state?.plug?.emergency_pending_on ||
+            s.plug?.switch !== this._state?.plug?.switch || s.plug?.on !== this._state?.plug?.on) {
+          this._dismissEmergency?.();
+          this._emergencyError = "";
+        }
+        if (s.plug?.emergency && !this._state?.plug?.emergency) {
+          this._plugAsk = false;
+          this._view = {name:"home"};
+          this._sel = null;
+        }
         this._state = {...s, cells:s.cells ?? this._state?.cells, models:s.models ?? this._state?.models};
         this._render();
       }, msg)
@@ -632,6 +656,80 @@ class MC3000Card extends HTMLElement {
   }
 
   // Smart plug: readings and the on/off button in the top line.
+  _mushroom(pl) {
+    if (!pl?.switch) return "";
+    const locked = pl.emergency;
+    const active = locked && pl.on === false && !pl.emergency_pending_on;
+    const label = pl.emergency_busy && !active ? "SCHALTE<br>AB"
+      : active ? "NOT-AUS<br>AKTIV" : locked ? "ERNEUT<br>AUS" : "NOT-AUS";
+    const action = active ? "Entriegeln" : "Steckdose sofort ausschalten";
+    return `<button class="mushroom" data-a="emergency" aria-label="NOT-AUS, ${action}"
+      aria-pressed="${!!active}" ${pl.emergency_busy || this._emergencySending ? "disabled" : ""}>
+      <span>${label}</span></button>`;
+  }
+
+  _askEmergency(el, event) {
+    const pl = this._state.plug;
+    if (!pl?.switch || pl.emergency_busy || this._emergencySending || this._dialog) return;
+    const unlock = pl.emergency && pl.on === false && !pl.emergency_pending_on;
+    const origin = el.getBoundingClientRect();
+    const dialog = this._dialog = document.createElement("dialog");
+    dialog.className = "cut";
+    const title = unlock ? "Not-Aus entriegeln?" : "Ladegerät sofort abschalten?";
+    dialog.setAttribute("aria-label", title);
+    dialog.innerHTML = `<section><strong>${title}</strong>
+      <div>${unlock ? "Die Steckdose bleibt aus. Einschalten ist danach wieder möglich."
+        : "Alle Schächte verlieren sofort den Strom. Laufende Vorgänge brechen ab."}</div>
+      <button autofocus>Abbrechen</button>
+      <button data-confirm>${unlock ? "Entriegeln" : "Sofort ausschalten"}</button></section>`;
+    // Keep the dialog outside the live-updating card. Put confirmation at
+    // the opposite screen edge even if the dashboard has been scrolled.
+    if (origin.top + origin.bottom > innerHeight) dialog.classList.add("above");
+    const confirm = dialog.querySelector("[data-confirm]");
+    const separated = () => {
+      const box = confirm.getBoundingClientRect();
+      const point = event.detail ? event.clientY : origin.top;
+      return box.bottom + 24 < Math.min(origin.top, point) || box.top > Math.max(origin.bottom, point);
+    };
+    const close = this._dismissEmergency = () => {
+      window.removeEventListener("resize", close);
+      dialog.close();
+      dialog.remove();
+      this._dialog = this._dismissEmergency = null;
+    };
+    dialog.oncancel = (e) => { e.preventDefault(); close(); };
+    dialog.querySelector("button").onclick = close;
+    dialog.onkeydown = (e) => { if (e.repeat) e.preventDefault(); };
+    confirm.onclick = async () => {
+      if (!dialog.open || !separated() || this._emergencySending) return;
+      const last = confirm.getBoundingClientRect();
+      close();
+      // A second tap on the confirmation must not hit a newly exposed control.
+      this._lastConfirmation = {last, until:performance.now()+500};
+      this._emergencySending = true;
+      this._emergencyError = "";
+      try {
+        const sent = this._ws("emergency", {action:unlock ? "unlock" : "cut",
+          switch:pl.switch, revision:pl.emergency_revision, confirmed:true});
+        this._render();
+        await sent;
+      } catch (err) {
+        this._emergencyError = err.message || "Keine Antwort. Steckdose vor Ort prüfen.";
+      } finally {
+        this._emergencySending = false;
+        this._render();
+      }
+    };
+    window.addEventListener("resize", close);
+    this.shadowRoot.appendChild(dialog);
+    dialog.showModal();
+    if (!separated()) {
+      close();
+      this._emergencyError = "Zu wenig Platz für die Bestätigung. Bitte das Gerät drehen.";
+      this._render();
+    }
+  }
+
   _plugLine(st) {
     const pl = st.plug;
     if (!pl) return "";
@@ -640,7 +738,7 @@ class MC3000Card extends HTMLElement {
     if (pl.on !== false && pl.power) parts.push(num(pl.power));
     if (pl.energy) parts.push(num(pl.energy));
     let btn = "";
-    if (pl.switch && pl.on != null)
+    if (!pl.emergency && pl.switch && pl.on != null)
       btn = pl.on
         ? `<button class="pb" data-a="plug" data-on="0">Ausschalten</button>`
         : `<button class="pb" data-a="plug" data-on="1">Einschalten</button>`;
@@ -650,6 +748,18 @@ class MC3000Card extends HTMLElement {
   _plugNotes(st) {
     const pl = st.plug;
     let h = "";
+    if (this._emergencyError)
+      h += `<div role="alert" class="ban error">${esc(this._emergencyError)}</div>`;
+    if (!pl?.switch) return h + '<div class="m">Für Not-Aus eine schaltbare Steckdose einrichten.</div>';
+    if (pl.emergency_save_failed)
+      h += '<div role="alert" class="ban error">Sperre nicht sicher gespeichert. Vor einem Neustart Steckdose prüfen.</div>';
+    if (pl.emergency) {
+      const note = pl.emergency_pending_on ? "Früherer Einschaltbefehl noch offen. Lader kann wieder anlaufen! Strom vor Ort trennen."
+        : pl.emergency_busy ? "Bitte warten. Steckdose und Sperre werden geprüft."
+        : pl.on === false ? "Einschalten gesperrt. Zum Entriegeln auf NOT-AUS tippen."
+        : "Abschaltung nicht bestätigt. Der Lader kann noch laufen! Strom vor Ort trennen oder erneut auf NOT-AUS tippen.";
+      return h + `<div class="ban error" role="alert">${note}</div>`;
+    }
     if (pl?.off_at)
       h += `<div class="ban"><span>Alles fertig. Das Ladegerät schaltet um ${clock(pl.off_at)} ab.</span><button class="pb" data-a="plug" data-on="1">Anlassen</button></div>`;
     const run = this._slots().filter((s) => s.session || s.status?.is_working).map((s) => s.slot + 1);
@@ -666,7 +776,7 @@ class MC3000Card extends HTMLElement {
     const off = st.plug?.on === false;
     let html = `<div class="top"><span class="ttl">${esc(this._config.title)}</span><span class="m">${
       off ? "ausgeschaltet" : st.connected ? "verbunden" : "nicht verbunden"
-    }${st.beep === false && !off ? " · Töne aus" : ""}${this._plugLine(st)}</span></div>`;
+    }${st.beep === false && !off ? " · Töne aus" : ""}${this._plugLine(st)}</span>${this._mushroom(st.plug)}</div>`;
     html += this._plugNotes(st);
     if (off)
       html += `<div class="offline">Das Ladegerät ist an der Steckdose ausgeschaltet.</div>`;
@@ -798,7 +908,7 @@ class MC3000Card extends HTMLElement {
     }
     h += "</div>";
     if (!startable.length && !running.length) h += `<p class="m" style="margin-top:6px">Kein freier Schacht mit Akku.</p>`;
-    const dis = !stopping && this._sel.length && this._state.connected ? "" : "disabled";
+    const dis = !this._state.plug?.emergency && !stopping && this._sel.length && this._state.connected ? "" : "disabled";
     if (startable.length || !running.length) {
       h += `<div class="g" style="margin-top:14px"><button class="btn" data-a="pad" ${dis}>Akkunummern eingeben</button>
             <button class="btn ghost" data-a="types" ${dis}>Ohne Nummer laden</button></div>`;
@@ -912,7 +1022,7 @@ class MC3000Card extends HTMLElement {
         ${(p.warnings || []).map((w) => `<div class="warn${w.startsWith("Achtung") ? " alert" : ""}">${esc(w)}</div>`).join("")}</div>`;
     }
     h += `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:10px">
-      <button class="btn" data-a="start" ${any && !v.busy && this._state.connected && this._state.plug?.on !== false ? "" : "disabled"}>${v.busy ? "Starte …" : "Starten"}</button>
+      <button class="btn" data-a="start" ${any && !v.busy && !this._state.plug?.emergency && this._state.connected && this._state.plug?.on !== false ? "" : "disabled"}>${v.busy ? "Starte …" : "Starten"}</button>
       <button class="btn ghost" data-a="home">Abbrechen</button></div></div>`;
     return h;
   }
@@ -963,6 +1073,13 @@ class MC3000Card extends HTMLElement {
   /* ----------------------------------------------------------- events */
   async _click(e) {
     const el = e.target.closest("[data-a]");
+    const recent = this._lastConfirmation;
+    if (e.detail && recent && performance.now() < recent.until && el?.dataset.a !== "emergency") {
+      const b = recent.last;
+      if (e.clientX >= b.left-12 && e.clientX <= b.right+12 &&
+          e.clientY >= b.top-12 && e.clientY <= b.bottom+12) return;
+    }
+    if (el?.dataset.a === "emergency" && !el.disabled) return this._askEmergency(el, e);
     if (!el || el.disabled || this._stoppingSelected || this._starting || !this.shadowRoot.contains(el)) return;
     const a = el.dataset.a;
     const v = this._view;

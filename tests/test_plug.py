@@ -478,3 +478,159 @@ async def test_overlap_warning_and_new_chemistries(hass, setup):
         m = r.BatteryModel("T" + key, c.label, c.family, 0, 2000, chemistry=key)
         for a in c.actions:
             r.compute_params(m, 2000, a)
+
+
+async def test_emergency(hass, setup, hass_ws_client):
+    from .test_integration import _restart
+
+    mgr = setup.runtime_data
+    calls = await _plug(hass, mgr)
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
+    await _poll(hass, setup)
+    ws = await hass_ws_client(hass)
+    revision = mgr.plug.emergency_revision
+    msg = {"type": f"{DOMAIN}/emergency", "entry_id": setup.entry_id, "action": "cut",
+           "switch": SW, "revision": revision}
+    await ws.send_json(dict(msg, id=1, confirmed=False))
+    assert not (await ws.receive_json())["success"] and not calls
+    async with mgr.start_lock:
+        await ws.send_json(dict(msg, id=2, confirmed=True))
+        result = await ws.receive_json()
+        assert result["success"], result
+    assert calls == ["turn_off"] and mgr.plug.locked
+    assert mgr.data["cells"]["AA01"]["history"][-1]["result"] == "aborted"
+    with pytest.raises(HomeAssistantError):
+        await mgr.plug.emergency("cut", SW, revision)
+    await _restart(hass, setup)
+    mgr = setup.runtime_data
+    assert mgr.plug.locked
+    with pytest.raises(HomeAssistantError):
+        await mgr.plug.turn(True)
+    with pytest.raises(HomeAssistantError):
+        await mgr.start([], "charge")
+    with pytest.raises(ValueError):
+        mgr.save_config(None, {"plug_switch": "switch.other"})
+    await mgr.plug.emergency("unlock", SW, mgr.plug.emergency_revision)
+    assert not mgr.plug.locked and mgr.plug.is_off and calls == ["turn_off"]
+
+
+async def test_emergency_no_feedback(hass, setup):
+    mgr = setup.runtime_data
+    plug = mgr.plug
+    with pytest.raises(HomeAssistantError):
+        await plug.emergency("cut", SW, plug.emergency_revision)
+    await _plug(hass, mgr)
+
+    async def fail(call):
+        raise HomeAssistantError("offline")
+
+    hass.services.async_register("switch", "turn_off", fail)
+    with pytest.raises(HomeAssistantError, match="nicht bestätigt"):
+        await plug.emergency("cut", SW, plug.emergency_revision)
+    assert plug.locked and plug.view()["on"]
+    with pytest.raises(HomeAssistantError):
+        await plug.emergency("unlock", SW, plug.emergency_revision)
+    hass.states.async_set(SW, "off")
+    await hass.async_block_till_done()
+    assert plug.locked and plug.is_off
+
+
+async def test_emergency_parallel_and_timeout(hass, setup, monkeypatch):
+    import asyncio
+
+    mgr = setup.runtime_data
+    await _plug(hass, mgr)
+    plug = mgr.plug
+    sent = asyncio.Event()
+    calls = []
+
+    async def silent(call):
+        calls.append(call.service)
+        sent.set()
+
+    hass.services.async_register("switch", "turn_off", silent)
+    monkeypatch.setattr("custom_components.skyrc_mc3000.plug.EMERGENCY_TIMEOUT", 0.1)
+    rev = plug.emergency_revision
+    task = hass.async_create_task(plug.emergency("cut", SW, rev))
+    await sent.wait()
+    assert plug.view()["emergency_busy"]
+    with pytest.raises(HomeAssistantError):
+        await plug.emergency("cut", SW, rev)
+    with pytest.raises(HomeAssistantError):
+        await plug.turn(True)
+    with pytest.raises(HomeAssistantError, match="nicht bestätigt"):
+        await task
+    assert calls == ["turn_off"] and plug.locked
+    calls = await _plug(hass, mgr)
+    await plug.emergency("cut", SW, plug.emergency_revision)
+    assert calls == ["turn_off"] and plug.is_off
+    hass.states.async_set(SW, "on")
+    await hass.async_block_till_done()
+    assert plug.locked and not plug.is_off
+
+
+async def test_emergency_storage_failure(hass, setup, monkeypatch):
+    mgr = setup.runtime_data
+    calls = await _plug(hass, mgr)
+
+    async def fail():
+        raise OSError("disk")
+
+    monkeypatch.setattr(mgr, "_save_main", fail)
+    with pytest.raises(OSError):
+        await mgr.plug.emergency("cut", SW, mgr.plug.emergency_revision)
+    assert calls == ["turn_off"] and mgr.plug.locked
+    assert mgr.plug.view()["emergency_save_failed"]
+    with pytest.raises(OSError):
+        await mgr.plug.emergency("unlock", SW, mgr.plug.emergency_revision)
+    assert mgr.plug.locked
+    monkeypatch.undo()
+
+
+async def test_emergency_while_turning_on(hass, setup):
+    import asyncio
+
+    mgr = setup.runtime_data
+    plug = mgr.plug
+    calls = await _plug(hass, mgr)
+    hass.states.async_set(SW, "off")
+    sent, resume = asyncio.Event(), asyncio.Event()
+
+    async def delayed(call):
+        sent.set()
+        await resume.wait()
+        hass.states.async_set(SW, "on")
+
+    hass.services.async_register("switch", "turn_on", delayed)
+    task = hass.async_create_task(plug.turn(True))
+    await sent.wait()
+    await plug.emergency("cut", SW, plug.emergency_revision)
+    assert calls == ["turn_off"] and plug.view()["emergency_pending_on"]
+    with pytest.raises(HomeAssistantError):
+        await plug.emergency("unlock", SW, plug.emergency_revision)
+    resume.set()
+    with pytest.raises(HomeAssistantError):
+        await task
+    assert calls == ["turn_off", "turn_off"] and plug.is_off and plug.locked
+    assert not plug.view()["emergency_pending_on"]
+
+
+async def test_emergency_failed_relock(hass, setup, monkeypatch):
+    mgr = setup.runtime_data
+    await _plug(hass, mgr)
+    plug = mgr.plug
+    await plug.emergency("cut", SW, plug.emergency_revision)
+
+    async def save():
+        if plug.is_off:
+            hass.states.async_set(SW, "on")
+        else:
+            raise OSError("disk")
+
+    monkeypatch.setattr(mgr, "_save_main", save)
+    with pytest.raises(OSError):
+        await plug.emergency("unlock", SW, plug.emergency_revision)
+    assert plug.locked and plug.view()["emergency_save_failed"]
+    monkeypatch.undo()

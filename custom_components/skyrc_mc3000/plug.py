@@ -8,10 +8,12 @@ off right away.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -53,6 +55,9 @@ def _factor(state: Any, table: dict[str, float], default: str) -> float | None:
     return {k.lower(): v for k, v in table.items() if not k.lower().startswith("m")}.get(low)
 
 
+EMERGENCY_TIMEOUT = 8
+
+
 class Plug:
     def __init__(self, hass: HomeAssistant, mgr: MC3000Manager) -> None:
         self.hass = hass
@@ -61,6 +66,12 @@ class Plug:
         self._off_timer: Callable[[], None] | None = None
         self._timer_switch = ""
         self._poll_seq = 0
+        self._emergency_busy = False
+        self._emergency_revision = uuid4().hex
+        self._save_failed = False
+        self._off_event = asyncio.Event()
+        self._turning_on = 0
+        self._on_event = asyncio.Event()
         self._switching_off = False
         self._off_requested = 0.0
         self._last_power: tuple[float, float] | None = None
@@ -84,6 +95,14 @@ class Plug:
     @property
     def switch(self) -> str:
         return self._s.get("plug_switch") or ""
+
+    @property
+    def locked(self) -> bool:
+        return bool(self._st.get("emergency")) or self._emergency_busy
+
+    @property
+    def emergency_revision(self) -> str:
+        return self._emergency_revision
 
     @property
     def switching_off(self) -> bool:
@@ -114,6 +133,10 @@ class Plug:
         if ids:
             self._unsubs.append(async_track_state_change_event(self.hass, ids, self._changed))
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._action))
+        if self.locked:
+            self.cancel_off()
+            if self.is_off and self.mgr.data["sessions"]:
+                self.mgr.power_lost()
         if self.off_at and not self._off_timer and self.switch and self._s.get("plug_auto_off"):
             # planned before a restart: check again once the charger was read
             self._arm(max(self.off_at - time.time(), RETRY_S))
@@ -185,6 +208,11 @@ class Plug:
         sw = self.hass.states.get(self.switch) if self.switch else None
         return {
             "switch": self.switch or None,
+            "emergency": self.locked,
+            "emergency_busy": self._emergency_busy,
+            "emergency_pending_on": self.locked and bool(self._turning_on),
+            "emergency_revision": self.emergency_revision,
+            "emergency_save_failed": self._save_failed,
             "on": None if sw is None or sw.state not in ("on", "off") else sw.state == "on",
             "power": reading(self._s.get("plug_power")),
             "energy": reading(self._s.get("plug_energy")),
@@ -199,8 +227,14 @@ class Plug:
         if ent == self._s.get("plug_power") and not self._s.get("plug_energy"):
             self._integrate(time.time(), self._power_w())
         if ent == self.switch and new is not None:
+            if new.state == "on":
+                self._on_event.set()
             # only a real off -> on starts a new batch; "unavailable" is no power cycle
-            if new.state == "on" and old is not None and old.state == "off":
+            if self.locked and new.state == "off":
+                self._off_event.set()
+                if self.mgr.data["sessions"]:
+                    self.mgr.power_lost()
+            elif new.state == "on" and old is not None and old.state == "off":
                 self.new_batch()
                 self.mgr.wake()
             elif new.state == "off" and old is not None and old.state == "on":
@@ -225,14 +259,92 @@ class Plug:
 
     # ------------------------------------------------------------ switching
 
+    async def _cut(self, switch: str) -> None:
+        self._off_event.clear()
+        try:
+            async with asyncio.timeout(EMERGENCY_TIMEOUT):
+                await self.hass.services.async_call(
+                    "switch", "turn_off", {"entity_id": switch}, blocking=True
+                )
+                if not self.is_off:
+                    await self._off_event.wait()
+        except Exception:
+            _LOGGER.warning("Notabschaltung nicht bestätigt", exc_info=True)
+        if self.is_off and self.mgr.data["sessions"]:
+            self.mgr.power_lost()
+
+    async def emergency(self, action: str, switch: str, revision: str) -> None:
+        """Cut power without waiting for a Bluetooth operation or an archive write."""
+        if not self.switch or switch != self.switch or self.mgr.closed:
+            raise HomeAssistantError("Steckdose fehlt oder wurde geändert. Bitte neu auswählen.")
+        if self._emergency_busy or revision != self.emergency_revision:
+            raise HomeAssistantError("Zustand geändert. Bitte erneut prüfen.")
+        unlock = action == "unlock"
+        if unlock and (not self.locked or not self.is_off or self._turning_on or self.mgr.start_lock.locked()):
+            raise HomeAssistantError("Entriegeln erst nach bestätigter Abschaltung und beendetem Startversuch.")
+        if action not in ("cut", "unlock"):
+            raise HomeAssistantError("Unbekannte Aktion")
+        self._emergency_busy = True
+        self._emergency_revision = uuid4().hex
+        self.cancel_off()
+        self._st["had_done"] = False
+        self._st["emergency"] = True
+        try:
+            if not unlock:
+                self.mgr.save()
+                self.mgr.notify()
+                await self._cut(switch)
+            else:
+                self._st["emergency"] = False
+            try:
+                await self.mgr._save_main()
+                if unlock and not self.is_off:
+                    self._st["emergency"] = True
+                    await self.mgr._save_main()
+            except (Exception, asyncio.CancelledError):
+                self._st["emergency"] = True
+                self._save_failed = True
+                self.mgr.save()
+                raise
+            self._save_failed = False
+            if not self.is_off or (unlock and self._st["emergency"]):
+                raise HomeAssistantError("Abschaltung nicht bestätigt. Lader kann noch laufen. Steckdose prüfen.")
+        finally:
+            self._emergency_busy = False
+            self._emergency_revision = uuid4().hex
+            self.mgr.notify()
+
     async def turn(self, on: bool, not_after: float | None = None) -> None:
         if not self.switch:
             raise HomeAssistantError("Keine Steckdose eingerichtet")
+        if on and self.locked:
+            raise HomeAssistantError("NOT-AUS AKTIV. Einschalten gesperrt.")
         self.cancel_off()
         if on:
             # "Anlassen" also lands here: keep it on until the next batch
             self._st["had_done"] = False
-            await self.hass.services.async_call("switch", "turn_on", {"entity_id": self.switch}, blocking=True)
+            switch = self.switch
+            self._turning_on += 1
+            self._on_event.clear()
+            try:
+                await self.hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+                # A switch may report its new state after its service returns.
+                state = self.hass.states.get(switch)
+                if state is None or state.state != "on":
+                    try:
+                        async with asyncio.timeout(EMERGENCY_TIMEOUT):
+                            await self._on_event.wait()
+                    except TimeoutError:
+                        pass
+            finally:
+                try:
+                    if self.locked and self.switch == switch:
+                        await self._cut(switch)
+                finally:
+                    self._turning_on -= 1
+                    self.mgr.notify()
+            if self.locked:
+                raise HomeAssistantError("NOT-AUS AKTIV. Einschalten widerrufen. Steckdose prüfen.")
             return
         # no start may slip in between saving and cutting the power
         async with self.mgr.start_lock:
@@ -331,6 +443,8 @@ class Plug:
     @callback
     def check(self) -> bool:
         """Plan the switch-off if everything is finished; True if planned."""
+        if self.locked:
+            return False
         if self._off_timer:
             return True
         if not (self.switch and self._s.get("plug_auto_off")) or not self._st.get("had_done"):

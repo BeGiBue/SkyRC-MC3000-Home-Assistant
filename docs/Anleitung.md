@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.5.0b2
+# SkyRC MC3000 · Bedienungsanleitung · 1.5.0b3
 
 [Zur Projektübersicht](../README.md)
 
@@ -382,6 +382,14 @@ Unter „Ladegerät“ siehst du, ob die Signaltöne an oder aus sind. Betätige
 Suche den Schalter nach Name, Gerät, Bereich oder Entitäts-ID. Leistung und Energie sind optional. Bei genau einem passenden Sensor je Messgröße kann die Integration ihn vorauswählen. Prüfe die Zuordnung und speichere.
 
 In der Laderkarte kannst du die Steckdose schalten und die Messwerte ablesen. Leistung in W ist der momentane Verbrauch. In den Akkudetails siehst du den Verbrauch während des letzten beendeten Vorgangs, sofern die Steckdose ihn gemessen hat.
+
+Mit „Stopp“ beendest du nur die ausgewählten Schächte. Der rote Pilztaster „NOT-AUS“ in der Karte und im Tab „Lader“ betrifft alle Schächte. Erst wenn du am anderen Bildschirmrand „Sofort ausschalten“ wählst, schickt Home Assistant den Ausschaltbefehl an die Steckdose. Die Integration wartet dabei weder auf Bluetooth noch auf das Speichern der Ergebnisse.
+
+Meldet die Steckdose „aus“, zählt ein laufender Vorgang als abgebrochen. Am Taster steht „NOT-AUS AKTIV“. Die Integration sperrt das Einschalten auch nach einem Neustart. Tippe auf den Taster und bestätige „Entriegeln“. Die Steckdose bleibt aus, bis du sie wieder einschaltest.
+
+Fehlt die Rückmeldung, kann der Lader noch laufen. Prüfe die Stromversorgung vor Ort. Mit „ERNEUT AUS“ kannst du die Abschaltung nach Bestätigung wiederholen. Die Sperre gilt nur in dieser Integration. Andere Bedienelemente und Automationen können die Steckdose weiterhin einschalten.
+
+Die Anzeige beruht auf dem Schaltzustand in Home Assistant. Sie beweist keine Spannungsfreiheit. Bei Ausfall von Home Assistant, Netzwerk oder Steckdose kann die Abschaltung scheitern. Die Funktion ersetzt keinen zertifizierten Not-Aus.
 
 ![Smarte Steckdose zuordnen](assets/anleitung-plug.svg)
 

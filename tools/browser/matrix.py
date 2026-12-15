@@ -55,6 +55,37 @@ def check(page, panel, width, four_slots=False):
     assert page.evaluate("subscription.changes_only")
     page.evaluate("listeners.forEach(fn => fn({connected:true,slots:state.slots,plug:state.plug}))")
     assert page.evaluate("document.querySelector('mc3000-card')._state.cells.AA01.code") == "AA01"
+    button = page.locator('[data-a="emergency"]')
+    confirm = page.locator('dialog [data-confirm]')
+    for action in ("cut", "unlock"):
+        button.wait_for(state="visible")
+        box = button.evaluate("el => el.getBoundingClientRect().toJSON()")
+        hit("emergency")
+        target = confirm.bounding_box()
+        assert target["y"] > box["y"] + box["height"] + 24
+        tap = page.mouse.click if width == 1920 else page.touchscreen.tap
+        tap(box["x"] + box["width"]/2, box["y"] + box["height"]/2)
+        for dx, dy in ((0, -36), (0, 36), (-36, 0), (36, 0), (5, 6)):
+            tap(box["x"] + box["width"]/2 + dx, box["y"] + box["height"]/2 + dy)
+        assert confirm.is_visible()
+        assert confirm.evaluate("el => el.getRootNode().activeElement !== el")
+        page.locator('dialog [autofocus]').click()
+        assert page.evaluate("commands.filter(m=>m.confirmed).length") == int(action == "unlock")
+        hit("emergency")
+        confirm.click()
+        tap(target["x"] + target["width"]/2, target["y"] + target["height"]/2)
+        assert page.evaluate("commands.filter(m=>m.confirmed).at(-1).action") == action
+        assert ("AKTIV" in button.inner_text()) == (action == "cut")
+        assert page.locator('[data-a="plug"]').count() == int(action == "unlock")
+        fits()
+    assert page.evaluate("!state.plug.on && commands.filter(m=>m.confirmed).length===2")
+    page.evaluate("state.plug.on=true;emit();commands.length=0")
+    hit("emergency")
+    page.evaluate("state.plug={...state.plug,emergency_revision:'new'};emit()")
+    assert not confirm.is_visible()
+    page.evaluate("state.plug.switch=null;emit()")
+    assert not button.is_visible()
+    page.evaluate("state.plug.switch='switch.lader';emit()")
     if width == 480:
         print("TouchKio card (px)", page.locator("mc3000-card").bounding_box(), flush=True)
         assert page.evaluate("!commands.some(m => m.type.endsWith('/logs'))")
@@ -157,6 +188,9 @@ def check(page, panel, width, four_slots=False):
 
     page.wait_for_function("listeners.size===1 && subscription.panel")
     assert page.evaluate(r"commands.every(m=>/\/(logs|curve)$/.test(m.type))")
+    hit("emergency")
+    page.keyboard.press("Escape")
+    assert not confirm.is_visible()
     tab("types")
     page.locator('[data-t="0.label"]').fill("Testtyp")
     hit("types-save")

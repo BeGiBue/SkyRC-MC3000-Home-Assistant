@@ -9,7 +9,7 @@ const config = {
   chemistries: [{key:"ni",label:"NiMH",fields:[{key:"ni_charge_c",label:"Laden"}],weak_key:"ni_weak"}]
 };
 window.state = {
-  connected:true, plug:{on:true,switch:true}, models:[model], cells:{AA01:cell},
+  connected:true, plug:{on:true,switch:"switch.lader",emergency_revision:"initial"}, models:[model], cells:{AA01:cell},
   slots: [0,1,2,3].map(slot => ({slot,status:{occupied:slot===0,status_text:"standby",
     voltage_mv:1200, current_ma:0, capacity_mah:0, time_s:0, temp_c:22}}))
 };
@@ -43,6 +43,10 @@ window.hass = {
       case "curve": return {points_mv:[]};
       case "plan": return {plans:[{ok:true,slot:0,action_label:"Laden",warnings:["Achtung Testhinweis"]}]};
       case "start": return {results:[{slot:0,ok:true}]};
+      case "emergency":
+        state.plug = {...state.plug, on:false, emergency:msg.action==="cut", emergency_revision:msg.action};
+        emit();
+        return state.plug;
       case "stop": case "plug": case "banner_dismiss": case "types_save": case "config_save": return {};
       default: throw Error("Unerwarteter Aufruf " + method);
     }
