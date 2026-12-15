@@ -168,7 +168,14 @@ details.sfold[open]>summary{margin-bottom:8px}
 .pql button:hover{background:var(--raised)}
 .pql button span{font-size:12px;color:var(--muted)}
 
+.device-reset{background:var(--raised);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(420px,90vw);max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+.device-reset::backdrop{background:#0008}
+.device-reset .confirm-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.device-reset .b{white-space:normal;min-height:48px;min-width:0;width:100%;margin-top:10px;overflow-wrap:anywhere}
+.device-reset .confirm-space{min-height:115px}
+.device-reset label[hidden]{display:none}
 .msg{padding:10px 12px;border-radius:12px;margin-bottom:12px;font-size:14px;border:1px solid var(--line);background:var(--raised)}
+.top #feedback{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:90%;overflow-wrap:anywhere;box-shadow:0 2px 8px #0002}
 .msg.err{color:var(--alarm);border-color:var(--alarm)}
 .msg.ok{color:var(--petrol-text);border-color:var(--petrol)}
 .msg.warn{border-color:var(--amber)}
@@ -232,6 +239,8 @@ class MC3000Panel extends HTMLElement {
       (e) => {
         const k = e.target?.dataset?.fold;
         if (!k) return;
+        const fields = e.target.querySelector("#device-fields");
+        if (fields && e.target.open && !fields.original) this._deviceSettings();
         const set = k.startsWith("s:") ? (this._folds ||= new Set()) : this._openChem;
         if (!set) return;
         if (e.target.open) set.add(k);
@@ -246,6 +255,7 @@ class MC3000Panel extends HTMLElement {
     if (this._hass) this._connect();
   }
   disconnectedCallback() {
+    this._closeReset();
     this._connection?.removeEventListener?.("ready", this._onReady);
     this._connection = null;
     this._loadingKey = this._detailKey = null;
@@ -262,7 +272,11 @@ class MC3000Panel extends HTMLElement {
   }
   set hass(h) {
     const changed = !this._hass || this._connection !== h.connection;
+    const language = this._lastLanguage;
     this._hass = h;
+    this._lastLanguage = this._language();
+    if (language !== this._language() || changed) this._closeReset();
+    if (!changed && language !== this._language() && this._tab === "settings") this._load(true);
     if (this._card) this._card.hass = h;
     if (changed && this.isConnected) this._connect();
   }
@@ -284,7 +298,7 @@ class MC3000Panel extends HTMLElement {
     this._err = null;
     if (tab === "control" || tab === "manual") return this._render();
     const edit = this._edit;
-    const keep = reconnect && !!(edit || this._cfg || this._rem);
+    const keep = (reconnect && !!(edit || this._cfg || this._rem)) || (this._saving && !!edit);
     this._loading = !keep;
     this._syncBlocked = keep;
     if (!keep) this._render();
@@ -364,6 +378,7 @@ class MC3000Panel extends HTMLElement {
     this._mt = setTimeout(() => { box.hidden = true; }, 5000);
   }
   _render() {
+    this._closeReset();
     const tabs = [
       ["control", "Lader"],
       ["cells", "Akkus"],
@@ -385,11 +400,12 @@ class MC3000Panel extends HTMLElement {
     else if (this._tab === "rem") body = this._remTab();
     else body = this._settingsTab();
     if (this._tab !== "manual") this._manual = null;
+    const feedback = '<div id="feedback" role="status" hidden></div>';
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="Menü">☰</button>` : ""}${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
-        .join("")}</div></div>
-      <div class="wrap"><div id="feedback" role="status" hidden></div>${body}</div>`;
+        .join("")}</div>${this._edit ? feedback : ""}</div>
+      <div class="wrap"${this._saving && this._edit ? " inert" : ""}>${this._edit ? "" : feedback}${body}</div>`;
     const manual = this.shadowRoot.getElementById("manual");
     if (manual) {
       this.shadowRoot.querySelector(".tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
@@ -1167,6 +1183,8 @@ class MC3000Panel extends HTMLElement {
   }
 
   async _openEditor(code, draft = null) {
+    const opening = !this._edit;
+    const listTop = this.scrollTop;
     const key = this._detailKey = Symbol();
     try {
       const {cell, values, dates} = await this._ws("cell_resistance", {code, details:true});
@@ -1196,6 +1214,12 @@ class MC3000Panel extends HTMLElement {
       this._syncBlocked = false;
       this._edit = next;
       await this._refreshPreview();
+      if (this._edit !== next || this._detailKey !== key) return false;
+      if (opening) {
+        this._listTop = listTop;
+        this.scrollTop = 0;
+      }
+      return true;
     } catch (err) {
       if (key !== this._detailKey) return;
       if (draft) this._syncError(err.message);
@@ -1313,6 +1337,152 @@ class MC3000Panel extends HTMLElement {
 
 
   /* ---------------------------------------------------------- settings */
+  _language() {
+    return this._hass?.language || this._hass?.locale?.language || "de";
+  }
+  _deviceTexts() {
+    const texts = this._cfg?.device_texts;
+    return texts?.[this._language().split("-")[0].toLowerCase()] || texts?.de;
+  }
+  _deviceCard() {
+    const t = this._deviceTexts();
+    if (!t) return "";
+    return `<div class="card"><h2>${esc(t.settings)}</h2>
+      <p class="muted">${esc(t.hint)}</p>
+      <div id="device-fields"></div>
+      <div class="bar"><button class="b" data-a="device-read">${esc(t.refresh)}</button>
+      <button class="b p" data-a="device-apply" disabled>${esc(t.save)}</button></div>
+      <p id="device-result" role="status"></p></div>`;
+  }
+  async _deviceSettings(save = false) {
+    const root = this.shadowRoot;
+    const fields = root.querySelector("#device-fields");
+    if (!fields || fields.busy) return;
+    const t = this._deviceTexts();
+    const readButton = root.querySelector('[data-a="device-read"]');
+    const saveButton = root.querySelector('[data-a="device-apply"]');
+    const result = root.querySelector("#device-result");
+    const request = {};
+    if (save) {
+      if (!fields.original || saveButton.disabled) return;
+      request.original = fields.original;
+      request.values = {};
+      for (const input of fields.querySelectorAll("[data-device]")) {
+        if (!input.reportValidity()) return;
+        const key = input.dataset.device;
+        request.values[key] = typeof fields.original[key] === "boolean" ? input.value === "1" : Number(input.value);
+      }
+    }
+    fields.busy = fields.inert = readButton.disabled = saveButton.disabled = true;
+    result.textContent = t.waiting;
+    const response = await this._ws("device_settings", request).catch(() => ({status:save?"uncertain":"unavailable"}));
+    if (!fields.isConnected) return;
+    fields.busy = fields.inert = readButton.disabled = false;
+    const {values, status, version} = response;
+    result.textContent = status === "blocked" ? t.busy : t[status] || t.unavailable;
+    if (save && status === "blocked") {
+      saveButton.disabled = false;
+      return;
+    }
+    fields.original = null;
+    if (!values) {
+      fields.replaceChildren();
+      return;
+    }
+    const choices = {temp_unit:["°C","°F"], beep:[t.off,t.on], display:[0,1,2,3,4,5],
+      screensaver:[t.off,t.on], fan:[0,1,2,3,4,5,6,7,8,9], input_mv:null};
+    const controls = Object.entries(choices).map(([key, options]) => {
+      const current = Number(values[key]);
+      const input = options ? `<select data-device="${key}">${options.map((item,i) =>
+        `<option value="${i}" ${current===i?"selected":""}>${esc(item)}</option>`).join("")}</select>`
+        : `<input data-device="input_mv" type="number" min="10000" max="13000" step="1" required value="${esc(current)}">`;
+      return `<label class="f">${esc(t[key])}${status==="unsupported" ? `<b>${esc(values[key])}</b>` : input}</label>`;
+    }).join("");
+    fields.innerHTML = `<p>${esc(t.firmware)} ${esc(version?.firmware || "–")} · ${esc(t.hardware)} ${esc(version?.hardware || "–")}</p>
+      <div class="grid">${controls}</div>`;
+    if (status !== "unsupported") {
+      fields.original = values;
+      saveButton.disabled = false;
+    }
+  }
+
+  _resetCard() {
+    const t = this._deviceTexts();
+    if (!t) return "";
+    return `<div class="card"><h2>${esc(t.reset)}</h2>
+      <p>${esc(t.scope)}</p><div class="bar">${["factory","calibration"].map(kind =>
+        `<button class="b d" data-a="reset-open" data-k="${kind}">${esc(t[kind])}</button>`).join("")}</div>
+      <p id="reset-result" role="status"></p></div>`;
+  }
+  _closeReset() {
+    const state = this._reset;
+    if (!state) return;
+    this._reset = null;
+    state.dialog.close();
+    state.dialog.remove();
+    if (state.token) this._ws("device_reset", {...state.request, step:"cancel", token:state.token}).catch(()=>{});
+  }
+  _openReset(kind) {
+    this._closeReset();
+    const t = this._deviceTexts();
+    const dialog = document.createElement("dialog");
+    dialog.className = "device-reset";
+    dialog.setAttribute("aria-labelledby","reset-title");
+    const request = {kind,language:this._language()};
+    const state = this._reset = {dialog, request};
+    const result = this.shadowRoot.querySelector("#reset-result");
+    result.textContent = "";
+    const word = t[kind+"_word"];
+    const normalize = value => value.trim().normalize("NFC").toLowerCase();
+    dialog.innerHTML = `<h2 id="reset-title">${esc(t[kind])}</h2>
+      <p>${esc(t[kind+"_warning"])}</p><p>${esc(t.scope)}</p>
+      <div class="confirm-space"><label class="f" hidden>${esc(t.type)} <b>${esc(word)}</b>
+      <input autocomplete="off" autocorrect="off" spellcheck="false"></label></div>
+      <div class="confirm-row"><button class="b d" disabled>${esc(t[kind])}</button>
+      <button class="b p">${esc(t.next)}</button></div>
+      <button class="b cancel">${esc(t.cancel)}</button>`;
+    this.shadowRoot.append(dialog);
+    const [confirm, next, cancel] = dialog.querySelectorAll("button");
+    const input = dialog.querySelector("input");
+    confirm.style.visibility = "hidden";
+    cancel.onclick = () => this._closeReset();
+    dialog.oncancel = e => {e.preventDefault();this._closeReset();};
+    dialog.onclose = () => {if(this._reset === state) this._closeReset();};
+    input.oninput = () => {confirm.disabled = !state.token || !word || normalize(input.value)!==normalize(word);};
+    next.onclick = async () => {
+      next.disabled = true;
+      const token = await this._ws("device_reset", {...request,step:"begin"}).catch(()=>"blocked");
+      if (this._reset !== state) {
+        if (/^[0-9a-f]{32}$/.test(token)) this._ws("device_reset",{...request,step:"cancel",token}).catch(()=>{});
+        return;
+      }
+      if (!/^[0-9a-f]{32}$/.test(token)) {
+        this._closeReset();
+        result.textContent = t.blocked;
+        return;
+      }
+      state.token = token;
+      next.style.visibility = "hidden";
+      confirm.style.visibility = "visible";
+      dialog.querySelector("label").hidden = false;
+      input.value = "";
+      input.focus();
+    };
+    confirm.onclick = async () => {
+      if (this._reset !== state || !state.token || request.language !== this._language()
+          || !word || normalize(input.value)!==normalize(word)) return;
+      const token = state.token;
+      state.token = null;
+      this._closeReset();
+      result.textContent = t.waiting;
+      const status = await this._ws("device_reset",{...request,step:"confirm",token,word:input.value}).catch(()=>"unknown");
+      result.textContent = t[status] || t.unknown;
+      if (result.isConnected && status !== "blocked") this._deviceSettings();
+    };
+    dialog.showModal();
+    cancel.focus();
+  }
+
   _settingsTab() {
     const s = this._cfg.settings;
     const svc = (this._svc || []).filter((x) => x !== "send_message" && x !== "notify");
@@ -1324,9 +1494,9 @@ class MC3000Panel extends HTMLElement {
       if (!all.length) return `<p class="muted">Keine Benachrichtigungsdienste gefunden. Ist die HA-App auf den Handys angemeldet?</p>`;
       return all
         .map((x) => `<label class="chk"><input type="checkbox" data-set="${key}" value="${esc(x)}" ${s[key].includes(x) ? "checked" : ""}>notify.${esc(x)}${missing.includes(x) ? ` <span class="muted">(gerade nicht verfügbar)</span>` : ""}</label>`)
-        .join("");
+        .join("") + `<button class="b" data-a="push-test" data-k="${key}">Testnachricht senden</button>
+          <div class="muted" role="status" style="overflow-wrap:anywhere"></div>`;
     };
-    const beep = this._beepState();
     const pages = Object.values(this._hass.panels || {})
       .filter((x) => x.component_name === "lovelace" || x.url_path === "mc3000")
       .map((x) => [`/${x.url_path}`, x.title || (x.url_path === "lovelace" ? "Übersicht" : x.url_path)]);
@@ -1338,6 +1508,7 @@ class MC3000Panel extends HTMLElement {
       ${chemBoxes}
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
       <div class="card"><h2>Benachrichtigungen</h2>
+      <p class="muted">Der Test geht an die hier angehakten Empfänger, auch vor dem Speichern. Prüfe den Empfang am Handy.</p>
       <h3>„Akku fertig“ und Fehler</h3>${boxes("notify_targets")}
       <h3>Erinnerungen zur Akkupflege</h3>${boxes("reminder_targets")}
       <h3>Antippen öffnet</h3>
@@ -1346,10 +1517,8 @@ class MC3000Panel extends HTMLElement {
       <datalist id="mc-pages">${pages.map(([u, t]) => `<option value="${esc(u)}">${esc(t)}</option>`).join("")}</datalist>
       ${this._careSettings(s)}
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
-      <div class="card"><h2>Ladegerät</h2>
-      <p>Signaltöne: <b style="font-weight:500">${beep == null ? "unbekannt" : beep ? "an" : "aus"}</b>
-      <button class="b" style="margin-left:8px" data-a="beep" data-on="${beep ? "0" : "1"}">${beep ? "Ausschalten" : "Einschalten"}</button></p>
-      <p class="muted">Den Schalter gibt es auch als Entität, z. B. für eine Automation, die nachts stumm schaltet.</p></div>
+      ${this._deviceCard()}
+      ${this._resetCard()}
       <div class="card"><h2>Smarte Steckdose</h2>
       <p class="muted">Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch des letzten beendeten Vorgangs in den Akkudetails.</p>
       <div id="plugform"></div>
@@ -1366,12 +1535,6 @@ class MC3000Panel extends HTMLElement {
 title: Ladegerät
 reset_after: 15   # nur auf dem TouchKio</pre></div>`;
   }
-  _beepState() {
-    const ent = Object.values(this._hass.states).find((s) => s.entity_id.startsWith("switch.") && s.attributes?.friendly_name && s.entity_id.includes("mc3000"));
-    if (!ent || ent.state === "unavailable") return null;
-    return ent.state === "on";
-  }
-
   /* ------------------------------------------------------------ events */
   _input(e) {
     const t = e.target;
@@ -1430,6 +1593,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
     if (a === "save" && this._edit?.conflict) return;
     if (save) {
       this._saving = true;
+      if (this._edit) this.shadowRoot.querySelector(".wrap").inert = true;
       el.disabled = true;
     }
     try {
@@ -1546,8 +1710,11 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           return this._openEditor(el.dataset.k);
         case "back":
           this._detailKey = this._edit = null;
-          if (this._syncBlocked) return this._load();
-          return this._render();
+          if (this._syncBlocked) await this._load();
+          else this._render();
+          if (!this._edit && !this._err && ["cells", "rem"].includes(this._tab))
+            this.scrollTop = this._listTop ?? 0;
+          return;
         case "apply-suggest":
           this._edit.capacity_mah = this._edit.cell.suggest_capacity;
           this._edit.dismissSuggest = true;
@@ -1562,6 +1729,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         }
         case "save": {
           const ed = this._edit;
+          const detailTop = this.scrollTop;
           await this._ws("cell_save", {
             code: ed.cell.code,
             nominal_mah: Number(ed.nominal_mah),
@@ -1571,8 +1739,9 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           });
           const code = ed.cell.code;
           await this._load();
-          if (ed !== this._edit || this._err) return;
-          await this._openEditor(code);
+          if (ed !== this._edit || this._err || this._syncBlocked) return;
+          if (!await this._openEditor(code)) return;
+          this.scrollTop = detailTop;
           return this._flash("ok", `${code} gespeichert.`);
         }
         case "del":
@@ -1636,6 +1805,29 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
               input.value = this._cfg.settings.care_defaults[el.dataset.k][input.dataset.field];
           }
           return this._flash("ok", "Standardwerte eingesetzt. Bitte noch speichern.");
+        case "push-test": {
+          const group = el.dataset.k;
+          const targets = Array.from(this.shadowRoot.querySelectorAll(`[data-set="${group}"]:checked`), i => i.value);
+          const note = el.nextElementSibling;
+          if (!targets.length) {
+            note.textContent = "Wähle zuerst einen Empfänger aus.";
+            return;
+          }
+          el.disabled = true;
+          note.textContent = "Test läuft …";
+          try {
+            const results = await this._ws("push_test", {group, targets});
+            const labels = {accepted: "Auftrag angenommen", missing: "Dienst nicht verfügbar",
+              timeout: "Keine Rückmeldung, Versand unklar", failed: "Versand fehlgeschlagen"};
+            note.textContent = Object.entries(results).map(([name, status]) =>
+              `notify.${name} – ${labels[status]}`).join(" · ");
+          } catch {
+            note.textContent = "Keine Rückmeldung von Home Assistant. Prüfe den Empfang am Handy.";
+          } finally {
+            el.disabled = false;
+          }
+          return;
+        }
         case "settings-save": {
           const settings = { notify_targets: [], reminder_targets: [] };
           for (const input of this.shadowRoot.querySelectorAll("[data-care]")) {
@@ -1663,9 +1855,9 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           await this._load();
           return this._flash("ok", "Einstellungen gespeichert.");
         }
-        case "beep":
-          await this._ws("beep", { on: el.dataset.on === "1" });
-          return this._flash("ok", "Signaltöne geändert.");
+        case "reset-open": return this._openReset(el.dataset.k);
+        case "device-read": return this._deviceSettings();
+        case "device-apply": return this._deviceSettings(true);
       }
     } catch (err) {
       this._bulkConfirm = false;
@@ -1675,6 +1867,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
     } finally {
       if (save) {
         this._saving = false;
+        this.shadowRoot.querySelector(".wrap")?.removeAttribute("inert");
         el.disabled = false;
       }
     }

@@ -142,12 +142,19 @@ class MC3000Client:
 
     # --------------------------------------------------------------- writes
 
+    async def reset_device(self, kind: str) -> None:
+        op = {"factory": p.Op.RESTORE_FACTORY, "calibration": p.Op.RESTORE_CALIBRATION}[kind]
+        await self._request(p.frame(op), lambda data: len(data) == p.FRAME_LEN
+                            and data[:2] == bytes((p.HEADER, op)) and data[3] == 0xF0)
+
     async def set_basic(self, settings: p.BasicSettings) -> None:
         async with self._lock:
             self._drain()
             await self._write(p.cmd_set_basic(settings))
             try:
-                await self._wait(lambda d: p.is_ack(d, p.Op.SET_BASIC) is not None, 2.0)
+                reply = await self._wait(lambda d: p.is_ack(d, p.Op.SET_BASIC) is not None, 2.0)
+                if reply[2] == 0:
+                    raise ValueError("MC3000 rejected the settings")
             except TimeoutError:
                 _LOGGER.debug("No ack for set_basic")
 

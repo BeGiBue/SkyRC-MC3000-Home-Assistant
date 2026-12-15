@@ -193,3 +193,36 @@ async def test_retry_without_service(hass, setup, targets):
         mgr.care.dispatch(now + timedelta(days=day))
     await hass.async_block_till_done()
     assert len(target) == 1
+
+
+@pytest.mark.parametrize("group,label", [("notify_targets", "Akku fertig und Fehler"),
+                                         ("reminder_targets", "Akkupflege")])
+async def test_push_preview(hass, setup, hass_ws_client, group, label):
+    from copy import deepcopy
+
+    mgr = setup.runtime_data
+    mgr.care.change(7)
+    before = deepcopy(mgr.data)
+    calls = async_mock_service(hass, "notify", "mobile_app_test")
+
+    async def broken(call):
+        raise ValueError("unavailable")
+
+    async def slow(call):
+        raise TimeoutError
+
+    hass.services.async_register("notify", "broken", broken)
+    hass.services.async_register("notify", "slow", slow)
+    ws = await hass_ws_client(hass)
+    await ws.send_json(dict(id=1, type=f"{DOMAIN}/push_test", group=group, targets=[
+        "mobile_app_test", "broken", "missing", "mobile_app_test", "slow", "send_message"]))
+    reply = await ws.receive_json()
+    assert reply["success"], reply
+    assert reply["result"] == {"mobile_app_test": "accepted", "broken": "failed",
+                               "missing": "missing", "slow": "timeout", "send_message": "missing"}
+    assert len(calls) == 1
+    assert label in calls[0].data["message"]
+    assert calls[0].data["data"] == {"url": "/mc3000", "clickAction": "/mc3000"}
+    assert before == mgr.data
+    await ws.send_json(dict(id=2, type=f"{DOMAIN}/push_test", group=group, targets=[]))
+    assert not (await ws.receive_json())["success"]

@@ -43,7 +43,7 @@ window.hass = {
         preferences[account+msg.key]=msg.value;
         return {};
       case "cell_resistance": return {cell:structuredClone(cell), values:[], dates:[]};
-      case "cell_preview": return {};
+      case "cell_preview": return window.longPreview || {};
       case "cells": return {cells:[cell],active:{}};
       case "config_get": return config;
       case "reminders": return reminders;
@@ -51,6 +51,12 @@ window.hass = {
         if (msg.key) reminders.reminders[0].until="2027-01-02";
         else reminders.pause = msg.days ? "2027-01-08" : null;
         return reminders;
+      case "push_test": return {test:"accepted"};
+      case "device_settings":
+        if (window.blockDevice && msg.values) return {status:"blocked"};
+        return {status:msg.values?"saved":"read",version:{firmware:"1.27",hardware:"1.0"},
+          values:msg.values||{temp_unit:0,beep:true,display:1,screensaver:false,fan:2,input_mv:11000}};
+      case "device_reset": return msg.step==="begin" ? "a".repeat(32) : "ack";
       case "notify_services": return {services:["test"]};
       case "logs": return {slots:{0:{started:1700000000,capacity_mah:1900,
         log:[[0,1200,500,0,20],[60,1250,500,8,21],[120,1300,500,16,22]]}}};

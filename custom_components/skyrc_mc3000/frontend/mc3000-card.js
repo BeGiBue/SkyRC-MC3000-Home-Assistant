@@ -649,7 +649,7 @@ class MC3000Card extends HTMLElement {
       }
       const fin = sess?.finish ? `${sess.finish.kind} ${clock(sess.finish.ts)}` : st?.status_text === "done" ? "fertig" : "";
       h += `<section class="cb ${dv?.slot === s.slot ? "focus" : ""}" role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
-        <div class="cbh"><span><b>Schacht ${s.slot + 1}</b> <span class="m">${title}</span></span><span class="m">${esc(fin)}</span></div>
+        <div class="cbh"><span><b>Schacht ${s.slot + 1}</b> <span class="m">${title}</span></span><span class="m">${sess?.finish?.approx_ts ? `<strong>Ca. ${clock(sess.finish.approx_ts)}</strong><br>` : ""}${esc(fin)}</span></div>
         <div class="chw">${chart || `<p class="m">Noch kein Verlauf.</p>`}</div></section>`;
     }
     return h;
@@ -866,6 +866,7 @@ class MC3000Card extends HTMLElement {
         <div class="bar"><i style="width:${pct}%"></i></div>
         <span class="c">${sub}</span>
         <span class="c">${st && st.occupied && s.session ? st.capacity_mah + " mAh" : ""}</span>
+        ${fin?.approx_ts ? `<strong style="font-size:12px">Ca. ${clock(fin.approx_ts)}</strong>` : ""}
         <span class="c">${rest}</span>${more}
       </div>`;
     }
@@ -1050,6 +1051,7 @@ class MC3000Card extends HTMLElement {
       ["Temperatur", `${st.temp_c} °C`],
       ["Innenwiderstand", st.ir_mohm ? `${st.ir_mohm} mΩ` : "–"],
       ["Laufzeit", `${Math.floor(st.time_s / 3600)} h ${Math.floor((st.time_s % 3600) / 60)} min`],
+      ...(s.session?.finish?.approx_ts ? [["Voraussichtlich", "Ca. " + clock(s.session.finish.approx_ts)]] : []),
       ...(s.session?.finish ? [["Fertig", `${s.session.finish.kind} ${clock(s.session.finish.ts)}`]] : []),
     ];
     for (const [k, val] of rows) h += `<div class="row"><span class="m">${k}</span><span>${esc(val)}</span></div>`;

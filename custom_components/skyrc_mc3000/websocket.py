@@ -38,6 +38,8 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_curves_export,
         ws_banner_dismiss,
         ws_beep,
+        ws_device_reset,
+        ws_device_settings,
         ws_plug,
         ws_emergency,
         ws_cells,
@@ -52,6 +54,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_reminders,
         ws_care_change,
         ws_notify_services,
+        ws_push_test,
         ws_types_save,
     ):
         websocket_api.async_register_command(hass, handler)
@@ -391,6 +394,8 @@ def ws_config_get(hass, connection, msg):
     view = msg.get("view")
     result = {"settings": mgr.data["settings"] if view in (None, "settings")
               else {"chemistries": mgr.data["settings"].get("chemistries")}}
+    if view == "settings":
+        result["device_texts"] = mgr.device.texts
     if view in (None, "rules"):
         result["rules"] = mgr.data["rules"]
     if view in (None, "types", "cells"):
@@ -469,3 +474,66 @@ def ws_care_change(hass, connection, msg):
 def ws_notify_services(hass, connection, msg):
     svcs = sorted(hass.services.async_services().get("notify", {}).keys())
     connection.send_result(msg["id"], {"services": svcs})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/push_test", ENTRY: str,
+    vol.Required("group"): vol.In(["notify_targets", "reminder_targets"]),
+    vol.Required("targets"): vol.All([str], vol.Length(min=1)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_push_test(hass, connection, msg):
+    """Test the selected services without changing settings or reminder state."""
+    url = _mgr(hass, msg).data["settings"].get("notify_url") or "/mc3000"
+    label = "Akkupflege" if msg["group"] == "reminder_targets" else "Akku fertig und Fehler"
+
+    async def send(service):
+        if service in ("notify", "send_message") or not hass.services.has_service("notify", service):
+            return "missing"
+        payload = {"title": "MC3000 · Testnachricht", "message": f"Test für {label}."}
+        if service.startswith("mobile_app_"):
+            payload["data"] = {"url": url, "clickAction": url}
+        try:
+            async with asyncio.timeout(15):
+                await hass.services.async_call("notify", service, payload, blocking=True)
+        except TimeoutError:
+            return "timeout"
+        except Exception:  # A failed integration must not hide other recipients' results.
+            return "failed"
+        return "accepted"
+
+    targets = list(dict.fromkeys(msg["targets"]))
+    results = await asyncio.gather(*(send(service) for service in targets))
+    connection.send_result(msg["id"], dict(zip(targets, results, strict=True)))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/device_reset", ENTRY: str,
+    vol.Required("kind"): vol.In(["factory", "calibration"]),
+    vol.Required("language"): str,
+    vol.Required("step"): vol.In(["begin", "confirm", "cancel"]),
+    vol.Optional("token"): str, vol.Optional("word"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_reset(hass, connection, msg):
+    try:
+        result = await _mgr(hass, msg).device.reset(connection, msg)
+    except Exception:
+        result = "unknown"
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/device_settings", ENTRY: str,
+    vol.Optional("original"): dict, vol.Optional("values"): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_settings(hass, connection, msg):
+    try:
+        result = await _mgr(hass, msg).device.settings(msg)
+    except Exception:
+        result = {"status": "uncertain" if "values" in msg else "unavailable"}
+    connection.send_result(msg["id"], result)

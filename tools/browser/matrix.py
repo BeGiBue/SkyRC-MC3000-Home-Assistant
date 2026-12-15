@@ -154,9 +154,14 @@ def check(page, panel, width, four_slots=False):
         s.status.occupied=true;
         s.status.status_text=slot===1 ? "resting" : "charging";
         s.session={cell:"AA0"+(slot+1), started:123, model:"AA"};
+        s.session.finish={kind:"spätestens", ts:Date.now()/1000+3600};
+        if(slot===3) s.session.finish.approx_ts=Date.now()/1000+1800;
       }
       emit();
     }""")
+    page.locator('.s[data-slot="3"] strong').filter(has_text="Ca.").first.wait_for()
+    assert "bis " in page.locator('.s[data-slot="3"]').first.inner_text()
+    assert "Ca." not in page.locator('.s[data-slot="1"]').first.inner_text()
     hit("sel", '[data-slot="1"]')
     assert page.locator('[data-a="pad"]').is_disabled()
     hit("stop-selected")
@@ -228,10 +233,21 @@ def check(page, panel, width, four_slots=False):
     hit("rules-save")
     assert page.evaluate("commands.find(m=>m.rules).rules.ni_charge_c") == 0.4
     tab("settings")
+    page.locator("summary").filter(has_text="Benachrichtigungen").wait_for()
+    reset_dialog(page)
     page.locator("summary").filter(has_text="Benachrichtigungen").click()
     clock = page.locator('[data-u="care_time"]')
     assert clock.input_value() == "19:00"
     clock.fill("18:35")
+    for group in ("notify_targets", "reminder_targets"):
+        test = page.locator(f'[data-a="push-test"][data-k="{group}"]')
+        test.click()
+        assert "zuerst" in test.evaluate("e=>e.nextElementSibling.textContent")
+        page.locator(f'[data-set="{group}"]').check()
+        test.click()
+        assert "Auftrag angenommen" in test.evaluate("e=>e.nextElementSibling.textContent")
+        assert page.evaluate("commands.filter(m=>m.type.endsWith('/push_test')).at(-1).group") == group
+        assert clock.input_value() == "18:35"
     page.locator("summary").filter(has_text="Eneloop-Typ").click()
     charges = page.locator('[data-care="eneloop"][data-field="charges"]')
     charges.fill("0")
@@ -287,6 +303,8 @@ def check(page, panel, width, four_slots=False):
     assert page.evaluate("commands.length") == 0
     tab("cells")
     assert page.evaluate("commands.some(m=>m.compact) && !commands.some(m=>m.details)")
+    detail_scroll(page)
+    page.evaluate("commands.length = 0")  # Grouping must not request any further details.
     grouping(page)
     sorting(page)
     fits()
@@ -314,6 +332,104 @@ def check(page, panel, width, four_slots=False):
     if samples:
         print("Chromium JS heap (bytes)", samples, flush=True)
         assert samples[-1] < samples[0] + 4 * 1024 * 1024, samples
+
+
+def reset_dialog(page):
+    import json
+    texts = {f.stem: json.loads(f.read_text()) for f in (ROOT.parent / "device_languages").glob("*.json")}
+    page.evaluate("texts=>{config.device_texts=texts;panel._render()}", texts)
+    def open_reset(title, kind):
+        page.locator("summary").filter(has_text=title).first.click()
+        page.locator(f'[data-a="reset-open"][data-k="{kind}"]').click()
+
+    page.locator("summary").filter(has_text="Device settings").click()
+    page.locator('[data-device="fan"]').select_option("5")
+    page.locator('[data-device="beep"]').select_option("0")
+    page.evaluate("window.blockDevice=true")
+    page.locator('[data-a="device-apply"]').click()
+    page.locator("#device-result").filter(has_text="active slots").wait_for()
+    assert page.locator('[data-device="fan"]').input_value() == "5"
+    page.evaluate("window.blockDevice=false")
+    page.locator('[data-a="device-apply"]').click()
+    page.locator("#device-result").filter(has_text="verified").wait_for()
+    assert page.evaluate("commands.some(m=>m.values?.fan===5 && m.values.beep===false && m.original.fan===2)")
+    assert page.evaluate("panel.scrollWidth <= panel.clientWidth + 1")
+    open_reset("Reset", "factory")
+    page.locator("dialog .cancel").click()
+    page.locator('[data-a="reset-open"][data-k="factory"]').click()
+    page.locator("dialog .p").click()
+    page.locator("dialog input").fill("reset")
+    assert page.locator("dialog .d").is_enabled()
+    page.evaluate("panel.hass={...hass,language:'de-DE'}")
+    page.locator("dialog").wait_for(state="detached")
+    open_reset("Zurücksetzen", "calibration")
+    next_button = page.locator("dialog .p")
+    before = next_button.bounding_box()
+    next_button.click()
+    field = page.locator("dialog input")
+    field.fill("zurücksetzen")
+    confirm = page.locator("dialog .d")
+    assert confirm.is_disabled()
+    after = confirm.bounding_box()
+    assert after["x"]+after["width"] <= before["x"]
+    page.keyboard.press("Escape")
+    assert not page.evaluate("commands.some(m=>m.step==='confirm')")
+    page.locator('[data-a="reset-open"][data-k="calibration"]').click()
+    assert not field.is_visible()
+    page.locator("dialog .p").click()
+    field.fill("kalibrierung")
+    confirm.click()
+    assert page.evaluate("commands.filter(m=>m.step==='confirm').length===1")
+    page.evaluate("panel.hass=hass")
+    page.locator("summary").filter(has_text="Reset").first.wait_for()
+
+
+def detail_scroll(page):
+    page.evaluate("""() => { window.longPreview = Object.fromEntries(["slow","charge","fast","test"].map(label=>[label,{label,rule:{}}])); }""")
+    for selector in ("b", ".capacity-hint"):
+        page.evaluate("""() => {
+          Object.assign(cell,{suggest_capacity:1600,last_test:{mah:1590,ts:1700000000}});
+          panel._cells = [...Array.from({length:79},(_,i)=>({...cell,code:"A"+i,suggest_capacity:null})),cell];
+          panel._render();
+          panel.scrollTop = panel.scrollHeight;
+        }""")
+        target = page.locator(f'[data-a="edit"][data-k="AA01"]:visible {selector}')
+        target.scroll_into_view_if_needed()
+        list_top = page.evaluate("panel.scrollTop")
+        assert list_top > 100
+        target.click()
+        page.locator('[data-a="apply-suggest"]').wait_for()
+        assert page.evaluate("panel.scrollTop == 0"), page.evaluate("panel.scrollTop")
+        assert page.locator('[data-a="apply-suggest"]').bounding_box()["y"] < page.viewport_size["height"]
+        page.evaluate("""() => {
+          window.origWS = panel._ws;
+          panel._ws = async (name,...args) => {
+            if (name === "cell_save") return {};
+            if (name === "cells") {
+              await new Promise(resolve=>window.finishReload=resolve);
+              return {cells:panel._cells,active:{}};
+            }
+            return origWS.call(panel,name,...args);
+          };
+        }""")
+        save = page.locator('[data-a="save"]')
+        save.scroll_into_view_if_needed()
+        top = page.evaluate("panel.scrollTop")
+        save.click()
+        page.wait_for_function("typeof window.finishReload === 'function'")
+        assert abs(page.evaluate("panel.scrollTop") - top) <= 1
+        assert page.locator('[data-e="note"]').evaluate("e => !!e.closest('[inert]')")
+        page.evaluate("()=>{finishReload();delete window.finishReload}")
+        notice = page.locator("#feedback").filter(has_text="AA01 gespeichert")
+        notice.wait_for()
+        assert abs(page.evaluate("panel.scrollTop") - top) <= 1
+        assert page.locator('[data-e="note"]').evaluate("e => !e.closest('[inert]')")
+        box = notice.bounding_box()
+        assert 0 <= box["y"] < page.viewport_size["height"] - box["height"]
+        page.evaluate("()=>{panel._ws=origWS;delete window.origWS}")
+        page.locator('[data-a="back"]').first.click()
+        assert abs(page.evaluate("panel.scrollTop") - list_top) <= 1
+    page.evaluate("()=>{delete cell.suggest_capacity;delete cell.last_test;delete window.longPreview}")
 
 
 def grouping(page):

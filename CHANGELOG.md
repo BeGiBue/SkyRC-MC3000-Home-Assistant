@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0b5
+
+**Erstelle vor dem Update ein vollständiges Home-Assistant-Backup.** Installiere die Beta zwischen zwei Ladevorgängen. Ein Home-Assistant-Backup stellt keine Einstellungen oder Kalibrierungsdaten am Ladegerät wieder her.
+
+### Akkus bearbeiten
+
+Die Details öffnen oben bei der Akkunummer, auch wenn du auf einen Kapazitätsvorschlag tippst. Beim Speichern bleibt das Formular an seiner Position. „Zurück“ führt zur bisherigen Stelle in der Übersicht.
+
+### Push-Nachrichten testen
+
+Unter „Einstellungen“ kannst du die ausgewählten Empfänger für Sofortmeldungen und Akkupflege getrennt testen, auch vor dem Speichern. Prüfe den Empfang am Handy. Der Test ändert keine Pflegefristen oder Pausen.
+
+### Ladeende bei NiMH
+
+Bei nummerierten Akkus zeigt die Karte nach einigen Minuten eine zusätzliche Schätzung, wenn mindestens drei vergleichbare Kurven zum aktuellen Spannungsverlauf passen. Eigene Messungen erhalten mit der Zeit mehr Gewicht. Bei unsicherer Datenlage bleibt die bisherige Zeitangabe. Die Prognose ist experimentell und steuert den Lader nicht.
+
+### Geräteeinstellungen und Resets
+
+Temperaturanzeige, Signaltöne, Displaymodus, Bildschirmschoner, Lüfter und Eingangsspannung lassen sich gemeinsam speichern. Die Integration liest die Werte zur Kontrolle erneut. **Auch der separate Tonschalter setzt jetzt vier inaktive Schächte voraus.** Display und Lüfter zeigen numerische Gerätewerte. Prüfe deren Bedeutung am Lader vor einer Änderung.
+
+Werkseinstellungen und Kalibrierung haben getrennte Dialoge mit zwei Bestätigungen und einem Eingabewort auf Deutsch oder Englisch. **Ein Reset kann Programme löschen oder die Messgenauigkeit verändern.** Für die Installation ist kein Reset erforderlich. Die Gerätefunktionen wurden simuliert. Prüfe bei unklarer Rückmeldung den Zustand am Lader und wiederhole den Befehl nicht auf Verdacht.
+
+### Beim Wechsel von einer Version vor 1.5.0b2
+
+Die Integration sichert die bisherigen Akkudaten und Kurven vor der Umstellung. Pro Akku zeigt sie nur den letzten beendeten Vorgang. Auch ein Stopp, Fehler oder Abbruch ersetzt diesen Eintrag. Kapazitätstests, Innenwiderstände und Zähler bleiben erhalten. Die Sicherung bleibt auch nach dem Löschen von Akkus bestehen. Für eine Rückkehr stelle das vollständige Backup von vor dem Update wieder her. Spätere Messungen fehlen in diesem Stand.
+
 ## 1.5.0b4
 
 **Vor dem Update ein vollständiges Home-Assistant-Backup erstellen.** Die Beta zwischen zwei Ladevorgängen installieren.

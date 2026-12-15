@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from . import care, health
+from . import care, device, health, nimh
 from . import protocol as p
 from . import rules as r
 from .client import ChargerNotConnected, MC3000Client
@@ -140,6 +140,8 @@ class MC3000Manager:
         self._curves_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry_id}.curves"
         )
+        self.device = device.Device(self)
+        self.predictor = nimh.Predictor(self)
         self._legacy_curves = None
         self._archive = None
         self._curve_task = None
@@ -178,6 +180,7 @@ class MC3000Manager:
     # ------------------------------------------------------------ lifecycle
 
     async def async_load(self) -> None:
+        self.device.texts = await self.hass.async_add_executor_job(device.languages)
         self._health_cache.clear()
         await self.hass.async_add_executor_job(
             protect_legacy, Path(self._store.path), Path(self._curves_store.path)
@@ -282,6 +285,10 @@ class MC3000Manager:
         self.plug.teardown()
         self._wake.set()
         self.care.stop()
+        self.device.clear()
+        if self.predictor.task:
+            self.predictor.task.cancel()
+            await asyncio.gather(self.predictor.task, return_exceptions=True)
         if self._task:
             self._task.cancel()
             try:
@@ -431,6 +438,7 @@ class MC3000Manager:
 
     @callback
     def _on_disconnect(self) -> None:
+        self.device.clear()
         if not self._stopping and not self.plug.is_off and not self.plug.switching_off:
             self.disconnect_count += 1
             self.last_disconnect_at = time.time()
@@ -561,6 +569,7 @@ class MC3000Manager:
                 reason = p.ERROR_TEXT_DE.get(st.status_text, "Unbekannter Gerätefehler")
                 self.diagnostic_events.append((self.last_reading_at, reason, slot + 1))
             self._track(slot, prev, st)
+        self.predictor.update()
         self.poll_seq += 1
         self.plug.check()
         self._notify_listeners()
@@ -685,6 +694,7 @@ class MC3000Manager:
             runs = self._legacy_curves.setdefault(code, {}).setdefault(kind, [])
             runs.append(run)
             del runs[:-2]
+        self.predictor.invalidate(cell["model"])
         self._queue_curves()
 
     def forecast(self, slot: int) -> dict[str, Any] | None:
@@ -714,7 +724,15 @@ class MC3000Manager:
         step = 5 * 60 if minutes < 60 else 15 * 60
         ts = now + minutes * 60
         ts = (int(ts) // step + 1) * step  # round up to 5 or 15 minutes
-        return {"ts": ts, "kind": kind}
+        finish = {"ts": ts, "kind": kind}
+        prediction = self.predictor.results.get(slot)
+        if prediction and prediction[0] is sess and st.status == p.STATUS_CHARGE:
+            estimate = prediction[2]
+            if estimate and now < estimate < ts:
+                rounded = int((estimate + 150) // 300) * 300
+                if now < rounded < ts:
+                    finish["approx_ts"] = rounded
+        return finish
 
     def _log_sample(self, sess: dict[str, Any], st: p.SlotStatus, now: float, *, force: bool) -> None:
         if not st.is_working and st.status != p.STATUS_DONE:
@@ -1323,11 +1341,22 @@ class MC3000Manager:
         self._save_result(cell, entry)
 
     async def set_beep(self, on: bool) -> None:
-        basic = await self.client.get_basic()  # always read first, change one field
-        basic.beep = on
-        await self.client.set_basic(basic)
-        self.basic = await self.client.get_basic()
-        self._notify_listeners()
+        if self._start_lock.locked():
+            raise HomeAssistantError("Ladegerät beschäftigt.")
+        async with self._start_lock:
+            if not await self.device.idle():
+                raise HomeAssistantError("Die Schächte müssen inaktiv sein.")
+            basic = await self.client.get_basic()
+            if not p.valid_basic(basic.to_dict()) or not self.device.available():
+                self.basic = basic
+                self._notify_listeners()
+                raise HomeAssistantError("Geräteeinstellungen nicht verfügbar oder unbekannt.")
+            basic.beep = on
+            await self.client.set_basic(basic)
+            self.basic = await self.client.get_basic()
+            self._notify_listeners()
+            if not p.valid_basic(self.basic.to_dict()) or self.basic != basic:
+                raise HomeAssistantError("Signaltöne wurden nicht übernommen.")
 
     async def curve(self, slot: int) -> dict[str, Any]:
         """Device voltage curve plus our own samples (current, amount)."""
@@ -1513,6 +1542,7 @@ class MC3000Manager:
                 self.data["reminder_sent"].pop(f"{kind}:{c}", None)
                 self.data["care"].get("later", {}).pop(f"{kind}:{c}", None)
             self._health_cache.pop(removed["model"], None)
+            self.predictor.invalidate(removed["model"])
             if self._archive:
                 self._archive.discard(c)
             else:
@@ -1760,7 +1790,7 @@ class MC3000Manager:
             "connected": self.connected,
             "error": self.last_error,
             "version": self.version,
-            "beep": self.basic.beep if self.basic else None,
+            "beep": self.basic.beep if self.basic and type(self.basic.beep) is bool else None,
             "plug": self.plug.view(),
             "slots": slots,
             "banners": self.data["errors"] + self.banners,

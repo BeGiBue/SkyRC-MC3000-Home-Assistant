@@ -166,10 +166,11 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     pl = (await ws.receive_json())["result"]["plans"][0]
     assert pl["warnings"] and "schwach" in pl["warnings"][0]
 
-    # beep switch reads first, then writes only beep
-    fake.basic.fan = 3
-    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.mc3000_beeps"}, blocking=True)
-    assert fake.basic.beep is False and fake.basic.fan == 3
+    # The second slot is still running. No basic settings may be written.
+    from homeassistant.exceptions import HomeAssistantError
+    with pytest.raises(HomeAssistantError):
+        await mgr.set_beep(False)
+    assert fake.basic_writes == 0
 
     # subscribe pushes state
     await ws.send_json({"id": 13, "type": f"{DOMAIN}/subscribe"})
@@ -183,6 +184,11 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
 
     # service
     await hass.services.async_call(DOMAIN, "stop", {"slots": [2]}, blocking=True)
+    await _poll(hass, setup)
+    # beep switch reads first, then writes only beep
+    fake.basic.fan = 3
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.mc3000_beeps"}, blocking=True)
+    assert fake.basic.beep is False and fake.basic.fan == 3
 
 
 async def test_entities_and_panel(hass: HomeAssistant, setup):
@@ -677,7 +683,7 @@ async def test_view_specific_data(hass, setup, hass_ws_client):
     assert "advice" not in summary and detail["cell"]["advice"]["level"] == "unknown"
     assert set((await request(3, "logs", slot=1))["slots"]) == {"1"}
     assert set(await request(4, "config_get", view="cells")) == {"settings", "types"}
-    assert set(await request(5, "config_get", view="settings")) == {"settings", "chemistries"}
+    assert set(await request(5, "config_get", view="settings")) == {"settings", "chemistries", "device_texts"}
     assert set(await request(6, "config_get", view="rules")) == {"settings", "chemistries", "rules"}
 
 

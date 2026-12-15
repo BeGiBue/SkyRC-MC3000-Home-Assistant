@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.5.0b4
+# SkyRC MC3000 · Bedienungsanleitung · 1.5.0b5
 
 [Zur Projektübersicht](../README.md)
 
@@ -120,6 +120,10 @@ Im Diagramm liest du die Spannung über die Zeit ab. Mit „Menge“ oder „Str
 
 Für Li-Ion 4,2 V schätzt die Integration den Ladezustand aus der Spannung und berücksichtigt die Schlussphase des Ladens. „ca.“ kann sich während des Vorgangs ändern.
 
+Bei NiMH mit Akkunummer zeigt die Karte nach einigen Minuten zusätzlich „Ca.“ an, wenn mindestens drei vergleichbare Ladekurven desselben Akkutyps zum aktuellen Spannungsverlauf passen. Auch die letzte Ladung nach dem Entladen beim Kapazitätstest zählt. Ab drei eigenen passenden Kurven fließen die Erfahrungen mit diesem Akku stärker ein, ab fünf haben sie Vorrang. Neuere Messungen zählen mehr.
+
+Bei zu großer Streuung, ohne Akkunummer oder während der ersten Phasen eines Kapazitätstests bleibt es bei der bisherigen Zeitangabe. Der Home-Assistant-Sensor für das Ladeende zeigt bei NiMH weiterhin den spätesten berechneten Zeitpunkt. Die Schätzung steuert den Lader nicht.
+
 Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an der Kapazitätsgrenze. Ein teilweise geladener Akku kann deutlich früher fertig sein. Diese Prognose ist unabhängig vom Sicherheitszeitlimit.
 
 <a name="s012"></a>
@@ -169,7 +173,7 @@ Suche und Filter berücksichtigen auch geschlossene Gruppen. Passende Gruppen ö
 
 „Kapazitätsvorschlag“ unter der Akkunummer zeigt den vorgeschlagenen Wert für die Stromberechnung. Öffne den Akku, um den Vorschlag anzunehmen oder abzulehnen. Die Nennkapazität für die Gesundheitsbewertung bleibt gleich.
 
-Die Sortierung gilt innerhalb jedes Akkutyps. Tippe auf „Gesamtliste“, um alle Akkus zusammen zu sortieren. Mit „Nach Akkutyp gruppieren“ kehrst du zu den Gruppen zurück. Öffne einen Akku für die Details.
+Die Sortierung gilt innerhalb jedes Akkutyps. Tippe auf „Gesamtliste“, um alle Akkus zusammen zu sortieren. Mit „Nach Akkutyp gruppieren“ kehrst du zu den Gruppen zurück. Öffne einen Akku für die Details. Du beginnst oben bei der Akkunummer. Beim Speichern bleibt die Ansicht an deiner Stelle. Die Bestätigung erscheint unter den Tabs. Mit „Zurück“ gelangst du an die bisherige Stelle in der Liste.
 
 Unter „Sortieren nach“ stehen acht Kriterien zur Wahl. Die Liste beginnt mit der Akkunummer in aufsteigender Reihenfolge. Die Pfeiltaste neben dem Auswahlfeld kehrt die Reihenfolge um. Home Assistant merkt sich beides für dein Benutzerkonto. Auf einem anderen Gerät siehst du die Auswahl beim nächsten Öffnen des Tabs.
 
@@ -403,13 +407,25 @@ Vorhandene Akkus einer deaktivierten Chemie bleiben in der Liste. Zum Starten mu
 
 Wähle die Empfänger für „Akku fertig“ und Fehler getrennt von den Empfängern für Akkupflege. Fehlt ein Handy, prüfe die Anmeldung der Home-Assistant-App und ob der zugehörige Benachrichtigungsdienst verfügbar ist.
 
+Tippe unter der gewünschten Liste auf „Testnachricht senden“. Der Test geht an die gerade angehakten Empfänger, auch vor dem Speichern. Beim Antippen öffnet die App die zuletzt gespeicherte Zielseite. „Auftrag angenommen“ bestätigt nur die Übergabe an den Dienst. Prüfe den Empfang am Handy. Der Test funktioniert auch während der Pflegepause und ändert keine Fristen.
+
 Unter „Antippen öffnet“ wählst du das Panel oder ein Dashboard. Der Standardpfad für das Panel ist /mc3000. Unter „Pflege planen“ ist 19:00 Uhr in der Zeitzone von Home Assistant voreingestellt. Ändere bei Bedarf die Uhrzeit und speichere. Ohne fällige Hinweise gibt es keine Nachricht.
 
 <a name="s035"></a>
 
-### Signaltöne des Ladegeräts
+### Geräteeinstellungen und Zurücksetzen
 
-Unter „Ladegerät“ siehst du, ob die Signaltöne an oder aus sind. Betätige den Schalter und prüfe den neuen Zustand. „Unbekannt“ bedeutet, dass der aktuelle Schaltzustand fehlt. Prüfe die Verbindung zum Lader.
+Öffne „Geräteeinstellungen“. Die Integration liest die Werte vom MC3000. Firmware und Hardware kannst du nur ansehen. Temperaturanzeige, Signaltöne, Displaymodus, Bildschirmschoner, Lüftersteuerung und Eingangsspannung kannst du ändern.
+
+Für Display und Lüfter siehst du die Nummern aus dem Gerät. Kläre vor einer Änderung am MC3000, welcher Einstellung die Nummer entspricht. Für Firmware 1.27 sind Displaywerte von 0 bis 5, Lüfterwerte von 0 bis 9 und eine Eingangsspannung von 10.000 bis 13.000 mV dokumentiert. Das sind zulässige Eingaben, keine empfohlenen Einstellungen.
+
+Warte, bis alle vier Schächte inaktiv sind. Das gilt auch für den Schalter der Signaltöne in Home Assistant. Mit „Am Gerät speichern“ überträgst du die Änderungen gemeinsam. Die Integration liest die Werte zur Kontrolle erneut. Falls inzwischen jemand am Lader etwas geändert hat, siehst du die aktuellen Werte und kannst deine Auswahl erneut treffen.
+
+Mit „Vom Gerät lesen“ verwirfst du noch nicht gespeicherte Eingaben für das Gerät. Prüfe bei unklarem Ergebnis zuerst die angezeigten Einstellungen am Lader.
+
+Unter „Zurücksetzen“ findest du Werkseinstellungen und Kalibrierung. Eigene Programme am Lader können beim Werksreset verloren gehen. Ein Zurücksetzen der Kalibrierung kann die Messgenauigkeit verändern. Deine Akkudaten in Home Assistant bleiben erhalten.
+
+Warte, bis alle Schächte inaktiv sind. Lies die Auswirkungen und bestätige mit „Weiter“. Gib innerhalb von zwei Minuten den angezeigten Begriff ein und bestätige den gewählten Reset ein zweites Mal. Abbrechen, Schließen und ein Sprachwechsel beenden den Dialog. Prüfe das Ergebnis direkt am Lader. Bei unklarer Rückmeldung den Befehl nicht auf Verdacht wiederholen.
 
 <a name="s036"></a>
 

@@ -30,6 +30,8 @@ class Op(IntEnum):
     VERSION = 0x57
     GET_BASIC = 0x61
     SET_BASIC = 0x63
+    RESTORE_FACTORY = 0x65
+    RESTORE_CALIBRATION = 0x66
     STOP = 0xFE
 
 
@@ -190,9 +192,9 @@ def _rd16(data: bytes, pos: int) -> int:
 @dataclass(slots=True)
 class BasicSettings:
     temp_unit: int
-    beep: bool
+    beep: bool | int
     display: int
-    screensaver: bool
+    screensaver: bool | int
     fan: int
     input_mv: int
 
@@ -200,14 +202,23 @@ class BasicSettings:
         return asdict(self)
 
 
+def valid_basic(settings):
+    # MC3000 firmware 1.27, docs/ble-protocol-notes.md in nietonchique/mc3000-mcp.
+    limits = {"temp_unit": (0, 1), "display": (0, 5), "fan": (0, 9), "input_mv": (10000, 13000)}
+    return (settings.keys() == set(limits) | {"beep", "screensaver"}
+            and all(type(settings[k]) is bool for k in ("beep", "screensaver"))
+            and all(type(settings[k]) is int and lo <= settings[k] <= hi
+                    for k, (lo, hi) in limits.items()))
+
+
 def parse_basic(data: bytes) -> BasicSettings:
     if len(data) < FRAME_LEN:
         raise ValueError("short basic frame")
     return BasicSettings(
         temp_unit=data[2],
-        beep=data[3] == 1,
+        beep=bool(data[3]) if data[3] <= 1 else data[3],
         display=data[4],
-        screensaver=data[5] == 1,
+        screensaver=bool(data[5]) if data[5] <= 1 else data[5],
         fan=data[6],
         input_mv=_rd16(data, 7),
     )
@@ -215,6 +226,8 @@ def parse_basic(data: bytes) -> BasicSettings:
 
 def cmd_set_basic(s: BasicSettings) -> bytes:
     """Write all basic settings. Always start from values read via 0x61."""
+    if not valid_basic(s.to_dict()):
+        raise ValueError("Unsupported MC3000 settings")
     buf = bytearray(FRAME_LEN)
     buf[0] = HEADER
     buf[1] = Op.SET_BASIC
