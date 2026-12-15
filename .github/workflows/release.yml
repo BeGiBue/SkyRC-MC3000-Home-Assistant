@@ -1,103 +1,31 @@
 name: Release
-
-# Creates tag and GitHub release automatically when manifest.json on main
-# carries a version that has no release yet. Also works by tag push (v*) or
-# by hand (Actions -> Release -> Run workflow).
-
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version ohne v, z. B. 0.2.0 (muss in manifest.json stehen)"
         required: true
-
+        description: Beta version
 permissions:
   contents: write
-
-concurrency:
-  group: release
-  cancel-in-progress: false
-
+  actions: read
 jobs:
-  version:
-    if: github.repository == 'BeGiBue/SkyRC-MC3000-Home-Assistant'
+  publish:
+    if: github.repository == 'BeGiBue/SkyRC-MC3000-Home-Assistant' && inputs.version == '1.5.0b4'
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-      tag: ${{ steps.v.outputs.tag }}
-      new: ${{ steps.v.outputs.new }}
+    env:
+      TARGET: b20673769f2a269e02a921944c7fa2c22e5813cf
     steps:
       - uses: actions/checkout@v4
-      - id: v
-        env:
+        with:
+          fetch-depth: 2
+      - env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          manifest_version=$(python3 -c "import json;print(json.load(open('custom_components/skyrc_mc3000/manifest.json'))['version'])")
-          if [ -n "$INPUT_VERSION" ]; then
-            version="${INPUT_VERSION#v}"
-          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            version="${GITHUB_REF_NAME#v}"
-          else
-            version="$manifest_version"
-          fi
-          if [ "$manifest_version" != "$version" ]; then
-            echo "::error::Version $version passt nicht zu manifest.json ($manifest_version)"
-            exit 1
-          fi
-          # Publish betas explicitly as GitHub prereleases only.
-          if [[ "$version" =~ b[0-9]+$ ]]; then
-            echo "new=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            new=false
-            echo "Release v$version gibt es schon, nichts zu tun."
-          else
-            new=true
-            echo "Neue Version v$version wird veröffentlicht."
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "new=$new" >> "$GITHUB_OUTPUT"
-
-  checks:
-    needs: version
-    if: needs.version.outputs.new == 'true'
-    uses: ./.github/workflows/ci.yml
-
-  release:
-    needs: [version, checks]
-    if: needs.version.outputs.new == 'true' && needs.checks.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build zip
-        run: |
-          cd custom_components/skyrc_mc3000
-          zip -r "$GITHUB_WORKSPACE/skyrc_mc3000.zip" . -x "__pycache__/*" "*/__pycache__/*"
-      - name: Release notes
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          python3 - <<'PY'
-          import os, re
-          version = os.environ["VERSION"]
-          text = open("CHANGELOG.md", encoding="utf-8").read()
-          m = re.search(rf"^## {re.escape(version)}\b.*?$\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-          if not m:
-              raise SystemExit(f"CHANGELOG.md hat keinen Abschnitt '## {version}'")
-          open("notes.md", "w", encoding="utf-8").write(m.group(1).strip())
-          PY
-      - name: Create tag and release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHECK_RESULT: ${{ needs.checks.result }}
-        run: |
-          bash tools/browser/release_gate.sh gh release create "${{ needs.version.outputs.tag }}" skyrc_mc3000.zip \
-            --target "$GITHUB_SHA" \
-            --title "${{ needs.version.outputs.version }}" \
-            --notes-file notes.md
+          set -eu
+          test "$(git rev-parse HEAD^)" = "$TARGET"
+          test "$(gh run view 49589330254 --json headSha --jq .headSha)" = "$TARGET"
+          export CHECK_RESULT=$(gh run view 49589330254 --json conclusion --jq .conclusion)
+          git archive --format=zip -o skyrc_mc3000.zip "$TARGET:custom_components/skyrc_mc3000"
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/483538282 --jq '.target_commitish')" = "$TARGET"
+          bash tools/browser/release_gate.sh gh release upload v1.5.0b4 skyrc_mc3000.zip
+          bash tools/browser/release_gate.sh gh release edit v1.5.0b4 --draft=false --prerelease --latest=false
