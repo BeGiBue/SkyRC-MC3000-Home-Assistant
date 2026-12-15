@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.4.0
+# SkyRC MC3000 · Bedienungsanleitung · 1.5.0b4
 
 [Zur Projektübersicht](../README.md)
 
