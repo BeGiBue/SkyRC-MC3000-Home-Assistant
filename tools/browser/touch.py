@@ -52,6 +52,11 @@ def touch_flow(page):
     tap("act", '[data-k="charge"]')
     page.locator('[data-a="start"]').wait_for()
     size("Bestätigung")
+    page.evaluate("card.hass=Object.assign(hass,{language:'en-US'})")
+    size("Confirmation")
+    for n in range(1, 5):
+        assert page.get_by_text(f"Slot {n} · AA0{n}", exact=True).is_visible()
+    page.evaluate("card.hass=Object.assign(hass,{language:'de'})")
     for n in range(1, 5):
         assert page.get_by_text(f"Schacht {n} · AA0{n}", exact=True).is_visible()
         assert page.get_by_text(f"Achtung Testhinweis {n}", exact=True).is_visible()

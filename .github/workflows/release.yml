@@ -48,11 +48,6 @@ jobs:
             echo "::error::Version $version passt nicht zu manifest.json ($manifest_version)"
             exit 1
           fi
-          # Publish betas explicitly as GitHub prereleases only.
-          if [[ "$version" =~ b[0-9]+$ ]]; then
-            echo "new=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             new=false
             echo "Release v$version gibt es schon, nichts zu tun."

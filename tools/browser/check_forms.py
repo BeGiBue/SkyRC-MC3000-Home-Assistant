@@ -55,7 +55,7 @@ def forms(page):
     note = page.locator('[data-e="note"]')
     note.click()
     assert note.evaluate("el => el.matches(':focus')")
-    assert page.locator('[data-o="charge.charge_ma"]').get_attribute("placeholder") == "750"
+    page.wait_for_function("panel.shadowRoot.querySelector('[data-sum=\"charge\"]')?.textContent === '750 mA'")
     note.fill("Erhalten")
     action("save").click()
     assert page.evaluate("calls.at(-1)[1].note") == "Erhalten"
@@ -77,7 +77,7 @@ def setup(page):
       window.calls = [];
       p._ws = async (action, data) => {
         if (action === "cell_resistance") return {cell:p._cells.find(c=>c.code===data.code),values:[], dates:[]};
-        if (action === "cell_preview") return {charge:{label:"Laden",rule:{charge_ma:data.capacity_mah/2}}};
+        if (action === "cell_preview") return {charge:{label:"Laden",summary:`${data.capacity_mah/2} mA`}};
         calls.push([action, data]);
         return new Promise((ok,fail) => { window.resolveSave=ok; window.rejectSave=fail; });
       };

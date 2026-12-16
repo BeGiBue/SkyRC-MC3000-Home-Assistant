@@ -95,7 +95,7 @@
  "services": {
   "start": {
    "name": "Laden starten",
-   "description": "Schreibt das passende Profil und startet die Schächte.",
+   "description": "Schreibt das passende Programm und startet die Schächte.",
    "fields": {
     "slots": {
      "name": "Schächte",
@@ -103,7 +103,7 @@
     },
     "action": {
      "name": "Aktion",
-     "description": "charge (schonend), fast (schnell), turbo (superschnell), storage oder test."
+     "description": "charge (schonend), fast (normal), turbo (schnell), storage (Lagerspannung), test (Kapazitätstest), discharge (Entladen), cycle (Zyklus) oder breakin (Break-in). Mit Akkunummer gelten die Programme des Akkutyps."
     },
     "cells": {
      "name": "Akkunummern",

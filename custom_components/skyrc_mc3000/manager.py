@@ -73,6 +73,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "ni_refresh_after": 10,  # manual: Refresh about every ten cycles
     # chemistries offered in profiles, program choice and for new cells
     "chemistries": ["ni", "li"],
+    # F14: order and "•••" per chemistry; empty means the defaults
+    "program_order": {},
     # page a notification opens on the phone (panel or a dashboard)
     "notify_url": "/mc3000",
     # smart plug in front of the charger (all optional)
@@ -241,6 +243,8 @@ class MC3000Manager:
             "plug": stored.get("plug", {}),
             # error notices stay until confirmed in the card (also over restarts)
             "errors": stored.get("errors", []),
+            # former fixed values per battery (F13), kept unused until released
+            **({"override_backup": stored["override_backup"]} if stored.get("override_backup") else {}),
         }
         settings = self.data["settings"]
         settings["care_intervals"] = care.intervals(settings)
@@ -258,6 +262,48 @@ class MC3000Manager:
             if c.get("ir") and not c.get("ir_ts") and self._single_result:
                 c["ir_ts"] = resistance_dates(c)
             c.pop("retired", None)  # feature removed
+        self._backup_overrides()
+
+    def _backup_overrides(self) -> None:
+        """F13: fixed values per battery give way to programs per type. Move
+        them to a backup the owner reviews and releases; nothing is lost."""
+        moved = {}
+        for code, c in self.data["cells"].items():
+            ov = c.pop("overrides", None)
+            if ov:
+                moved[code] = {"model": c.get("model"), "capacity_mah": c.get("capacity_mah"), "overrides": ov}
+        if moved:
+            backup = self.data.setdefault("override_backup", {"ts": time.time(), "cells": {}})
+            backup["cells"].update(moved)
+            self._save()
+            n = len(moved)
+            try:
+                from homeassistant.components import persistent_notification
+
+                persistent_notification.async_create(
+                    self.hass,
+                    f"{n} {'Akku hatte' if n == 1 else 'Akkus hatten'} feste Werte je Programm. "
+                    "Sie gelten ab jetzt nicht mehr, es gelten die Programme des Akkutyps. "
+                    "Die bisherigen Werte stehen im Panel unter Akkutypen → Frühere Werte je Akku.",
+                    title="SkyRC MC3000: feste Werte umgestellt",
+                    notification_id=f"{DOMAIN}_override_backup",
+                )
+            except Exception:  # noqa: BLE001 - the list in the panel stays the source
+                _LOGGER.debug("notification about moved values failed", exc_info=True)
+
+    def override_backup_view(self) -> list[dict[str, Any]]:
+        """Former fixed values per battery, for the list in the panel."""
+        out = []
+        for code, b in sorted((self.data.get("override_backup") or {}).get("cells", {}).items()):
+            for action, vals in (b.get("overrides") or {}).items():
+                out.append({"code": code, "model": b.get("model"), "capacity_mah": b.get("capacity_mah"),
+                            "action": action, "action_label": r.ACTION_LABEL.get(action, action), "values": vals})
+        return out
+
+    def override_backup_clear(self) -> None:
+        self.data.pop("override_backup", None)
+        self._save()
+        self._notify_listeners()
 
     def save(self) -> None:
         self._save()
@@ -336,6 +382,18 @@ class MC3000Manager:
             "Mit dem falschen Programm wird er mit falscher Spannung geladen: Er kann überladen werden, "
             "heiß werden oder Schaden nehmen."
         )
+
+    def _offered(self, m: r.BatteryModel, own: bool) -> list[dict[str, Any]]:
+        """Programs for the program choice in the order of the chemistry;
+        "more" ones sit behind "•••" (F14). At least one stays in front."""
+        if not self.chem_enabled(m.chemistry):
+            return []  # a switched-off chemistry offers no programs; the card says why
+        order, hidden = r.program_order(m.chemistry, self.data["settings"])
+        avail = r.programs_for(m, own)
+        keys = [a for a in order if a in avail]
+        if keys and all(a in hidden for a in keys):
+            hidden = hidden - {keys[0]}
+        return [{"key": a, "label": r.program_label(m, a, own), "more": a in hidden} for a in keys]
 
     def chem_enabled(self, chemistry: str) -> bool:
         return chemistry in self.data["settings"].get("chemistries", ["ni", "li"])
@@ -758,7 +816,7 @@ class MC3000Manager:
         return {
             "log": sess.get("log", []),
             "capacity_mah": int(cap / self.data["rules"]["capacity_cut_factor"]) if cap else None,
-            "action_label": r.ACTION_LABEL.get(sess["action"], sess["action"]),
+            "action_label": sess.get("label") or r.ACTION_LABEL.get(sess["action"], sess["action"]),
             "cell": sess.get("cell"),
             "started": sess.get("started"),
         }
@@ -795,6 +853,8 @@ class MC3000Manager:
         test_ok = False
         estimated = False
         charged = sess.get("max_chg") or (st.capacity_mah if st.status == p.STATUS_DONE else 0)
+        if action in (r.ACTION_DISCHARGE, r.ACTION_CYCLE, r.ACTION_BREAKIN):
+            discharged = sess.get("max_dis")  # shown in the history, no test
         if action == r.ACTION_TEST:
             discharged = sess.get("max_dis")
             if result == "done" and discharged and sess.get("dis_complete"):
@@ -808,9 +868,10 @@ class MC3000Manager:
             "ts": now,
             "slot": slot,
             "action": action,
+            **({"label": sess["label"]} if sess.get("label") and sess["label"] != r.ACTION_LABEL.get(action) else {}),
             "result": result,
             "charged_mah": charged,
-            "discharged_mah": discharged if action == r.ACTION_TEST else None,
+            "discharged_mah": discharged,
             "ir": ir,
             "duration_s": int(now - sess.get("started", now)),
             "error": st.status_text if error else None,
@@ -826,8 +887,11 @@ class MC3000Manager:
             self._save_result(cell, entry)
             if result == "done":
                 self._health_cache.pop(cell["model"], None)
-                cell["cycles"] = int(cell.get("cycles", 0)) + 1
-                cell["last_charge_ts"] = now
+                cell["cycles"] = int(cell.get("cycles", 0)) + r.charge_cycles(
+                    action, sess.get("params") or {}, int(charged or 0),
+                    int(cell.get("nominal_mah") or cell.get("capacity_mah") or 0))
+                if not r.ends_empty(action, sess.get("params") or {}):
+                    cell["last_charge_ts"] = now
                 for kind in (("idle", "test") if test_ok else ("idle",)):
                     self.data["care"].get("later", {}).pop(f"{kind}:{code}", None)
                     self.data["reminder_sent"].pop(f"{kind}:{code}", None)
@@ -852,9 +916,9 @@ class MC3000Manager:
                     cell.setdefault("tests", []).append(test)
                     cell["charges_since_test"] = 0
                     self._keep_curve(code, "tests", sess, cell, now)
-                elif action != r.ACTION_TEST:
+                elif action not in (r.ACTION_TEST, r.ACTION_DISCHARGE, r.ACTION_BREAKIN):
                     cell["charges_since_test"] = int(cell.get("charges_since_test", 0)) + 1
-                    if action != r.ACTION_STORAGE:
+                    if action in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO):
                         self._keep_curve(code, "charges", sess, cell, now)
         self._save()
         auto_off = self.plug.run_ended(result)
@@ -1100,14 +1164,14 @@ class MC3000Manager:
             except Exception as err:  # noqa: BLE001 - never leave a half-written start behind
                 _LOGGER.exception("Profile for slot %s failed", pl.slot + 1)
                 res["ok"] = False
-                res["reason"] = f"Profil konnte nicht geschrieben werden ({err})"
+                res["reason"] = f"Programm konnte nicht geschrieben werden ({err})"
                 continue
             if self.plug.locked:
                 res.update(ok=False, reason="Notabschaltung")
                 continue
             if ack is False:
                 res["ok"] = False
-                res["reason"] = "Lader hat das Profil abgelehnt"
+                res["reason"] = "Lader hat das Programm abgelehnt"
                 continue
             started_mask |= 1 << pl.slot
             for other in self.data["sessions"].values():
@@ -1116,6 +1180,7 @@ class MC3000Manager:
                 "cell": pl.cell or None,
                 "model": pl.model,
                 "action": action,
+                "label": pl.label,  # own program name (F13)
                 "started": time.time(),
                 "params": pl.params.to_dict(),
                 **({"test_factors": test_factors} if test_factors else {}),
@@ -1224,14 +1289,14 @@ class MC3000Manager:
                     # A full battery ends at once. But DONE can also be the
                     # previous run's status if START was lost, so only accept
                     # it for a plain charge whose run time was reset.
-                    if pl.action == r.ACTION_TEST or st.time_s > 120:
+                    if pl.action not in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO) or st.time_s > 120:
                         if not last_try:
                             continue
                         reason = "Schacht ist nicht angelaufen"
                 elif st.is_working:
                     lo, hi = r.chemistry_of(model).running_window
                     if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
-                        reason = "Lader hat das Profil nicht übernommen"
+                        reason = "Lader hat das Programm nicht übernommen"
                     elif not lo <= st.voltage_mv <= hi:
                         reason = r.voltage_reason(st.voltage_mv, model)
                     else:
@@ -1423,7 +1488,6 @@ class MC3000Manager:
             "nominal_mah": cell.get("nominal_mah"),
             "capacity_mah": cell["capacity_mah"],
             "note": cell.get("note", ""),
-            "overrides": cell.get("overrides", {}),
             "due": self.next_due(cell),
             "suggest_capacity": suggestion,
             "last_charge_ts": cell.get("last_charge_ts"),
@@ -1488,24 +1552,15 @@ class MC3000Manager:
         for name, val in (("Nennkapazität", nominal), ("Kapazität", cap)):
             if not lo <= val <= hi:
                 raise ValueError(f"{name} {val} mAh passt nicht zu {model.label} (erlaubt {lo}–{hi} mAh)")
-        overrides = payload.get("overrides", cell.get("overrides", {})) or {}
-        clean: dict[str, dict[str, int]] = {}
-        for action, fields in overrides.items():
-            if action not in r.actions_for(model):
-                continue
-            vals = {k: int(v) for k, v in (fields or {}).items() if k in r.EDITABLE_FIELDS and v not in (None, "")}
-            if vals:
-                clean[action] = vals
-        # validate every action with the new values before saving
-        for action in r.actions_for(model):
-            r.compute_params(model, cap, action, self.data["rules"], clean.get(action))
+        # validate every program of the type with the new capacity before saving
+        for action in r.programs_for(model):
+            r.program_params(model, cap, action, self.data["rules"], nominal_mah=nominal)
         self._health_cache.pop(old_model, None)
         self._health_cache.pop(model_key, None)
         cell.update(
             model=model_key,
             nominal_mah=nominal,
             capacity_mah=cap,
-            overrides=clean,
             note=str(payload.get("note", cell.get("note", "")))[:200],
         )
         self.data["cells"][code] = cell
@@ -1552,22 +1607,23 @@ class MC3000Manager:
         self._notify_listeners()
         return wanted
 
-    def preview(self, model_key: str, capacity: int, overrides: dict[str, Any]) -> dict[str, Any]:
+    def preview(
+        self, model_key: str, capacity: int, overrides: dict[str, Any] | None = None, nominal: int | None = None
+    ) -> dict[str, Any]:
+        """Values each program of the type sends for this battery (read only)."""
         model = r.MODELS[model_key]
         out = {}
-        for action in r.actions_for(model):
-            rule = r.compute_params(model, capacity, action, self.data["rules"])
-            ov = (overrides or {}).get(action) or {}
+        for action in r.programs_for(model):
             try:
-                final = r.compute_params(model, capacity, action, self.data["rules"], ov)
-                err = None
+                pp = r.program_params(model, capacity, action, self.data["rules"], nominal_mah=nominal)
+                values, summary, err = {k: getattr(pp, k) for k in r.EDITABLE_FIELDS}, r.params_summary(pp, action), None
             except ValueError as e:
-                final, err = rule, str(e)
+                values, summary, err = None, "", str(e)
             out[action] = {
-                "label": r.ACTION_LABEL[action],
-                "rule": {k: getattr(rule, k) for k in r.EDITABLE_FIELDS},
-                "final": {k: getattr(final, k) for k in r.EDITABLE_FIELDS},
-                "manual": [k for k in ov if k in r.EDITABLE_FIELDS],
+                "label": r.program_label(model, action),
+                "own": r.own_program(model, action) is not None,
+                "values": values,
+                "summary": summary,
                 "error": err,
             }
         return out
@@ -1586,8 +1642,17 @@ class MC3000Manager:
             for k in ("max_ma", "test_cut_mv"):
                 if t.get(k) not in (None, "", 0):
                     item[k] = int(t[k])
+            if t.get("programs"):
+                item["programs"] = t["programs"]
             clean.append(item)
         r.validate_types(clean)
+        for item in clean:
+            if item.get("programs"):
+                progs = r.validate_programs(r._model_from({**item, "programs": None}), item["programs"])
+                if progs:
+                    item["programs"] = progs
+                else:
+                    item.pop("programs")
         new = {t["key"]: t for t in clean}
         old_keys = {t["key"] for t in self.data["types"]}
         for t in clean:
@@ -1605,8 +1670,8 @@ class MC3000Manager:
         try:
             for code, c in self.data["cells"].items():
                 m = r.MODELS[c["model"]]
-                for a in r.actions_for(m):
-                    r.compute_params(m, int(c["capacity_mah"]), a, self.data["rules"], c.get("overrides", {}).get(a))
+                for a in r.programs_for(m):
+                    r.program_params(m, int(c["capacity_mah"]), a, self.data["rules"], nominal_mah=c.get("nominal_mah"))
         except ValueError as err:
             r.set_models(old_types)
             raise ValueError(f"{code}: {err}") from err
@@ -1619,11 +1684,21 @@ class MC3000Manager:
         used: dict[str, int] = {}
         for c in self.data["cells"].values():
             used[c["model"]] = used.get(c["model"], 0) + 1
-        return [
-            {**t, "numbered": t.get("numbered", True), "used": used.get(t["key"], 0),
-             "chemistry": r.CHEM_BY_NAME[t["chem"]][0]}
-            for t in self.data["types"]
-        ]
+        out = []
+        for t in self.data["types"]:
+            m = r.MODELS.get(t["key"])
+            out.append({
+                **t, "numbered": t.get("numbered", True), "used": used.get(t["key"], 0),
+                "chemistry": r.CHEM_BY_NAME[t["chem"]][0],
+                "programs": t.get("programs", {}),
+                # what the panel needs to build own programs (F13)
+                "functions": [
+                    {"key": a, "label": r.ACTION_LABEL[a], "fields": r.program_fields(m, a),
+                     "template": r.program_template(m, a, self.data["rules"])}
+                    for a in r.actions_for(m)
+                ] if m else [],
+            })
+        return out
 
     def _own_entity(self, entity_id: str) -> bool:
         from homeassistant.helpers import entity_registry as er
@@ -1640,9 +1715,9 @@ class MC3000Manager:
             # make sure every cell still validates with the new rules
             for code, c in self.data["cells"].items():
                 m = r.MODELS[c["model"]]
-                for a in r.actions_for(m):
+                for a in r.programs_for(m):
                     try:
-                        r.compute_params(m, int(c["capacity_mah"]), a, merged, c.get("overrides", {}).get(a))
+                        r.program_params(m, int(c["capacity_mah"]), a, merged, nominal_mah=c.get("nominal_mah"))
                     except ValueError as err:
                         raise ValueError(f"{code}: {err}") from err
         if settings:
@@ -1673,6 +1748,8 @@ class MC3000Manager:
                     if not v:
                         raise ValueError("Mindestens eine Akkuchemie muss eingeschaltet sein")
                     new[k] = [x for x in r.CHEMISTRIES if x in v]
+                elif k == "program_order":
+                    new[k] = r.check_program_order(v)
                 elif k == "plug_auto_off":
                     if not isinstance(v, bool):
                         raise ValueError("plug_auto_off: true oder false erwartet")
@@ -1723,7 +1800,11 @@ class MC3000Manager:
     def next_due(self, cell: dict[str, Any]) -> dict[str, Any]:
         model = r.MODELS[cell["model"]]
         chem = "ram" if model.chemistry == "ram" else care.BY_CHEM[model.chem]
-        policy = self.data["settings"]["care_intervals"][chem]
+        policy = dict(self.data["settings"]["care_intervals"][chem])
+        if r.ACTION_TEST not in r.programs_for(model):
+            # the type offers no capacity test (F13): no test reminder or suggestion
+            policy.pop("test", None)
+            policy.pop("charges", None)
         start = cell.get("created") or time.time()
         last_charge = cell.get("last_charge_ts") or start
         tests = cell.get("tests", [])
@@ -1780,7 +1861,7 @@ class MC3000Manager:
                     "model": sess.get("model"),
                     "model_label": m.label if m else "",
                     "action": sess["action"],
-                    "action_label": r.ACTION_LABEL.get(sess["action"], sess["action"]),
+                    "action_label": sess.get("label") or r.ACTION_LABEL.get(sess["action"], sess["action"]),
                     "started": sess.get("started"),
                     "finish": self.forecast(slot),
                     "nominal_mah": int(params.get("capacity_mah", 0) / self.data["rules"]["capacity_cut_factor"]) if params else None,
@@ -1799,8 +1880,10 @@ class MC3000Manager:
                  "chemistry": m.chemistry,
                  # a switched-off chemistry offers no programs; the card says why
                  "off": None if self.chem_enabled(m.chemistry) else self.chem_off_reason(m),
-                 "actions": [{"key": a, "label": r.ACTION_LABEL[a]} for a in r.actions_for(m)]
-                 if self.chem_enabled(m.chemistry) else []}
+                 # with a battery number: the type's programs (F13)
+                 "actions": self._offered(m, own=True),
+                 # without a number: the chemistry's standard programs
+                 "std_actions": self._offered(m, own=False)}
                 for m in r.MODELS.values()
             ],
             "cells": self.cells_index(),

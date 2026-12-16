@@ -103,7 +103,7 @@
     },
     "action": {
      "name": "Action",
-     "description": "charge (gentle), fast, turbo (very fast), storage or test."
+     "description": "charge (gentle), fast (normal), turbo (fast), storage, test (capacity test), discharge, cycle or breakin. With a battery ID the programs of its battery type apply."
     },
     "cells": {
      "name": "Cell numbers",

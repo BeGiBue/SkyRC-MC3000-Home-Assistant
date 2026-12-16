@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.0b1
+
+- Vor dem Update ein Home-Assistant-Backup erstellen: Feste Werte je Akku werden umgestellt, eine Rückkehr auf 1.5 verwirft eigene Programme und die Liste der früheren Werte
+- Neue Programme: Entladen, Zyklus (1–99 Zyklen, Ablauf wählbar) und Break-in nach IEC 61951 für NiMH und NiCd
+- Eigene Programme je Akkutyp, Standardprogramme gezielt übernehmen, kopieren
+- Programmwahl je Akkuchemie sortierbar, selten genutzte Programme hinter „•••“
+- Tab „Profile & Regeln“ heißt „Programme & Regeln“
+- Feste Werte je Akku entfallen, die bisherigen Werte bleiben als Liste unter „Akkutypen“, einmalige Meldung nach dem Update
+- Testende des Akkutyps ist feste Untergrenze für alle Programme
+- Ohne Kapazitätstest im Akkutyp entfallen Testvorschlag und Test-Erinnerung
+- Ladezyklen zählen ab 20 % der Nennkapazität
+- Start-Aktion in Home Assistant kennt die neuen Programme
+- Akkudetails: Verlauf vor Gesundheitsbewertung und Einstellwerten
+- Karte, Bestätigungen und Anleitung auf Englisch
+
 ## 1.5.0
 
 - Vor dem Update ein Home-Assistant-Backup erstellen: Akkudaten werden einmalig umgestellt und vorher gesichert

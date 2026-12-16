@@ -1,6 +1,6 @@
-export function mountManual(root, language = "de") {
-  const locale = language.toLowerCase().split("-")[0];
-  const {ui, chapters, sections, art} = manuals[locale] ?? manuals.de;
+export function mountManual(root) {
+  root.lang = locale;
+  const {ui, chapters, sections, art} = manual;
   const esc = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
   root.innerHTML = `
 <style>
