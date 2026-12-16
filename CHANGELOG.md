@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.0
+
+- Vor dem Update ein Home-Assistant-Backup erstellen: Akkudaten werden einmalig umgestellt und vorher gesichert
+- Stopp einzelner oder aller Schächte mit Bestätigung in Karte und Lader-Tab
+- Notabschaltung der Steckdose mit getrennter Bestätigung und Einschaltsperre
+- Akkugesundheit in fünf Stufen mit Empfehlung zur weiteren Verwendung
+- Kapazität und Innenwiderstand im Verlauf, Kurven je Akku
+- Akkuübersicht nach Akkutyp gruppiert, acht Sortierungen, Ansicht pro Benutzer gespeichert
+- Offene Kapazitätsvorschläge in der Übersicht markiert, „Nein“ wird gespeichert
+- Pflegeerinnerungen gebündelt, mit Uhrzeit, Verschieben und gemeinsamer Pause
+- Ladeende-Schätzung für nummerierte NiMH-Akkus (experimentell)
+- Geräteeinstellungen im Panel, Werkseinstellungen und Kalibrierung mit zweifacher Bestätigung
+- Push-Nachrichten in den Einstellungen testen
+- Gerätetausch über „Neu konfigurieren“, nur ein aktiver Lader
+- Diagnose-Download über Home Assistant
+- Warnung vor dem Löschen ausgeblendeter Akkus
+- Karte für TouchKio im Hochformat, stabilere Bedienung auf kleinen Bildschirmen
+- Anleitung im Panel und auf GitHub aus einer Quelle
+
 ## 1.5.0b5
 
 **Erstelle vor dem Update ein vollständiges Home-Assistant-Backup.** Installiere die Beta zwischen zwei Ladevorgängen. Ein Home-Assistant-Backup stellt keine Einstellungen oder Kalibrierungsdaten am Ladegerät wieder her.
