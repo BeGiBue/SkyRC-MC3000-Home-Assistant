@@ -29,6 +29,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
       new: ${{ steps.v.outputs.new }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -47,6 +48,12 @@ jobs:
           if [ "$manifest_version" != "$version" ]; then
             echo "::error::Version $version passt nicht zu manifest.json ($manifest_version)"
             exit 1
+          fi
+          # Betas and release candidates become GitHub prereleases and never "latest".
+          if [[ "$version" =~ (b|rc)[0-9]+$ ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             new=false
@@ -91,8 +98,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHECK_RESULT: ${{ needs.checks.result }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
+          extra=()
+          if [ "$PRERELEASE" = "true" ]; then extra=(--prerelease --latest=false); fi
           bash tools/browser/release_gate.sh gh release create "${{ needs.version.outputs.tag }}" skyrc_mc3000.zip \
             --target "$GITHUB_SHA" \
             --title "${{ needs.version.outputs.version }}" \
-            --notes-file notes.md
+            --notes-file notes.md "${extra[@]}"

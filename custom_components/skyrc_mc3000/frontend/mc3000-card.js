@@ -368,6 +368,7 @@ dialog.cut.above{top:max(12px,env(safe-area-inset-top));bottom:auto}
 .k.on{border:2px solid var(--petrol);color:var(--petrol-text)}
 .k.off{opacity:.35;cursor:default}
 .k.tile{text-align:left;padding:10px 12px}
+.k.tile.more{grid-column:1/-1;text-align:center}
 .dev:not(.wide) :is(.pl,.h,.disp,.ban,.k,.warn,.bad,.st){min-width:0;overflow-wrap:anywhere}
 .dev:not(.wide) .g{min-width:0}
 .k.tile.sug{border:2px solid var(--petrol);background:color-mix(in srgb,var(--petrol) 12%,var(--raised))}
@@ -1220,7 +1221,7 @@ class MC3000Card extends HTMLElement {
           : ""
       }</button>`;
     if (more.length && !this._view.more)
-      h += `<button class="k tile" data-a="more" aria-expanded="false" aria-label="${this._t("Weitere Programme")}">•••</button>`;
+      h += `<button class="k tile more" data-a="more" aria-expanded="false" aria-label="${this._t("Weitere Programme")}">•••</button>`;
     if (!acts.length) {
       const off = [...new Set(models.filter((m) => m.off).map((m) => m.off))];
       h += off.length

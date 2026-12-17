@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 1.6.0b1
+# SkyRC MC3000 · User guide · 1.6.0b2
 
 [Back to the project](../README.md)
 
@@ -100,7 +100,7 @@ Otherwise, the card prefers gentle charging (“Gentle charge”) where availabl
 
 ### Programs and pre-start checks
 
-Gentle, normal and fast charging (“Gentle charge”, “Normal charge” and “Fast charge”) use different current settings. A capacity test (“Capacity test”) charges, discharges and charges again. “Storage voltage” brings supported batteries to the configured storage voltage. “Discharge”, “Cycle” and “Break-in” start out behind “•••”. Tap it to show them. Set the order and selection for each chemistry under “Programme & Regeln → Programmwahl”. A suggested program is highlighted.
+Gentle, normal and fast charging (“Gentle charge”, “Normal charge” and “Fast charge”) use different current settings. A capacity test (“Capacity test”) charges, discharges and charges again. “Storage voltage” brings supported batteries to the configured storage voltage. The three charge programs and the capacity test are shown directly. “Storage voltage”, “Discharge”, “Cycle” and “Break-in” start out behind “•••”. Tap it to show them. Set the order and selection for each chemistry under “Programme & Regeln → Programmwahl”. A suggested program is highlighted.
 
 Check every slot in the preview. “Will not start” gives the reason a slot will be skipped. “Start” may still be available for other slots. If the voltage looks wrong, check the ID, slot assignment and battery first. Voltage alone cannot identify the chemistry reliably.
 
@@ -268,7 +268,7 @@ Review changes to the current limit and discharge cutoff before the next start. 
 
 In the list of battery types, tap “Programme”. For each function choose “Standardprogramm”, “Eigenes Programm” or, once there is an own program, “Nicht anbieten”.
 
-An own program starts with the values of the standard program. Give it a name and enter the values from the data sheet. Currents are C-rates. Next to them the panel shows the mA for the type’s capacity.
+An own program starts with the values of the standard program. Give it a name and enter the values from the data sheet. Currents are C-rates. Next to them the panel shows the mA for the type’s capacity. For lithium batteries, an own program sends the entered termination current to the charger exactly as entered. It is prefilled with what the standard program would send at the type’s capacity.
 
 As soon as a type has an own program, it offers only its own programs and the adopted standard programs. The panel lists the programs that drop out and offers “Übrige Standardprogramme übernehmen”. If batteries already use the type, it asks before saving. Without a capacity test, these batteries get no test suggestion and no test reminder.
 
@@ -351,7 +351,7 @@ The factor ranges from 1.1 to 3.0. If the result exceeds 1,440 minutes, capacity
 
 “Cycle” alternates charging and discharging. Under “Programme & Regeln → Zyklus und Break-in”, choose the sequence and a cycle count from 1 to 99. The default is charge > discharge > charge with 3 cycles. The charger continues the pattern alternately, so 3 cycles make seven steps. Charging uses the gentle current, discharging the test current. The capacity test rest period applies between steps. For an Eneloop AA this takes about 30 hours.
 
-“Break-in” is available for NiMH and NiCd. It follows IEC 61951: discharge at 0.2 C to 1.0 V, charge at 0.1 C for 16 hours, rest for one hour, then discharge at 0.2 C again. The integration calculates the currents from rated capacity and does not let you change them. In an own program of the battery type, you can set the discharge cutoff between 0.9 and 1.1 V. 1.0 V matches the standard. The procedure takes 28 hours or more and leaves the battery empty. Alternatively, choose charge > discharge > charge as a forming charge, which ends full and takes 39 hours or more.
+“Break-in” is available for NiMH and NiCd from 500 mAh rated capacity, if the battery type’s maximum charge current allows at least 0.1 C. It follows IEC 61951: discharge at 0.2 C to 1.0 V, charge at 0.1 C for 16 hours, rest for one hour, then discharge at 0.2 C again. The integration calculates the currents from rated capacity and does not let you change them. In an own program of the battery type, you can set the discharge cutoff between 0.9 and 1.1 V. 1.0 V matches the standard. The procedure takes 28 hours or more and leaves the battery empty. Alternatively, choose charge > discharge > charge as a forming charge, which ends full and takes 39 hours or more.
 
 Cycles and break-in show the discharged amount in the history. They do not count as a capacity test.
 

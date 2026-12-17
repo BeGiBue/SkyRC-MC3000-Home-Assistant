@@ -707,7 +707,8 @@ class MC3000Panel extends HTMLElement {
           ${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
     });
     h += `</table><div class="bar" style="margin-top:12px"><button class="b" data-a="type-add">Typ hinzufügen</button>
-      <span style="flex:1"></span><button class="b" data-a="types-reset">Verwerfen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
+      <span style="flex:1"></span><button class="b" data-a="types-reset">Verwerfen</button><button class="b p" data-a="types-save">Speichern</button></div>${
+      this._progType == null || !this._types[this._progType] ? this._askBox() : ""}</div>`;
     if (this._progType != null && this._types[this._progType]) h += this._programsCard(this._progType);
     const backup = this._cfg.override_backup || [];
     if (backup.length) {
@@ -785,7 +786,7 @@ class MC3000Panel extends HTMLElement {
       }
       h += `</div>`;
     }
-    return h + `<div class="bar" style="margin-top:12px"><span style="flex:1"></span><button class="b" data-a="prog-open" data-i="${i}">Schließen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
+    return h + this._askBox() + `<div class="bar" style="margin-top:12px"><span style="flex:1"></span><button class="b" data-a="prog-open" data-i="${i}">Schließen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
   }
 
   /* ------------------------------------------------------------- cells */
@@ -1707,18 +1708,37 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
       const target = t.value;
       const tpl = { ...fnInfo(target).template };
       for (const k of Object.keys(tpl)) if (k in progs[fn].values) tpl[k] = progs[fn].values[k];
-      if (progs[target] && !confirm(`${fnInfo(target).label} hat schon ${progs[target].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`)) return this._render();
-      progs[target] = { name: `${progs[fn].name} (${fnInfo(target).label})`.slice(0, 40), values: tpl };
+      const apply = () => { progs[target] = { name: `${progs[fn].name} (${fnInfo(target).label})`.slice(0, 40), values: tpl }; };
+      if (progs[target])
+        return this._askFirst(`${fnInfo(target).label} hat schon ${progs[target].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`, "Ersetzen", apply);
+      apply();
       return this._render();
     }
     if (t.dataset.ptype && t.value !== "") {
       const other = this._types[Number(t.value)];
       const op = (other.programs = other.programs || {});
-      if (op[fn] && !confirm(`${other.label || other.key} hat für ${fnInfo(fn).label} schon ${op[fn].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`)) return this._render();
-      op[fn] = { name: progs[fn].name, values: { ...progs[fn].values } };
-      this._render();
-      return this._flash("ok", `Nach ${other.label || other.key} kopiert. Mit „Speichern“ übernehmen.`);
+      const apply = () => {
+        op[fn] = { name: progs[fn].name, values: { ...progs[fn].values } };
+        setTimeout(() => this._flash("ok", `Nach ${other.label || other.key} kopiert. Mit „Speichern“ übernehmen.`));
+      };
+      if (op[fn])
+        return this._askFirst(`${other.label || other.key} hat für ${fnInfo(fn).label} schon ${op[fn].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`, "Ersetzen", apply);
+      apply();
+      return this._render();
     }
+  }
+
+  // two-step confirmation inside the panel instead of browser dialogs
+  _askFirst(text, yes, action) {
+    this._ask = { text, yes, action };
+    this._render();
+    this.shadowRoot.querySelector('[data-a="ask-yes"]')?.scrollIntoView({ block: "center" });
+  }
+
+  _askBox() {
+    if (!this._ask) return "";
+    return `<div role="alert" class="msg warn">${esc(this._ask.text)}
+      <div class="bar" style="margin-top:8px"><button class="b d" data-a="ask-yes">${esc(this._ask.yes)}</button><button class="b" data-a="ask-no">Abbrechen</button></div></div>`;
   }
 
   async _click(e) {
@@ -1768,6 +1788,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
           return;
         case "tab":
+          this._ask = null;
           this._bulkConfirm = false;
           this._typesDirty = this._plugDirty = false;
           this._tab = el.dataset.k;
@@ -1910,6 +1931,15 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           [list[i], list[j]] = [list[j], list[i]];
           return this._render();
         }
+        case "ask-yes": {
+          const a = this._ask;
+          this._ask = null;
+          await a.action();
+          return this._render();
+        }
+        case "ask-no":
+          this._ask = null;
+          return this._render();
         case "prog-open": {
           const i = Number(el.dataset.i);
           this._progType = this._progType === i ? null : i;
@@ -1952,16 +1982,19 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           // F13: warn before a used type gets its first own program
           const before = Object.fromEntries((this._cfg.types || []).map((t) => [t.key, this._ownCount(t)]));
           const newly = this._types.filter((t) => t.used > 0 && this._ownCount(t) > 0 && !before[t.key]);
-          for (const t of newly) {
+          const warn = newly.map((t) => {
             const off = (t.functions || []).filter((f) => !t.programs?.[f.key]).map((f) => f.label);
-            if (off.length && !confirm(`${t.label || t.key}: ${t.used === 1 ? "1 Akku bekommt" : `${t.used} Akkus bekommen`} dann nur noch die gewählten Programme. Nicht mehr angeboten: ${off.join(", ")}.${off.includes(ACTION_DE.test) ? " Ohne Kapazitätstest entfallen Testvorschlag und Test-Erinnerung." : ""} Trotzdem speichern?`))
-              return;
-          }
-          await this._ws("types_save", { types });
-          this._typesDirty = false;
-          this._types = null;
-          await this._load();
-          return this._flash("ok", "Akkutypen gespeichert.");
+            return off.length ? `${t.label || t.key}: ${t.used === 1 ? "1 Akku bekommt" : `${t.used} Akkus bekommen`} dann nur noch die gewählten Programme. Nicht mehr angeboten: ${off.join(", ")}.${off.includes(ACTION_DE.test) ? " Ohne Kapazitätstest entfallen Testvorschlag und Test-Erinnerung." : ""}` : "";
+          }).filter(Boolean);
+          const save = async () => {
+            await this._ws("types_save", { types });
+            this._typesDirty = false;
+            this._types = null;
+            await this._load();
+            this._flash("ok", "Akkutypen gespeichert.");
+          };
+          if (warn.length) return this._askFirst(`${warn.join(" ")} Trotzdem speichern?`, "Trotzdem speichern", save);
+          return save();
         }
         case "rules-save": {
           const rules = {};

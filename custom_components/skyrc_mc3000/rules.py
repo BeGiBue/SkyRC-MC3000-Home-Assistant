@@ -405,7 +405,7 @@ PROGRAM_FIELD_LABELS = {
     "charge_cut_mv": "Ladeschluss (mV)",
     "discharge_cut_mv": "Entladeschluss (mV)",
     "storage_mv": "Lagerspannung (mV)",
-    "term_ma": "Ladeschluss-Strom mindestens (mA)",
+    "term_ma": "Ladeschluss-Strom (mA)",
     "delta_v_mv": "−ΔV (mV, 0 = 0dV)",
     "rest_min": "Pause zwischen den Schritten (min)",
     "cycle_mode": "Ablauf",
@@ -462,6 +462,11 @@ def program_template(model: BatteryModel, action: str, rules: dict[str, Any] | N
     vals = {}
     for f in program_fields(model, action):
         vals[f["key"]] = r[_program_rule_key(model.chemistry, action, f["key"])]
+    if "term_ma" in vals:
+        try:
+            vals["term_ma"] = compute_params(model, model.default_mah, action, r).charge_term_ma
+        except ValueError:
+            pass  # keep the rule value
     if "discharge_cut_mv" in vals:
         if action == ACTION_BREAKIN:
             vals["discharge_cut_mv"] = max(BREAKIN_CUT_MV, int(model.test_cut_mv or 0))
@@ -470,10 +475,27 @@ def program_template(model: BatteryModel, action: str, rules: dict[str, Any] | N
     return vals
 
 
+# break-in needs 0.1 C charge current: below this capacity the charger's
+# 50 mA minimum would exceed the norm
+BREAKIN_MIN_MAH = 500
+
+
+def breakin_possible(model: BatteryModel, capacity_mah: int | None = None) -> str:
+    """Empty if break-in per IEC 61951 is possible, else the reason (German)."""
+    cap = int(capacity_mah or model.default_mah)
+    if cap < BREAKIN_MIN_MAH:
+        return f"Break-in erst ab {BREAKIN_MIN_MAH} mAh Nennkapazität: darunter kann der Lader 0,1 C nicht einhalten"
+    if model.max_ma and int(model.max_ma) < cap // 10:
+        return "Break-in braucht 0,1 C Ladestrom, der max. Ladestrom des Akkutyps liegt darunter"
+    return ""
+
+
 def programs_for(model: BatteryModel, own: bool = True) -> tuple[str, ...]:
     """Functions offered for a type. Without own programs (or without a
     battery number, own=False) the chemistry's standard programs apply."""
     std = actions_for(model)
+    if ACTION_BREAKIN in std and breakin_possible(model):
+        std = tuple(a for a in std if a != ACTION_BREAKIN)
     progs = model.programs or {}
     if not own or not any("values" in v for v in progs.values()):
         return std
@@ -498,6 +520,8 @@ def validate_programs(model: BatteryModel, programs: dict[str, Any]) -> dict[str
     for action, entry in (programs or {}).items():
         if action not in actions_for(model):
             raise ValueError(f"{model.key}: {ACTION_LABEL.get(action, action)} gibt es für diese Akkuchemie nicht")
+        if action == ACTION_BREAKIN and breakin_possible(model):
+            continue  # not offered for this type (capacity or current limit)
         if not isinstance(entry, dict):
             raise ValueError(f"{model.key}: ungültiges Programm")
         if entry.get("std"):
@@ -544,9 +568,12 @@ def program_params(
     vals = own_program(model, action) if own else None
     merged = dict(rules or {})
     overrides = None
+    term = None
     if vals:
         for f, v in vals.items():
-            if f == "discharge_cut_mv":
+            if f == "term_ma":
+                term = int(v)  # sent as entered, not a lower bound
+            elif f == "discharge_cut_mv":
                 overrides = {"discharge_cut_mv": int(v)}  # beats the type's test end
             else:
                 merged[_program_rule_key(model.chemistry, action, f)] = v
@@ -557,7 +584,7 @@ def program_params(
     if overrides and action == ACTION_BREAKIN:
         lo, hi = BREAKIN_CUT_RANGE
         overrides["discharge_cut_mv"] = max(min(overrides["discharge_cut_mv"], hi), lo, int(model.test_cut_mv or 0))
-    return compute_params(model, cap, action, merged, overrides)
+    return compute_params(model, cap, action, merged, overrides, term_ma=term)
 
 
 def chemistries_view() -> list[dict[str, Any]]:
@@ -602,6 +629,7 @@ def compute_params(
     action: str,
     rules: dict[str, Any] | None = None,
     overrides: dict[str, int] | None = None,
+    term_ma: int | None = None,
 ) -> ProfileParams:
     """Profile parameters for one cell and action, overrides applied last."""
     r = {**DEFAULT_RULES, **(rules or {})}
@@ -698,7 +726,10 @@ def compute_params(
         if k in EDITABLE_FIELDS and v is not None:
             setattr(p, k, int(v))
     # stop current follows the (possibly overridden) charge current
-    if model.family == FAMILY_LI:
+    if model.family == FAMILY_LI and term_ma:
+        # own program (F13): the entered stop current is sent as is
+        p.charge_term_ma = min(int(term_ma), max(MIN_MA // 2, p.charge_ma // 2))
+    elif model.family == FAMILY_LI:
         p.charge_term_ma = min(max(int(r.get(f"{ck}_term_ma", 100)), p.charge_ma // 10), max(MIN_MA // 2, p.charge_ma // 2))
     elif action == ACTION_TEST:
         p.charge_term_ma = p.charge_ma  # as the SkyRC app; unused for NiMH
@@ -750,8 +781,8 @@ def charge_cycles(action: str, params: dict[str, Any], charged_mah: int, nominal
     return sum(1 for i, x in enumerate(steps) if x == "C" and i > 0)
 
 
-# F14: new programs start behind "•••"; existing ones stay in front
-DEFAULT_HIDDEN = (ACTION_DISCHARGE, ACTION_CYCLE, ACTION_BREAKIN)
+# F14: only the three charge programs and the test in front, the rest behind "•••"
+DEFAULT_HIDDEN = (ACTION_STORAGE, ACTION_DISCHARGE, ACTION_CYCLE, ACTION_BREAKIN)
 
 
 def program_order(chemistry: str, settings: dict[str, Any] | None) -> tuple[list[str], set[str]]:
@@ -1112,6 +1143,11 @@ def plan_start(
             plan.reason = voltage_reason(st.voltage_mv, model)
             continue
         cap = int(cell["capacity_mah"]) if cell else model.default_mah
+        if action == ACTION_BREAKIN:
+            why = breakin_possible(model, (cell or {}).get("nominal_mah") or cap)
+            if why:
+                plan.reason = why
+                continue
         try:
             plan.params = program_params(
                 model, cap, action, rules, own=own, nominal_mah=(cell or {}).get("nominal_mah"))

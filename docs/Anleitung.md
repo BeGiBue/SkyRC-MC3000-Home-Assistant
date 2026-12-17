@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.6.0b1
+# SkyRC MC3000 · Bedienungsanleitung · 1.6.0b2
 
 [Zur Projektübersicht](../README.md)
 
@@ -100,7 +100,7 @@ Du entscheidest, welches gemeinsame Programm du startest. Für verschiedene Prog
 
 ### Programme und Startprüfung
 
-„Schonend laden“, „Normal laden“ und „Schnell laden“ verwenden unterschiedliche Stromregeln. „Kapazitätstest“ lädt, entlädt und lädt erneut. „Lagerspannung“ bringt unterstützte Akkus auf die eingestellte Zielspannung. „Entladen“, „Zyklus“ und „Break-in“ liegen zunächst hinter „•••“. Tippe darauf, um sie einzublenden. Reihenfolge und Auswahl stellst du je Akkuchemie unter „Programme & Regeln → Programmwahl“ ein. Ein vorgeschlagenes Programm ist markiert.
+„Schonend laden“, „Normal laden“ und „Schnell laden“ verwenden unterschiedliche Stromregeln. „Kapazitätstest“ lädt, entlädt und lädt erneut. „Lagerspannung“ bringt unterstützte Akkus auf die eingestellte Zielspannung. Direkt sichtbar sind die drei Ladeprogramme und der Kapazitätstest. „Lagerspannung“, „Entladen“, „Zyklus“ und „Break-in“ liegen zunächst hinter „•••“. Tippe darauf, um sie einzublenden. Reihenfolge und Auswahl stellst du je Akkuchemie unter „Programme & Regeln → Programmwahl“ ein. Ein vorgeschlagenes Programm ist markiert.
 
 Lies vor dem Start jede Schachtzeile. Bei „Wird nicht gestartet“ steht der Grund direkt daneben. „Starten“ kann für andere Schächte weiterhin aktiv sein. Bei einer unpassenden Spannung prüfe zuerst Nummer, Zuordnung und Akku. Die Spannungsprüfung kann die Chemie nicht eindeutig erkennen.
 
@@ -268,7 +268,7 @@ Prüfe Änderungen an Stromgrenze und Testende vor dem nächsten Start. „Verwe
 
 Tippe in der Liste der Akkutypen auf „Programme“. Für jede Funktion wählst du „Standardprogramm“, „Eigenes Programm“ oder, sobald es ein eigenes Programm gibt, „Nicht anbieten“.
 
-Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms. Gib ihm einen Namen und trage die Werte aus dem Datenblatt ein. Ströme stehen in C. Daneben zeigt das Panel, wie viel mA das bei der Kapazität des Typs sind.
+Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms. Gib ihm einen Namen und trage die Werte aus dem Datenblatt ein. Ströme stehen in C. Daneben zeigt das Panel, wie viel mA das bei der Kapazität des Typs sind. Bei Lithium-Akkus sendet ein eigenes Programm den eingetragenen Ladeschluss-Strom genau so an den Lader. Vorausgefüllt ist, was das Standardprogramm bei der Kapazität des Typs senden würde.
 
 Sobald ein Typ ein eigenes Programm hat, bietet er nur noch seine eigenen und die übernommenen Standardprogramme an. Das Panel nennt die Programme, die dann wegfallen, und bietet „Übrige Standardprogramme übernehmen“ an. Ist der Typ schon bei Akkus im Einsatz, fragt es vor dem Speichern nach. Ohne Kapazitätstest entfallen für diese Akkus Testvorschlag und Test-Erinnerung.
 
@@ -351,7 +351,7 @@ Der Faktor ist von 1,1 bis 3,0 einstellbar. Übersteigt das Ergebnis 1440 Minute
 
 „Zyklus“ lädt und entlädt im Wechsel. Unter „Programme & Regeln → Zyklus und Break-in“ wählst du Ablauf und Anzahl der Zyklen von 1 bis 99. Vorgabe ist Laden > Entladen > Laden mit 3 Zyklen. Der Lader setzt das Muster abwechselnd fort, aus 3 Zyklen werden sieben Schritte. Geladen wird mit dem schonenden Strom, entladen mit dem Teststrom. Zwischen den Schritten gilt die Pause des Kapazitätstests. Bei einem Eneloop AA dauert das rund 30 Stunden.
 
-„Break-in“ gibt es für NiMH und NiCd. Es folgt der Norm IEC 61951: entladen mit 0,2 C bis 1,0 V, 16 Stunden mit 0,1 C laden, eine Stunde Pause, wieder entladen mit 0,2 C. Die Ströme rechnet die Integration aus der Nennkapazität und lässt sie nicht ändern. In einem eigenen Programm des Akkutyps kannst du den Entladeschluss zwischen 0,9 und 1,1 V einstellen. 1,0 V entspricht der Norm. Der Ablauf dauert 28 Stunden und mehr und endet mit leerem Akku. Alternativ wählst du Laden > Entladen > Laden als Formierladung, die voll endet und 39 Stunden und mehr dauert.
+„Break-in“ gibt es für NiMH und NiCd ab 500 mAh Nennkapazität, wenn der max. Ladestrom des Akkutyps mindestens 0,1 C erlaubt. Es folgt der Norm IEC 61951: entladen mit 0,2 C bis 1,0 V, 16 Stunden mit 0,1 C laden, eine Stunde Pause, wieder entladen mit 0,2 C. Die Ströme rechnet die Integration aus der Nennkapazität und lässt sie nicht ändern. In einem eigenen Programm des Akkutyps kannst du den Entladeschluss zwischen 0,9 und 1,1 V einstellen. 1,0 V entspricht der Norm. Der Ablauf dauert 28 Stunden und mehr und endet mit leerem Akku. Alternativ wählst du Laden > Entladen > Laden als Formierladung, die voll endet und 39 Stunden und mehr dauert.
 
 Zyklus und Break-in zeigen die entladene Menge im Verlauf. Als Kapazitätstest zählen sie nicht.
 

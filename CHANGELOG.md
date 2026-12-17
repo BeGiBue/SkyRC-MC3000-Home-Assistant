@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0b2
+
+- Eigene Programme: Ladeschluss-Strom wird genau wie eingetragen gesendet
+- Programmwahl: direkt nur die drei Ladeprogramme und der Kapazitätstest, Lagerspannung hinter „•••“
+- Break-in erst ab 500 mAh und wenn der max. Ladestrom 0,1 C erlaubt
+- Hinweis „Lagerzustand prüfen“ bleibt nach dem Entladen bestehen
+- Rückfragen im Panel ohne Browserfenster
+
 ## 1.6.0b1
 
 - Vor dem Update ein Home-Assistant-Backup erstellen: Feste Werte je Akku werden umgestellt, eine Rückkehr auf 1.5 verwirft eigene Programme und die Liste der früheren Werte

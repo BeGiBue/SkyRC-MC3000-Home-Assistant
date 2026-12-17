@@ -890,9 +890,12 @@ class MC3000Manager:
                 cell["cycles"] = int(cell.get("cycles", 0)) + r.charge_cycles(
                     action, sess.get("params") or {}, int(charged or 0),
                     int(cell.get("nominal_mah") or cell.get("capacity_mah") or 0))
-                if not r.ends_empty(action, sess.get("params") or {}):
+                emptied = r.ends_empty(action, sess.get("params") or {})
+                if not emptied:
                     cell["last_charge_ts"] = now
-                for kind in (("idle", "test") if test_ok else ("idle",)):
+                # a run that leaves the cell empty does not settle the storage hint
+                kinds = (() if emptied else ("idle",)) + (("test",) if test_ok else ())
+                for kind in kinds:
                     self.data["care"].get("later", {}).pop(f"{kind}:{code}", None)
                     self.data["reminder_sent"].pop(f"{kind}:{code}", None)
                 # learn how long the constant voltage phase takes for this cell
@@ -1695,7 +1698,7 @@ class MC3000Manager:
                 "functions": [
                     {"key": a, "label": r.ACTION_LABEL[a], "fields": r.program_fields(m, a),
                      "template": r.program_template(m, a, self.data["rules"])}
-                    for a in r.actions_for(m)
+                    for a in r.programs_for(m, own=False)
                 ] if m else [],
             })
         return out

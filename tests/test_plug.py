@@ -803,3 +803,52 @@ def test_template_uses_type_test_end():
     m = r.MODELS["18"]
     std = r.program_params(m, 3000, "test", own=False).discharge_cut_mv
     assert r.program_template(m, "test")["discharge_cut_mv"] == std
+
+
+def test_own_term_current_is_sent_as_entered():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    m = r._model_from({"key": "Sam30Q", "label": "Samsung 30Q", "chem": "liion", "mah": 3000, "max_ma": 3000,
+                       "test_cut_mv": 2600})
+    tpl = r.program_template(m, "turbo")
+    assert tpl["term_ma"] == 300  # what the standard sends at 3 A: one tenth
+    m = r._model_from({"key": "Sam30Q", "label": "Samsung 30Q", "chem": "liion", "mah": 3000, "max_ma": 3000,
+                       "test_cut_mv": 2600, "programs": {"turbo": {"name": "Schnell 30Q", "values": {**tpl, "term_ma": 100}}}})
+    assert r.program_params(m, 3000, "turbo").charge_term_ma == 100  # datasheet rapid cut-off
+    assert r.program_params(m, 3000, "turbo", own=False).charge_term_ma == 300  # standard unchanged
+
+
+async def test_breakin_limits_and_storage_hint(hass, setup):
+    import time
+
+    from custom_components.skyrc_mc3000 import rules as r
+
+    small = r._model_from({"key": "AAA3", "label": "AAA 300", "chem": "nimh", "mah": 300})
+    assert "breakin" not in r.programs_for(small) and "500 mAh" in r.breakin_possible(small)
+    low = r._model_from({"key": "AAx", "label": "AA low", "chem": "nimh", "mah": 2000, "max_ma": 150})
+    assert "breakin" not in r.programs_for(low)
+    # a type with a low current limit can be saved again (no break-in check)
+    mgr = setup.runtime_data
+    types = mgr.types_view()
+    t = next(x for x in types if x["key"] == "AA")
+    t["max_ma"] = 150
+    mgr.save_types([{k: v for k, v in x.items() if k not in ("used", "functions", "chemistry")} for x in types])
+    assert "breakin" not in r.programs_for(r.MODELS["AA"])
+    assert "breakin" not in [f["key"] for f in next(x for x in mgr.types_view() if x["key"] == "AA")["functions"]]
+    assert r.breakin_possible(r.MODELS["AAP"]) == ""  # normal Eneloop Pro type keeps break-in
+
+
+async def test_storage_hint_kept_after_discharge(hass, setup):
+    import time
+
+    from custom_components.skyrc_mc3000 import protocol as pr
+
+    mgr = setup.runtime_data
+    mgr.save_cell("1801", {})
+    later = mgr.data["care"].setdefault("later", {})
+    later["idle:1801"] = time.time() + 86400
+    st = pr.SlotStatus(1, 0, 3, 0, pr.STATUS_DONE if hasattr(pr, "STATUS_DONE") else 4, 3600, 3000, 0, 2500, 24, None, 0)
+    sess = {"action": "discharge", "cell": "1801", "model": "18", "params": {}, "started": time.time() - 3600}
+    mgr.data["sessions"][1] = sess
+    mgr._finish(1, sess, st, error=False)
+    assert "idle:1801" in mgr.data["care"]["later"]  # the cell was emptied, not charged
