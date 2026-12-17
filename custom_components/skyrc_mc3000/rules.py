@@ -502,6 +502,15 @@ def programs_for(model: BatteryModel, own: bool = True) -> tuple[str, ...]:
     return tuple(a for a in std if a in progs)
 
 
+def programs_for_cell(model: BatteryModel, nominal_mah: int | None) -> tuple[str, ...]:
+    """Programs a numbered battery can start: break-in also needs its own
+    rated capacity to fit (the start refuses it otherwise)."""
+    progs = programs_for(model)
+    if ACTION_BREAKIN in progs and breakin_possible(model, nominal_mah or None):
+        progs = tuple(a for a in progs if a != ACTION_BREAKIN)
+    return progs
+
+
 def program_label(model: BatteryModel, action: str, own: bool = True) -> str:
     entry = (model.programs or {}).get(action) if own else None
     if entry and "values" in entry and str(entry.get("name", "")).strip():

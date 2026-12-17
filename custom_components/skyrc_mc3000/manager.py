@@ -1556,7 +1556,7 @@ class MC3000Manager:
             if not lo <= val <= hi:
                 raise ValueError(f"{name} {val} mAh passt nicht zu {model.label} (erlaubt {lo}–{hi} mAh)")
         # validate every program of the type with the new capacity before saving
-        for action in r.programs_for(model):
+        for action in r.programs_for_cell(model, nominal):
             r.program_params(model, cap, action, self.data["rules"], nominal_mah=nominal)
         self._health_cache.pop(old_model, None)
         self._health_cache.pop(model_key, None)
@@ -1616,7 +1616,7 @@ class MC3000Manager:
         """Values each program of the type sends for this battery (read only)."""
         model = r.MODELS[model_key]
         out = {}
-        for action in r.programs_for(model):
+        for action in r.programs_for_cell(model, nominal):
             try:
                 pp = r.program_params(model, capacity, action, self.data["rules"], nominal_mah=nominal)
                 values, summary, err = {k: getattr(pp, k) for k in r.EDITABLE_FIELDS}, r.params_summary(pp, action), None
@@ -1673,7 +1673,7 @@ class MC3000Manager:
         try:
             for code, c in self.data["cells"].items():
                 m = r.MODELS[c["model"]]
-                for a in r.programs_for(m):
+                for a in r.programs_for_cell(m, c.get("nominal_mah")):
                     r.program_params(m, int(c["capacity_mah"]), a, self.data["rules"], nominal_mah=c.get("nominal_mah"))
         except ValueError as err:
             r.set_models(old_types)
@@ -1718,7 +1718,7 @@ class MC3000Manager:
             # make sure every cell still validates with the new rules
             for code, c in self.data["cells"].items():
                 m = r.MODELS[c["model"]]
-                for a in r.programs_for(m):
+                for a in r.programs_for_cell(m, c.get("nominal_mah")):
                     try:
                         r.program_params(m, int(c["capacity_mah"]), a, merged, nominal_mah=c.get("nominal_mah"))
                     except ValueError as err:

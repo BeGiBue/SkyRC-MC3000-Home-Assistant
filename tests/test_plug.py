@@ -852,3 +852,12 @@ async def test_storage_hint_kept_after_discharge(hass, setup):
     mgr.data["sessions"][1] = sess
     mgr._finish(1, sess, st, error=False)
     assert "idle:1801" in mgr.data["care"]["later"]  # the cell was emptied, not charged
+
+
+def test_breakin_cell_nominal_does_not_block_saving():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    m = r._model_from({"key": "AAx", "label": "AA", "chem": "nimh", "mah": 1900, "max_ma": 200})
+    assert "breakin" in r.programs_for(m)
+    assert "breakin" not in r.programs_for_cell(m, 2500)  # 250 mA > 200 mA limit
+    assert "breakin" in r.programs_for_cell(m, 1900)
