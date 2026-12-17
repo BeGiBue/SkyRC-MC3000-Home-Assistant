@@ -268,7 +268,7 @@ Review changes to the current limit and discharge cutoff before the next start. 
 
 In the list of battery types, tap “Programme”. For each function choose “Standardprogramm”, “Eigenes Programm” or, once there is an own program, “Nicht anbieten”.
 
-An own program starts with the values of the standard program. Give it a name and enter the values from the data sheet. Currents are C-rates. Next to them the panel shows the mA for the type’s capacity. For lithium batteries, an own program sends the entered termination current to the charger exactly as entered. It is prefilled with what the standard program would send at the type’s capacity.
+An own program starts with the values of the standard program. Give it a name and enter the values from the data sheet. Currents are C-rates. Next to them the panel shows the mA for the type’s capacity. For lithium batteries, an own program sends the entered termination current to the charger exactly as entered, but no more than half the charge current. It is prefilled with what the standard program would send at the type’s capacity.
 
 As soon as a type has an own program, it offers only its own programs and the adopted standard programs. The panel lists the programs that drop out and offers “Übrige Standardprogramme übernehmen”. If batteries already use the type, it asks before saving. Without a capacity test, these batteries get no test suggestion and no test reminder.
 

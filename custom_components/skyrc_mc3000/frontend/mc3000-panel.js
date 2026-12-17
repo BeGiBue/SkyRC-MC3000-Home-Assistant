@@ -1690,6 +1690,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
 
   _programInput(t) {
     this._typesDirty = true;
+    if (this._ask) { this._ask = null; this._render(); }  // a change voids an open question
     const [i, fn, field] = (t.dataset.pm || t.dataset.pn || t.dataset.pf || t.dataset.pcopy || t.dataset.ptype).split(".");
     const type = this._types[Number(i)];
     const progs = (type.programs = type.programs || {});
@@ -1975,7 +1976,8 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "types-save": {
           const num = (v) => (v === "" || v == null ? null : Number(v));
           const progNum = (p) => (p?.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([k, v]) => [k, num(v)])) } : p);
-          const types = this._types.map(({ used, functions, chemistry, ...t }) => ({
+          // built when actually saving, so edits made while a question is open count
+          const collect = () => this._types.map(({ used, functions, chemistry, ...t }) => ({
             ...t, mah: Number(t.mah), max_ma: num(t.max_ma), test_cut_mv: num(t.test_cut_mv),
             programs: Object.fromEntries(Object.entries(t.programs || {}).map(([k, p]) => [k, progNum(p)])),
           }));
@@ -1987,7 +1989,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
             return off.length ? `${t.label || t.key}: ${t.used === 1 ? "1 Akku bekommt" : `${t.used} Akkus bekommen`} dann nur noch die gewählten Programme. Nicht mehr angeboten: ${off.join(", ")}.${off.includes(ACTION_DE.test) ? " Ohne Kapazitätstest entfallen Testvorschlag und Test-Erinnerung." : ""}` : "";
           }).filter(Boolean);
           const save = async () => {
-            await this._ws("types_save", { types });
+            await this._ws("types_save", { types: collect() });
             this._typesDirty = false;
             this._types = null;
             await this._load();

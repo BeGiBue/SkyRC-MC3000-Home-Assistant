@@ -268,7 +268,7 @@ Prüfe Änderungen an Stromgrenze und Testende vor dem nächsten Start. „Verwe
 
 Tippe in der Liste der Akkutypen auf „Programme“. Für jede Funktion wählst du „Standardprogramm“, „Eigenes Programm“ oder, sobald es ein eigenes Programm gibt, „Nicht anbieten“.
 
-Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms. Gib ihm einen Namen und trage die Werte aus dem Datenblatt ein. Ströme stehen in C. Daneben zeigt das Panel, wie viel mA das bei der Kapazität des Typs sind. Bei Lithium-Akkus sendet ein eigenes Programm den eingetragenen Ladeschluss-Strom genau so an den Lader. Vorausgefüllt ist, was das Standardprogramm bei der Kapazität des Typs senden würde.
+Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms. Gib ihm einen Namen und trage die Werte aus dem Datenblatt ein. Ströme stehen in C. Daneben zeigt das Panel, wie viel mA das bei der Kapazität des Typs sind. Bei Lithium-Akkus sendet ein eigenes Programm den eingetragenen Ladeschluss-Strom genau so an den Lader, höchstens aber die Hälfte des Ladestroms. Vorausgefüllt ist, was das Standardprogramm bei der Kapazität des Typs senden würde.
 
 Sobald ein Typ ein eigenes Programm hat, bietet er nur noch seine eigenen und die übernommenen Standardprogramme an. Das Panel nennt die Programme, die dann wegfallen, und bietet „Übrige Standardprogramme übernehmen“ an. Ist der Typ schon bei Akkus im Einsatz, fragt es vor dem Speichern nach. Ohne Kapazitätstest entfallen für diese Akkus Testvorschlag und Test-Erinnerung.
 
