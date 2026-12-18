@@ -64,7 +64,9 @@ class Device:
         self.clear()
         if action == "cancel":
             return "cancelled"
-        texts = self.texts.get(lang.split("-")[0].lower(), self.texts["de"])
+        # same order as the panel: own language, then English, then German
+        code = lang.split("-")[0].lower()
+        texts = self.texts.get(code) or (code != "de" and self.texts.get("en")) or self.texts["de"]
         word = texts[kind + "_word"]
         if not word or normalized(msg.get("word", "")) != normalized(word):
             return "blocked"

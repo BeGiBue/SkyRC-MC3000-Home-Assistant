@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.6.0
+# SkyRC MC3000 · Bedienungsanleitung · 1.7.0
 
 [Zur Projektübersicht](../README.md)
 
@@ -84,7 +84,7 @@ Tippe auf einen belegten Schacht in der Übersicht, um seine Details zu lesen. D
 
 Bei „Akkunummern eingeben“ führt dich die Karte der Reihe nach durch die gewählten Schächte. Prüfe jeweils die angezeigte Schachtnummer, wähle das Kürzel und bestätige die Ziffern des Aufklebers. Auf schmalen Anzeigen werden die Schachtkacheln bis zum Start oder Abbruch zu einer Leiste mit Nummer und Spannung. So bleibt mehr Platz für Kürzel und Ziffern.
 
-Bei „Ohne Nummer laden“ wählst du den Akkutyp. Die Integration kann den Vorgang dann keinem einzelnen Akku zuordnen. In dessen Verlauf und Teststatistik erscheint er daher nicht.
+Bei „Ohne Nummer laden“ wählst du den Akkutyp. Die Integration kann den Vorgang dann keinem einzelnen Akku zuordnen. In dessen Verlauf und Teststatistik erscheint er daher nicht. Abgeschlossene Vorgänge ohne Nummer zählt die Statistik „Vorgänge ohne Nummer“ unter „Einstellungen“ je Programm. Dort lässt sie sich nach einer Rückfrage zurücksetzen.
 
 ![Mit oder ohne Nummer laden](assets/anleitung-code.svg)
 
@@ -132,7 +132,7 @@ Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an d
 
 Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Einen einzelnen Vorgang kannst du auch in der Schachtdetailansicht stoppen. Prüfe anschließend den Schachtstatus am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
 
-Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst.
+Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst. Fertigmeldungen erscheinen nicht unter Benachrichtigungen. Schließt du ihren Banner in der Karte oder im Panel mit „×“, verschwindet die Nachricht auch auf den Handys. Fällt der Banner von selbst weg, etwa nach einem Neustart von Home Assistant oder wenn mehr als zehn Meldungen anstehen, bleibt die Handy-Nachricht stehen. Auch hier gilt: Nachrichten an Gruppen und von vor diesem Update verschwinden nicht.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -406,7 +406,7 @@ Die Lagerprüfung zählt ab der letzten erfolgreichen Ladung oder dem Anlegen de
 
 Beim Update bleiben frühere Fristen erhalten, die von den alten Vorgaben abweichen. Bei den bisherigen Standardwerten setzt die Integration die neuen Vorgaben je Chemie ein. Prüfe die Werte einmal, wenn du früher bewusst 10 Ladungen, 180 oder 365 Tage gewählt hast.
 
-Der Tab „Erinnerungen“ zeigt auch auffällige Akkus und Ladungen ohne Nummer in den letzten sieben Tagen. „Öffnen“ führt zu den Akkudetails. Hinweise zu laufenden Vorgängen pausieren, bis der Schacht fertig ist.
+Der Tab „Erinnerungen“ zeigt auch auffällige Akkus. „Öffnen“ führt zu den Akkudetails. Hinweise zu laufenden Vorgängen pausieren, bis der Schacht fertig ist. Wie viele Vorgänge ohne Akkunummer fertig wurden, zeigt die Statistik „Vorgänge ohne Nummer“ unter „Einstellungen“, je Programm und seit dem letzten Zurücksetzen. Abbrüche und Fehler zählen nicht.
 
 <a name="s032"></a>
 
@@ -421,6 +421,8 @@ In der Push-Nachricht der Companion App gelten „Morgen erinnern“ und „7 Ta
 Im Tab „Erinnerungen“ kannst du die gemeinsame Pause starten, um weitere sieben Tage verlängern oder beenden. Am nächsten vorgesehenen Termin kommen nur noch offene Hinweise. Fertig- und Fehlermeldungen bleiben sofort aktiv. Wird Home Assistant während des Termins ausgeschaltet, erfolgt die Prüfung beim nächsten regulären Termin.
 
 Direkt unter einem einzelnen Hinweis verschieben „Morgen erinnern“ und „In 7 Tagen erinnern“ nur diesen Hinweis. Eine gemeinsame Pause hat Vorrang. Ein späterer Einzeltermin bleibt erhalten.
+
+„Löschen“ entfernt einen einzelnen Hinweis, bis sein Anlass neu entsteht. Bei Lagerung und Kapazitätstest beginnt die Frist ab heute neu, als wäre geprüft worden. Ein schwacher Akku meldet sich erst wieder, wenn sich seine Bewertung ändert.
 
 <a name="kapitel-7"></a>
 <a name="c07"></a>

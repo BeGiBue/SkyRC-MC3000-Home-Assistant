@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from . import care, device, health, nimh
+from . import care, device, health, i18n, nimh
 from . import protocol as p
 from . import rules as r
 from .client import ChargerNotConnected, MC3000Client
@@ -123,6 +123,15 @@ def _fmt_mah(v: int | None) -> str:
     return f"{v} mAh" if v is not None else "–"
 
 
+
+def _stats(value: Any) -> dict[str, Any]:
+    """Statistics of runs without battery ID; a damaged entry starts again."""
+    if isinstance(value, dict) and isinstance(value.get("counts"), dict):
+        counts = {str(k): int(v) for k, v in value["counts"].items() if isinstance(v, (int, float))}
+        since = value.get("since")
+        return {"since": int(since) if isinstance(since, (int, float)) and since > 0 else int(time.time()), "counts": counts}
+    return {"since": int(time.time()), "counts": {}}
+
 class MC3000Manager:
     def __init__(
         self,
@@ -174,6 +183,8 @@ class MC3000Manager:
         self._banner_seq = 0
         # error banners mirrored to the HA notifications and phone pushes
         self._error_unsubs: list[Any] = []
+        # texts the integration writes itself follow the system language
+        self.t: i18n.Translator = i18n.GERMAN
         self.plug = Plug(hass, self)
         # full reads of all slots so far (the plug waits for a fresh one)
         self.poll_seq = 0
@@ -237,7 +248,9 @@ class MC3000Manager:
             "rules": {**r.DEFAULT_RULES, **{k: v for k, v in stored.get("rules", {}).items() if k in r.DEFAULT_RULES}},
             "settings": {**DEFAULT_SETTINGS, **stored.get("settings", {})},
             "sessions": {int(k): v for k, v in stored.get("sessions", {}).items()},
-            "unlabeled": stored.get("unlabeled", []),
+            # finished runs without battery ID per program (decision 18.12.2026); the
+            # old list of recent unlabeled charges ("unlabeled") is dropped
+            "unlabeled_stats": _stats(stored.get("unlabeled_stats")),
             "care": stored.get("care", {}),
             "reminder_sent": stored.get("reminder_sent", {}),
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
@@ -286,10 +299,11 @@ class MC3000Manager:
 
                 persistent_notification.async_create(
                     self.hass,
-                    f"{n} {'Akku hatte' if n == 1 else 'Akkus hatten'} feste Werte je Programm. "
-                    "Sie gelten ab jetzt nicht mehr, es gelten die Programme des Akkutyps. "
-                    "Die bisherigen Werte stehen im Panel unter Akkutypen → Frühere Werte je Akku.",
-                    title="SkyRC MC3000: feste Werte umgestellt",
+                    self.t(
+                        "1 Akku hatte feste Werte je Programm. " if n == 1 else "{n} Akkus hatten feste Werte je Programm. ", n=n
+                    )
+                    + self.t("Sie gelten ab jetzt nicht mehr, es gelten die Programme des Akkutyps. Die bisherigen Werte stehen im Panel unter Akkutypen → Frühere Werte je Akku."),  # noqa: E501
+                    title=self.t("SkyRC MC3000: feste Werte umgestellt"),
                     notification_id=f"{DOMAIN}_override_backup",
                 )
             except Exception:  # noqa: BLE001 - the list in the panel stays the source
@@ -318,6 +332,12 @@ class MC3000Manager:
         self._store.async_delay_save(lambda: data, 2)
 
     async def async_start(self) -> None:
+        self.t = await i18n.async_translator(self.hass)
+
+        async def _language_changed(_event: Any) -> None:
+            self.t = await i18n.async_translator(self.hass)
+
+        self._error_unsubs.append(self.hass.bus.async_listen("core_config_updated", _language_changed))
         self.plug.setup()
         if self._archive and (self._archive.state["pending"] or self._archive.state["removed"]):
             self._queue_curves()
@@ -456,8 +476,6 @@ class MC3000Manager:
         for slot, sess in list(self.data["sessions"].items()):
             self.data["sessions"].pop(slot, None)
             if not sess.get("seen_working"):
-                if not sess.get("cell") and self.data["unlabeled"]:
-                    self.data["unlabeled"].pop()
                 continue
             self._record_end(slot, sess, "aborted", "Strom an der Steckdose abgeschaltet")
         # the last readings are from before the power cut
@@ -623,8 +641,6 @@ class MC3000Manager:
                 continue
             if await self._stop_slot(slot, expect=sess) and self.data["sessions"].get(slot) is sess:
                 self.data["sessions"].pop(slot, None)
-                if not sess.get("cell") and not sess.get("seen_working") and self.data["unlabeled"]:
-                    self.data["unlabeled"].pop()
                 if sess.get("seen_working"):
                     self._record_end(slot, sess, "stopped")
                 _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
@@ -894,6 +910,9 @@ class MC3000Manager:
         if action == r.ACTION_TEST and result == "done" and not test_ok:
             entry["note"] = "Kapazität nicht sicher gemessen: Home Assistant hat das Ende der Entladung nicht mitbekommen"
         cell = self.data["cells"].get(code) if code else None
+        if cell is None and not code and result == "done":
+            counts = self.data["unlabeled_stats"].setdefault("counts", {})
+            counts[action] = int(counts.get(action, 0)) + 1
         if cell is not None:
             self._save_result(cell, entry)
             if result == "done":
@@ -987,7 +1006,7 @@ class MC3000Manager:
         if auto_off:
             msg += self._auto_off_text()
         actions = None
-        self._banner("done", msg)
+        bid = self._banner("done", msg)
         self.hass.bus.async_fire(
             EVENT_SLOT_FINISHED,
             {
@@ -1000,7 +1019,8 @@ class MC3000Manager:
                 "estimated": estimated,
             },
         )
-        self._send(title, msg, self.data["settings"]["notify_targets"], actions)
+        # the tag lets the push go away when the banner is deleted (decision 18.12.2026)
+        self._send(title, msg, self.data["settings"]["notify_targets"], actions, tag=self._done_tag(bid))
         self._notify_listeners()
 
     # ------------------------------------------------------------ notifications
@@ -1020,11 +1040,25 @@ class MC3000Manager:
             self._mirror_error(b)
         else:
             self.banners.append(b)
-            del self.banners[:-10]
+            del self.banners[:-10]  # dropped silently: their pushes stay on the phones
+            # numbers stay unique across restarts, so an old push tag is never reused
+            self.data["error_seq"] = self._banner_seq
+            self._save()
         return b["id"]
 
     # Error banners also live in the HA notifications (bell) and as phone
     # pushes. Confirming one place clears the others (decision 18.12.2026).
+    @staticmethod
+    def _done_tag(banner_id: int) -> str:
+        return f"{DOMAIN}_done_{banner_id}"
+
+    def _clear_push(self, tag: str) -> None:
+        for target in self.data["settings"]["notify_targets"]:
+            svc = target.removeprefix("notify.")
+            if svc.startswith("mobile_app_") and self.hass.services.has_service("notify", svc):
+                self.hass.async_create_task(self.hass.services.async_call(
+                    "notify", svc, {"message": "clear_notification", "data": {"tag": tag}}, blocking=False))
+
     @staticmethod
     def _error_tag(banner_id: int) -> str:
         return f"{DOMAIN}_error_{banner_id}"
@@ -1034,7 +1068,8 @@ class MC3000Manager:
             from homeassistant.components import persistent_notification
 
             persistent_notification.async_create(
-                self.hass, b["text"], title="SkyRC MC3000: Fehler", notification_id=self._error_tag(b["id"])
+                self.hass, self.t.msg(b["text"]), title=self.t("SkyRC MC3000: Fehler"),
+                notification_id=self._error_tag(b["id"]),
             )
         except Exception:  # noqa: BLE001 - the banner stays the source
             _LOGGER.debug("error notification failed", exc_info=True)
@@ -1049,11 +1084,7 @@ class MC3000Manager:
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("dismiss failed", exc_info=True)
         if skip != "push":
-            for target in self.data["settings"]["notify_targets"]:
-                svc = target.removeprefix("notify.")
-                if svc.startswith("mobile_app_") and self.hass.services.has_service("notify", svc):
-                    self.hass.async_create_task(self.hass.services.async_call(
-                        "notify", svc, {"message": "clear_notification", "data": {"tag": tag}}, blocking=False))
+            self._clear_push(tag)
 
     def _link_offer(self, actions: list[dict[str, str]] | None, banner_id: int) -> None:
         """Remember the push buttons of an error, stored so they still work after a restart."""
@@ -1103,6 +1134,8 @@ class MC3000Manager:
 
     @callback
     def dismiss_banner(self, banner_id: int, source: str | None = None) -> None:
+        if any(b["id"] == banner_id and b["kind"] == "done" for b in self.banners):
+            self._clear_push(self._done_tag(banner_id))  # deleted in card or panel: gone on the phones too
         self.banners = [b for b in self.banners if b["id"] != banner_id]
         before = len(self.data["errors"])
         self.data["errors"] = [b for b in self.data["errors"] if b["id"] != banner_id]
@@ -1151,6 +1184,11 @@ class MC3000Manager:
     ) -> bool:
         queued = False
         url = self.data["settings"].get("notify_url") or "/mc3000"
+        # texts are German in the code; pushes follow the system language
+        title, message = self.t.msg(title), self.t.msg(message)
+        hint = self.t.msg(hint) if hint else hint
+        if actions:
+            actions = [{**a, "title": self.t.msg(a["title"])} for a in actions]
         for target in targets:
             svc = target.removeprefix("notify.")
             if not self.hass.services.has_service("notify", svc):
@@ -1292,16 +1330,11 @@ class MC3000Manager:
                 "energy_shared": bool(self.data["sessions"]),
                 **(extra or {}),
             }
-            if not pl.cell:
-                self.data["unlabeled"].append(time.time())
-                del self.data["unlabeled"][:-50]
         # stopped by the user while the profiles were written: don't start them
         for slot in list(self._cancelled):
             if started_mask & (1 << slot):
                 started_mask &= ~(1 << slot)
                 sess = self.data["sessions"].pop(slot, None)
-                if sess and not sess.get("cell") and self.data["unlabeled"]:
-                    self.data["unlabeled"].pop()
                 for pl, res in zip(plans, results):
                     if pl.slot == slot:
                         res["ok"] = False
@@ -1314,8 +1347,6 @@ class MC3000Manager:
                     if started_mask & (1 << pl.slot):
                         res.update(ok=False, reason="Notabschaltung")
                         sess = self.data["sessions"].pop(pl.slot, None)
-                        if sess and not sess.get("cell") and self.data["unlabeled"]:
-                            self.data["unlabeled"].pop()
                 self._save()
                 return results
             try:
@@ -1446,8 +1477,6 @@ class MC3000Manager:
             self._save()
             return
         sess = self.data["sessions"].pop(slot, None)
-        if sess and not sess.get("cell") and self.data["unlabeled"]:
-            self.data["unlabeled"].pop()
         res["reason"] = f"{reason}. Gestoppt."
         self._save()
 
@@ -1466,8 +1495,6 @@ class MC3000Manager:
         sess = self.data["sessions"].pop(slot, None)
         if sess and not sess.get("seen_working"):
             # stopped before it ever ran: no history entry
-            if not sess.get("cell") and self.data["unlabeled"]:
-                self.data["unlabeled"].pop()
             self._save()
             self._wake.set()
             return
@@ -1912,15 +1939,50 @@ class MC3000Manager:
             policy.pop("test", None)
             policy.pop("charges", None)
         start = cell.get("created") or time.time()
-        last_charge = cell.get("last_charge_ts") or start
+        # "Löschen" in the reminders tab restarts a deadline as if checked (decision 18.12.2026)
+        last_charge = max(cell.get("last_charge_ts") or start, cell.get("idle_ack") or 0)
         tests = cell.get("tests", [])
-        last_test = (tests[-1].get("ts") if tests else None) or start
+        real_test = (tests[-1].get("ts") if tests else None) or start
+        last_test = max(real_test, cell.get("test_ack") or 0)
+        charges = int(cell.get("charges_since_test", 0))
+        if (cell.get("test_ack") or 0) > real_test:
+            charges = max(0, charges - int(cell.get("test_ack_charges", 0)))
         return {
             "charge_ts": int(last_charge + policy["idle"] * DAY) if policy.get("idle") else None,
             "test_ts": int(last_test + policy["test"] * DAY) if policy.get("test") else None,
-            "test_charges_left": max(0, policy["charges"] - int(cell.get("charges_since_test", 0)))
-            if policy.get("charges") else None,
+            "test_charges_left": max(0, policy["charges"] - charges) if policy.get("charges") else None,
         }
+
+    def unlabeled_view(self) -> dict[str, Any]:
+        """Statistics: finished runs without battery ID per program, since the last reset."""
+        stats = self.data["unlabeled_stats"]
+        counts = stats.get("counts", {})
+        rows = [{"action": a, "label": r.ACTION_LABEL.get(a, a), "count": int(n)} for a, n in counts.items() if n]
+        order = list(r.ACTION_LABEL)
+        rows.sort(key=lambda x: order.index(x["action"]) if x["action"] in order else len(order))
+        return {"since": stats.get("since"), "rows": rows, "total": sum(x["count"] for x in rows)}
+
+    def unlabeled_reset(self) -> None:
+        self.data["unlabeled_stats"] = {"since": int(time.time()), "counts": {}}
+        self._save()
+
+    def reminder_done(self, key: str) -> None:
+        """Delete an open reminder: it returns only when its cause arises anew."""
+        kind, _, code = key.partition(":")
+        now = time.time()
+        if kind in ("idle", "test", "weak") and code in self.data["cells"]:
+            cell = self.data["cells"][code]
+            if kind == "idle":
+                cell["idle_ack"] = now
+            elif kind == "test":
+                cell["test_ack"] = now
+                cell["test_ack_charges"] = int(cell.get("charges_since_test", 0))
+            else:
+                # back only when the rating changes
+                cell["weak_ack"] = self.cell_view(code, cell, overview=True)["level"]
+        else:
+            raise ValueError("Dieser Hinweis ist nicht mehr offen.")
+        self.data["reminder_sent"].pop(key, None)
 
     def reminders(self) -> list[dict[str, Any]]:
         now = time.time()
@@ -1936,15 +1998,18 @@ class MC3000Manager:
             if (due["test_ts"] and now >= due["test_ts"]) or due["test_charges_left"] == 0:
                 out.append({"key": f"test:{code}", "cell": code, "kind": "test",
                             "text": f"{code} · Kapazitätstest fällig."})
-            if self._is_weak(code, c):
-                level = self.cell_view(code, c, overview=True)["level"]
+            weak = self._is_weak(code, c)
+            level = self.cell_view(code, c, overview=True)["level"] if weak else None
+            if "weak_ack" in c and c["weak_ack"] != level:
+                # the rating changed (or the battery recovered): a deleted notice may return
+                c.pop("weak_ack")
+                self._save()
+            if weak and c.get("weak_ack", "") == level:
+                weak = False
+            if weak:
                 label = care.HEALTH_LABELS.get(level, "Akkuzustand prüfen")
                 out.append({"key": f"weak:{code}", "cell": code, "kind": "weak", "level": level,
                             "text": f"{code} · {label}. Bitte die Akkudetails prüfen."})
-        recent = [t for t in self.data["unlabeled"] if now - t < 7 * DAY]
-        if recent:
-            out.append({"key": "unlabeled", "cell": None, "kind": "unlabeled",
-                        "text": f"{len(recent)} Ladung(en) ohne Nummer in den letzten 7 Tagen. Neue Akkus anlegen?"})
         return out
 
     # ------------------------------------------------------------ state for UI
@@ -1994,3 +2059,4 @@ class MC3000Manager:
             ],
             "cells": self.cells_index(),
         }
+

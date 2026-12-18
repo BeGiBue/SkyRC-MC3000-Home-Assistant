@@ -12,6 +12,7 @@ from .test_integration import setup, _custom  # noqa: F401
 @pytest.mark.parametrize("kind,language,word,opcode", [
     ("factory", "de-DE", "zurücksetzen", 0x65),
     ("calibration", "en", "calibration", 0x66),
+    ("factory", "fr", "reset", 0x65),  # no French texts: English, as in the panel
 ])
 async def test_device_reset(hass, setup, hass_ws_client, kind, language, word, opcode):
     mgr = setup.runtime_data
@@ -36,7 +37,8 @@ async def test_device_reset(hass, setup, hass_ws_client, kind, language, word, o
     token = await request("begin")
     assert await request("confirm", token=token, word="wrong") == "blocked"
     token = await request("begin")
-    assert await request("confirm", token=token, word=word, language="fr") == "blocked"
+    other = "de" if not language.startswith("de") else "en"
+    assert await request("confirm", token=token, word=word, language=other) == "blocked"
     token = await request("begin")
     mgr.client.slots[3].status = p.STATUS_PAUSE
     assert await request("confirm", token=token, word=word) == "blocked"

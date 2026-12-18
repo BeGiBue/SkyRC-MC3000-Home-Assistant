@@ -4,6 +4,7 @@ const model = { key: "AA", label: "Test AA", chemistry: "ni", family: "ni", chem
 const cell = { code: "AA01", model: "AA", model_label: model.label, nominal_mah: 1900, capacity_mah: 1900 };
 const reminders = {reminders:[{key:"test:AA01", text:"Test fällig",cell:cell.code}],clock:"19:00",revision:""};
 const config = {
+  unlabeled_stats: {since: 1765000000, rows: [{action: "charge", label: "Schonend laden", count: 3}, {action: "fast", label: "Normal laden", count: 2}], total: 5},
   types: [model], settings: {notify_targets: [], reminder_targets: [],care_time:"19:00",
     care_defaults:{eneloop:{test:365,charges:20}},care_intervals:{eneloop:{test:365,charges:20}},
     care_labels:{eneloop:"NiMH (Eneloop-Typ)"}},
@@ -47,6 +48,12 @@ window.hass = {
       case "cells": return {cells:[cell],active:{}};
       case "config_get": return config;
       case "reminders": return reminders;
+      case "care_done":
+        reminders.reminders = reminders.reminders.filter((r) => r.key !== msg.key);
+        return reminders;
+      case "unlabeled_reset":
+        config.unlabeled_stats = {since: 1766000000, rows: [], total: 0};
+        return {};
       case "care_change":
         if (msg.key) reminders.reminders[0].until="2027-01-02";
         else reminders.pause = msg.days ? "2027-01-08" : null;

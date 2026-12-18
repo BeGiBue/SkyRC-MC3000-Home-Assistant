@@ -1,0 +1,14 @@
+{
+  "base": "de",
+  "fallback": "en",
+  "languages": {
+    "de": {
+      "name": "Deutsch",
+      "locale": "de-DE"
+    },
+    "en": {
+      "name": "English",
+      "locale": "en-GB"
+    }
+  }
+}

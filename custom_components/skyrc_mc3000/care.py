@@ -31,7 +31,7 @@ RANGES = {"test": (30, 1825), "idle": (7, 730), "charges": (1, 100)}
 HEALTH_LABELS = {"retire": "Ausmustern empfohlen", "check": "Nachprüfung empfohlen",
                  "limited": "Eingeschränkt verwendbar"}
 LABELS = {**HEALTH_LABELS, "test": "Kapazitätstest", "idle": "Lagerung prüfen",
-          "weak": "Akkuzustand prüfen", "unlabeled": "Ladungen ohne Nummer"}
+          "weak": "Akkuzustand prüfen"}
 
 
 def intervals(settings):
@@ -67,14 +67,16 @@ def appointment(day, clock, zone):
     return datetime.combine(day, time.fromisoformat(clock), zone).astimezone(timezone.utc)
 
 
-def summary(due):
+def summary(due, t=None):
+    """Push text; t translates the short form (the long form is translated in _send)."""
+    t = t or (lambda text, **args: text.format(**args))
     if len(due) <= 8:
         return "\n".join(x["text"] for x in due)
     cells = {x["cell"] for x in due if x.get("cell")}
     counts = Counter(x.get("level", x["kind"]) for x in due)
-    lines = [f"{len(due)} Hinweise · {len(cells)} verschiedene Akkus mit Nummer"]
-    lines.extend(f"{label}: {counts[k]}" for k, label in LABELS.items() if counts[k])
-    return "\n".join([*lines, "Alle Hinweise im Tab „Erinnerungen“."])
+    lines = [t("{n} Hinweise · {count} verschiedene Akkus mit Nummer", n=len(due), count=len(cells))]
+    lines.extend(f"{t(label)}: {counts[k]}" for k, label in LABELS.items() if counts[k])
+    return "\n".join([*lines, t("Alle Hinweise im Tab „Erinnerungen“.")])
 
 
 class Care:
@@ -165,6 +167,14 @@ class Care:
         state["revision"] = uuid4().hex
         self.mgr.save()
 
+    def done(self, key):
+        if not any(x["key"] == key for x in self.mgr.reminders()):
+            raise ValueError("Dieser Hinweis ist nicht mehr offen.")
+        self.mgr.reminder_done(key)
+        self.state.get("later", {}).pop(key, None)
+        self.state["revision"] = uuid4().hex
+        self.mgr.save()
+
     @callback
     def action(self, event):
         token = self.state.get("token")
@@ -211,7 +221,7 @@ class Care:
         actions = [{"action": f"MC3000_CARE_{token}_{days}", "title": title}
                    for days, title in ((1, "Morgen erinnern"), (7, "7 Tage pausieren"))]
         targets = self.mgr.data["settings"]["reminder_targets"]
-        if self.mgr._send("Akkupflege", summary(due), list(dict.fromkeys(targets)), actions, urgent=False):
+        if self.mgr._send("Akkupflege", summary(due, self.mgr.t), list(dict.fromkeys(targets)), actions, urgent=False):
             state["token"] = token
             for item in due:
                 sent[item["key"]] = now.timestamp()

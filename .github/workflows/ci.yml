@@ -33,6 +33,9 @@ jobs:
         run: |
           node --check custom_components/skyrc_mc3000/frontend/mc3000-card.js
           node --check custom_components/skyrc_mc3000/frontend/mc3000-panel.js
+          node --check custom_components/skyrc_mc3000/frontend/mc3000-i18n.js
+          node tools/i18n/check_msg.mjs
+          python scripts/check_translations.py --check
           for guide in custom_components/skyrc_mc3000/frontend/mc3000-manual*.js; do
             node --check "$guide"
           done

@@ -945,3 +945,113 @@ async def test_error_sync_survives_restart(hass, setup):
     assert nid not in pn._async_get_or_create_notifications(hass)
     # numbers are not reused once all errors are confirmed
     assert mgr._banner("error", "Schacht 2: Zeitlimit.") > bid
+
+
+
+async def test_done_banner_deleted_clears_push(hass, setup):
+    """Deleting the done banner in card or panel removes the push; trimming does not."""
+    mgr = setup.runtime_data
+    calls = []
+    hass.services.async_register("notify", "mobile_app_phone", lambda call: calls.append(call.data))
+    mgr.data["settings"]["notify_targets"] = ["notify.mobile_app_phone"]
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    await _charge_done(hass, setup)
+    await hass.async_block_till_done()
+    done = [b for b in mgr.banners if b["kind"] == "done"][-1]
+    tag = f"skyrc_mc3000_done_{done['id']}"
+    push = [c for c in calls if c.get("data", {}).get("tag") == tag]
+    assert push and push[0]["message"] != "clear_notification"
+    seq = mgr.data["error_seq"]
+    assert seq >= done["id"]  # numbers survive a restart
+    mgr.dismiss_banner(done["id"])
+    await hass.async_block_till_done()
+    assert {"message": "clear_notification", "data": {"tag": tag}} in calls
+    # banners that drop out of the list keep their push
+    calls.clear()
+    for i in range(12):
+        mgr._banner("done", f"Schacht 1 ist fertig ({i}).")
+    mgr.dismiss_banner(done["id"] + 1)  # already trimmed away
+    await hass.async_block_till_done()
+    assert not [c for c in calls if c["message"] == "clear_notification"]
+
+
+async def test_delete_reminder_until_cause_returns(hass, setup):
+    import time as _t
+    mgr = setup.runtime_data
+    # no reminder for charges without ID any more (decision 18.12.2026)
+    assert not any(x["kind"] == "unlabeled" for x in mgr.reminders())
+    # storage check: the interval restarts today
+    mgr.save_cell("AA01", {})
+    code, cell = "AA01", mgr.data["cells"]["AA01"]
+    cell["last_charge_ts"] = cell["created"] = _t.time() - 400 * 86400
+    # capacity test due: the deadline restarts as if tested, measurements stay untouched
+    assert any(x["key"] == f"test:{code}" for x in mgr.reminders())
+    mgr.care.done(f"test:{code}")
+    assert not any(x["key"] == f"test:{code}" for x in mgr.reminders())
+    assert mgr.next_due(cell)["test_ts"] > _t.time() and cell.get("tests", []) == []
+    # storage check (only where an interval is set): restarts today
+    for chem in mgr.data["settings"]["care_intervals"].values():
+        chem["idle"] = chem.get("idle") or 180
+    assert any(x["key"] == f"idle:{code}" for x in mgr.reminders())
+    mgr.care.done(f"idle:{code}")
+    assert not any(x["key"] == f"idle:{code}" for x in mgr.reminders())
+    assert mgr.next_due(cell)["charge_ts"] > _t.time()
+    try:
+        mgr.care.done("idle:GIBTSNICHT")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown reminder accepted")
+
+
+
+async def test_unlabeled_statistics(hass, setup):
+    """Finished runs without battery ID are counted per program; reset starts again."""
+    mgr = setup.runtime_data
+    assert mgr.unlabeled_view()["total"] == 0
+    mgr.data["unlabeled_stats"]["counts"].update({"fast": 2, "charge": 3})
+    view = mgr.unlabeled_view()
+    assert [x["action"] for x in view["rows"]] == ["charge", "fast"]  # program order
+    assert view["rows"][0]["label"] == "Schonend laden" and view["total"] == 5
+    mgr.unlabeled_reset()
+    assert mgr.unlabeled_view()["total"] == 0
+    # a real finished run without ID counts, with an ID it does not
+    await _poll(hass, setup)
+    fake = FakeClient.instances[-1]
+    res = await mgr.start([{"slot": 0, "model": "AA"}], "charge")
+    assert res[0]["ok"], res
+    await _poll(hass, setup)
+    fake.slots[0].capacity_mah = 1800
+    fake.slots[0].status = p.STATUS_DONE
+    await _poll(hass, setup)
+    assert mgr.unlabeled_view()["rows"] == [{"action": "charge", "label": "Schonend laden", "count": 1}]
+
+
+
+async def test_deleted_weak_notice_returns_after_rating_change(hass, setup, monkeypatch):
+    mgr = setup.runtime_data
+    mgr.save_cell("AA01", {})
+    state = {"weak": True, "level": "check"}
+    monkeypatch.setattr(mgr, "_is_weak", lambda code, c: state["weak"])
+    real_view = mgr.cell_view
+    monkeypatch.setattr(mgr, "cell_view", lambda code, c, overview=False: {**real_view(code, c, overview=overview), "level": state["level"]})
+    weak = lambda: any(x["key"] == "weak:AA01" for x in mgr.reminders())  # noqa: E731
+    assert weak()
+    mgr.care.done("weak:AA01")
+    assert not weak()  # same rating: stays deleted
+    state["level"] = "retire"
+    assert weak()  # rating changed: back
+    mgr.care.done("weak:AA01")
+    state.update(weak=False)
+    assert not weak()  # recovered: the deletion is forgotten
+    state.update(weak=True, level="retire")
+    assert weak()  # weak again later: back, even with the same rating as before
+
+
+
+def test_damaged_statistics_start_again():
+    from custom_components.skyrc_mc3000.manager import _stats
+    assert _stats({"since": "gestern", "counts": {"charge": 2, "x": "viel"}})["counts"] == {"charge": 2}
+    assert isinstance(_stats({"since": "gestern", "counts": {}})["since"], int)
+    assert _stats("kaputt")["counts"] == {}

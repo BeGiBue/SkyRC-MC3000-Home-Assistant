@@ -3,9 +3,31 @@
 const D = "skyrc_mc3000";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const date = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString("de-DE", { month: "2-digit", year: "numeric" }) : "–");
-const dt = (ts) => (ts ? new Date(ts * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–");
-const num_de = (n) => Number(n).toLocaleString("de-DE", { maximumFractionDigits: 2 });
+// current language of the panel (set in set hass); German until a file is loaded
+let LANG = null;
+const T = (s, a = null, c = null) => (LANG ? LANG.t(s, a, c) : s && a ? s.replace(/\{(\w+)\}/g, (m, n) => (Object.hasOwn(a, n) ? String(a[n]) : m)) : s);
+const LOC = () => LANG?.locale || "de-DE";
+// finished German text from the integration (labels, notes)
+const M = (s) => (LANG ? LANG.msg(s) : s);
+// a program name from the integration ("Entladen" is "Discharge" here, not the phase)
+// names of the preset battery types are shown translated while unchanged ("Typ|…" entries)
+const TN = (s) => (LANG?.map?.get?.(`Typ|${s}`) ?? s);
+const PM = (s) => (LANG && s ? LANG.t(s, null, "Programm") : s);
+const date = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString(LOC(), { month: "2-digit", year: "numeric" }) : "–");
+const dt = (ts) => (ts ? new Date(ts * 1000).toLocaleString(LOC(), { dateStyle: "short", timeStyle: "short" }) : "–");
+// Texts are German in the code. Other languages come from lang/<code>.json,
+// loaded only when needed (mc3000-i18n.js). German needs no file.
+const fill = (s, a) => (a ? s.replace(/\{(\w+)\}/g, (m, n) => (Object.hasOwn(a, n) ? String(a[n]) : m)) : s);
+const GERMAN = {
+  base: true, lang: "de", locale: "de-DE", decimal: ",",
+  t: (s, a) => (s == null ? s : fill(s, a)), msg: (s) => s,
+  fixed: (v, d) => Number(v).toFixed(d).replace(".", ","),
+};
+const isGerman = (code) => /^de(?:[-_]|$)/i.test(code || "de");
+let i18nModule = null;
+const i18n = () => (i18nModule ??= import(new URL(`./mc3000-i18n.js${new URL(import.meta.url).search}`, import.meta.url).href));
+const loadTranslator = (code) => (isGerman(code) ? Promise.resolve(GERMAN) : i18n().then((m) => m.translator(code)).catch(() => GERMAN));
+const num_de = (n) => Number(n).toLocaleString(LOC(), { maximumFractionDigits: 2 });
 
 const FIELD_LABEL = {
   charge_ma: "Ladestrom (mA)",
@@ -48,17 +70,18 @@ const RULE_LABELS = [
 function dueText(d, short = false) {
   if (!d) return "–";
   const now = Date.now() / 1000;
-  const when = (ts) => (ts <= now ? `<b class="due">jetzt</b>` : date(ts));
+  const now_ = `<b class="due">${esc(T("jetzt"))}</b>`;
+  const when = (ts) => (ts <= now ? now_ : date(ts));
   const parts = [];
-  if (d.charge_ts) parts.push(`Lagerung prüfen ${when(d.charge_ts)}`);
+  if (d.charge_ts) parts.push(`${esc(T("Lagerung prüfen"))} ${when(d.charge_ts)}`);
   if (!d.test_ts) {
-    if (d.test_charges_left != null) parts.push(d.test_charges_left ? `Test nach ${d.test_charges_left} Lad.` : 'Test <b class="due">jetzt</b>');
+    if (d.test_charges_left != null) parts.push(d.test_charges_left ? esc(T("Test nach {n} Lad.", { n: d.test_charges_left })) : `Test ${now_}`);
     return parts.join(short ? " · " : "<br>") || "–";
   }
   let t = `Test ${when(d.test_ts)}`;
-  if (d.test_charges_left === 0) t = `Test <b class="due">jetzt</b>`;
+  if (d.test_charges_left === 0) t = `Test ${now_}`;
   else if (d.test_charges_left != null && d.test_ts > now)
-    t += short ? ` <span class="muted">/ ${d.test_charges_left} Lad.</span>` : ` <span class="muted">oder nach ${d.test_charges_left} ${d.test_charges_left === 1 ? "Ladung" : "Ladungen"}</span>`;
+    t += short ? ` <span class="muted">/ ${esc(T("{n} Lad.", { n: d.test_charges_left }))}</span>` : ` <span class="muted">${esc(T(d.test_charges_left === 1 ? "oder nach {n} Ladung" : "oder nach {n} Ladungen", { n: d.test_charges_left }))}</span>`;
   parts.push(t);
   return parts.join(short ? " · " : "<br>");
 }
@@ -79,7 +102,7 @@ const collator = new Intl.Collator("de",{numeric:true,sensitivity:"base"});
 const percent = c => c.last_test && c.nominal_mah ? 100*c.last_test.mah/c.nominal_mah : c.health_pct;
 const SORTS = {
   code:["Akkunummer", c=>c.code],
-  model:["Akkutyp", c=>c.model_label || c.model],
+  model:["Akkutyp", c=>TN(c.model_label || c.model)],
   level:["Gesundheitszustand", c=>Object.keys(LEVELS).includes(c.level) ? Object.keys(LEVELS).indexOf(c.level) : null],
   ir:["Innenwiderstand", c=>c.ir_mohm],
   mah:["Gemessene Kapazität", c=>c.last_test?.estimated ? null : c.last_test?.mah],
@@ -98,9 +121,9 @@ function sortCells(list, {key,desc}) {
 }
 
 const WEAK_TEXT = {
-  capacity: (c) => `Kapazität bei ${c.health_pct} % der Nennkapazität`,
-  ir_rise: (c) => `Innenwiderstand von ${c.ir_base_mohm} auf ${c.ir_mohm} mΩ gestiegen`,
-  ir_type: (c) => `Innenwiderstand ${c.ir_mohm} mΩ, andere ${c.model_label} liegen bei ${c.ir_type_mohm} mΩ`,
+  capacity: (c) => T("Kapazität bei {pct} % der Nennkapazität", { pct: c.health_pct }),
+  ir_rise: (c) => T("Innenwiderstand von {from} auf {to} mΩ gestiegen", { from: c.ir_base_mohm, to: c.ir_mohm }),
+  ir_type: (c) => T("Innenwiderstand {own} mΩ, andere {type} liegen bei {median} mΩ", { own: c.ir_mohm, type: TN(c.model_label), median: c.ir_type_mohm }),
 };
 
 const CSS = `
@@ -290,13 +313,33 @@ class MC3000Panel extends HTMLElement {
     const language = this._lastLanguage;
     this._hass = h;
     this._lastLanguage = this._language();
+    if (language !== this._language()) {
+      const code = this._language();
+      if (isGerman(code)) {
+        LANG = this._tr = GERMAN;
+        clearTimeout(this._trWait);
+        this._trWait = null;
+      }
+      else {
+        // show nothing for a moment instead of German first
+        clearTimeout(this._trWait);
+        this._trWait = setTimeout(() => { this._trWait = null; if (this.isConnected) this._render(); }, 3000);
+        loadTranslator(code).then((tr) => {
+          if (this._language() !== code) return;
+          LANG = this._tr = tr;
+          clearTimeout(this._trWait);
+          this._trWait = null;
+          if (this.isConnected) this._render();
+        });
+      }
+    }
     if (language !== this._language() || changed) this._closeReset();
     if (language !== this._language() && this._tab === "manual") {
       this._manual = null;
       if (!changed && this.isConnected) this._render();
     }
     const label = this.shadowRoot.querySelector('[data-a="tab"][data-k="manual"]');
-    if (label && language !== this._language()) label.textContent = this._englishGuide() ? "User guide" : "Anleitung";
+    if (label && language !== this._language()) label.textContent = this._t("Anleitung");
     if (!changed && language !== this._language() && this._tab === "settings") this._load(true);
     if (this._card) this._card.hass = h;
     if (changed && this.isConnected) this._connect();
@@ -334,9 +377,9 @@ class MC3000Panel extends HTMLElement {
       ]);
       if (key !== this._loadingKey) return;
       if (cells) {
-        this._sortError = sort ? "" : "Sortierung konnte nicht geladen werden.";
+        this._sortError = sort ? "" : T("Sortierung konnte nicht geladen werden.");
         if (sort) this._sort = sort;
-        this._groupError = groups ? "" : "Ansicht konnte nicht geladen werden.";
+        this._groupError = groups ? "" : T("Ansicht konnte nicht geladen werden.");
         if (groups) {
           this._grouped = groups.grouped;
           this._closedGroups = groups.closed;
@@ -388,32 +431,33 @@ class MC3000Panel extends HTMLElement {
     if (!box) return;
     box.hidden = false;
     box.className = "msg err";
-    box.innerHTML = `${esc(message)} Änderungen bleiben im Formular. <button class="b" data-a="retry-load">Erneut laden</button>`;
+    box.innerHTML = `${esc(message)} ${esc(T("Änderungen bleiben im Formular."))} <button class="b" data-a="retry-load">${esc(T("Erneut laden"))}</button>`;
   }
   _flash(kind, text) {
     const box = this.shadowRoot.querySelector("#feedback");
     if (!box) return;
     box.className = "msg " + kind;
-    box.textContent = text;
+    box.textContent = M(text); // also German messages from the integration
     box.hidden = false;
     clearTimeout(this._mt);
     this._mt = setTimeout(() => { box.hidden = true; }, 5000);
   }
   _render() {
+    if (this._trWait) return; // translation still loading
     this._closeReset();
     const tabs = [
-      ["control", "Lader"],
-      ["cells", "Akkus"],
-      ["types", "Akkutypen"],
-      ["rules", "Programme & Regeln"],
-      ["rem", `Erinnerungen${this._remCount ? " (" + this._remCount + ")" : ""}`],
-      ["settings", "Einstellungen"],
-      ["manual", this._englishGuide() ? "User guide" : "Anleitung"],
+      ["control", T("Lader")],
+      ["cells", T("Akkus")],
+      ["types", T("Akkutypen")],
+      ["rules", T("Programme & Regeln")],
+      ["rem", `${T("Erinnerungen")}${this._remCount ? " (" + this._remCount + ")" : ""}`],
+      ["settings", T("Einstellungen")],
+      ["manual", this._t("Anleitung")],
     ];
     let body = "";
-    if (this._tab === "manual") body = `<div id="manual">${this._englishGuide() ? "Loading guide …" : "Anleitung lädt …"}</div>`;
+    if (this._tab === "manual") body = `<div id="manual">${esc(this._t("Anleitung lädt …"))}</div>`;
     else if (this._err) body = `<div class="msg err">${esc(this._err)}</div>`;
-    else if (this._loading) body = `<p class="muted">Lade …</p>`;
+    else if (this._loading) body = `<p class="muted">${esc(T("Lade …"))}</p>`;
     else if (this._tab === "control" && !this._edit) body = `<div id="ctl"></div>`;
     else if (this._edit) body = this._editor();
     else if (this._tab === "cells") body = this._cellsTab();
@@ -424,8 +468,8 @@ class MC3000Panel extends HTMLElement {
     if (this._tab !== "manual") this._manual = null;
     const feedback = '<div id="feedback" role="status" hidden></div>';
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="Menü">☰</button>` : ""}${tabs
-        .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${l}</button>`)
+      <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="${esc(T("Menü"))}">☰</button>` : ""}${tabs
+        .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${esc(l)}</button>`)
         .join("")}</div>${this._edit ? feedback : ""}</div>
       <div class="wrap"${this._saving && this._edit ? " inert" : ""}>${this._edit ? "" : feedback}${body}</div>`;
     const manual = this.shadowRoot.getElementById("manual");
@@ -440,8 +484,18 @@ class MC3000Panel extends HTMLElement {
     this._mountPlugForm();
   }
 
+  // the guide exists in German and English; other languages read the English one
   _englishGuide() {
-    return this._language().toLowerCase().split("-")[0] === "en";
+    return !isGerman(this._language());
+  }
+  get _L() {
+    return isGerman(this._language()) ? GERMAN : this._tr || GERMAN;
+  }
+  _t(text, args = null, context = null) {
+    return this._L.t(text, args, context);
+  }
+  _message(text) {
+    return this._L.msg(text);
   }
   async _showManual(slot) {
     try {
@@ -458,7 +512,7 @@ class MC3000Panel extends HTMLElement {
         this._upgradeCards();
       }
     } catch (error) {
-      slot.textContent = this._englishGuide() ? "Could not load the guide. Reload the page." : "Anleitung konnte nicht geladen werden. Lade die Seite neu.";
+      slot.textContent = this._t("Anleitung konnte nicht geladen werden. Lade die Seite neu.");
       console.error("MC3000", error);
     }
   }
@@ -496,8 +550,8 @@ class MC3000Panel extends HTMLElement {
     if (!this._plugBox) {
       const box = document.createElement("div");
       box.className = "plugbox";
-      const field = (key, label, ph) => `<label class="f">${label}
-          <div class="pq" data-k="${key}"><input class="pqi" type="search" autocomplete="off" placeholder="${ph}"><div class="pql" hidden></div></div></label>`;
+      const field = (key, label, ph) => `<label class="f">${esc(T(label))}
+          <div class="pq" data-k="${key}"><input class="pqi" type="search" autocomplete="off" placeholder="${esc(T(ph))}"><div class="pql" hidden></div></div></label>`;
       box.innerHTML = `${field("plug_switch", "Steckdose oder Schalter", "Name, Raum oder Entität suchen")}
         ${field("plug_power", "Leistung (optional)", "Sensor suchen")}
         ${field("plug_energy", "Energie (optional)", "Sensor suchen")}
@@ -593,7 +647,7 @@ class MC3000Panel extends HTMLElement {
       .slice(0, 8);
     list.innerHTML = hits.length
       ? hits.map((c) => `<button type="button" data-e="${esc(c.e)}"><b>${esc(c.name)}</b><span>${esc(c.e)}${c.sub ? ` · ${esc(c.sub)}` : ""}</span></button>`).join("")
-      : `<div class="muted" style="padding:8px 10px">Nichts gefunden</div>`;
+      : `<div class="muted" style="padding:8px 10px">${esc(T("Nichts gefunden"))}</div>`;
     list.hidden = false;
   }
 
@@ -601,7 +655,7 @@ class MC3000Panel extends HTMLElement {
   _plugGuess(eid) {
     const h = this._hass;
     const dev = h.entities?.[eid]?.device_id;
-    if (!dev) return { power: "", energy: "", note: "Der Schalter gehört zu keinem Gerät. Leistung und Energie bitte selbst wählen, falls vorhanden." };
+    if (!dev) return { power: "", energy: "", note: T("Der Schalter gehört zu keinem Gerät. Leistung und Energie bitte selbst wählen, falls vorhanden.") };
     const sib = Object.values(h.entities || {})
       .filter((x) => x.device_id === dev && h.states[x.entity_id])
       .map((x) => h.states[x.entity_id]);
@@ -612,12 +666,12 @@ class MC3000Panel extends HTMLElement {
       const total = energy.filter((st) => st.attributes.state_class === "total_increasing");
       if (total.length === 1) energy = total;
     }
-    const part = (list, none, many) => (list.length === 1 ? "" : list.length ? `${list.length} ${many}, bitte wählen` : none);
-    const notes = [part(power, "keine Leistungsmessung", "Leistungssensoren"), part(energy, "kein Energiezähler", "Energiezähler")].filter(Boolean);
+    const part = (list, none, many) => (list.length === 1 ? "" : list.length ? T(many, { n: list.length }) : T(none));
+    const notes = [part(power, "keine Leistungsmessung", "{n} Leistungssensoren, bitte wählen"), part(energy, "kein Energiezähler", "{n} Energiezähler, bitte wählen")].filter(Boolean);
     return {
       power: power.length === 1 ? power[0].entity_id : "",
       energy: energy.length === 1 ? energy[0].entity_id : "",
-      note: notes.length ? `Am Gerät: ${notes.join(", ")}.` : "Leistung und Energie am Gerät gefunden und eingetragen.",
+      note: notes.length ? T("Am Gerät: {notes}.", { notes: notes.join(", ") }) : T("Leistung und Energie am Gerät gefunden und eingetragen."),
     };
   }
 
@@ -650,7 +704,7 @@ class MC3000Panel extends HTMLElement {
     const slot = this.shadowRoot.getElementById("ctl");
     if (!slot) return;
     if (!customElements.get("mc3000-card")) {
-      slot.innerHTML = `<p class="muted">Die Ladersteuerung lädt noch. Falls sie nicht erscheint, Seite neu laden.</p>`;
+      slot.innerHTML = `<p class="muted">${esc(T("Die Ladersteuerung lädt noch. Falls sie nicht erscheint, Seite neu laden."))}</p>`;
       customElements.whenDefined("mc3000-card").then(() => this._render());
       return;
     }
@@ -659,7 +713,7 @@ class MC3000Panel extends HTMLElement {
       this._card.addEventListener("reminder-count", ({detail}) => {
         this._remCount = detail;
         const button = this.shadowRoot.querySelector('[data-a="tab"][data-k="rem"]');
-        if (button) button.textContent = detail ? `Erinnerungen (${detail})` : "Erinnerungen";
+        if (button) button.textContent = detail ? `${T("Erinnerungen")} (${detail})` : T("Erinnerungen");
       });
       this._card.setConfig({ panel:true, ...(this._entry ? { entry_id: this._entry } : {}) });
     }
@@ -681,11 +735,11 @@ class MC3000Panel extends HTMLElement {
   _typesTab() {
     if (!this._types) this._types = JSON.parse(JSON.stringify(this._cfg.types));
     const chems = this._cfg.chem_labels || {};
-    let h = `<div class="card"><h2>Akkutypen</h2>
-      <p class="muted">Das Kürzel steht auf dem Aufkleber vor der Nummer, z. B. EneAA07. Endet es auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Die Kapazität ist der Startwert für neue Akkus dieses Typs. Typen, zu denen es schon Akkus gibt, lassen sich umbenennen, aber nicht löschen und nicht im Kürzel oder Akkuchemie ändern.</p>
-      <p class="muted">„NiMH (Eneloop-Typ)“ ist für Akkus mit geringer Selbstentladung wie Eneloop und LADDA, „NiMH“ für herkömmliche NiMH-Akkus.</p>
-      <p class="muted">Max. Ladestrom aus dem Datenblatt begrenzt alle Ladestufen (der MC3000 schafft höchstens 3000 mA). Testende ist die Spannung, bis zu der der Kapazitätstest entlädt. Leer lassen heißt: Wert aus „Programme &amp; Regeln“.</p>
-      <table class="stack"><tr><th>Kürzel</th><th>Bezeichnung</th><th>Akkuchemie</th><th>Kapazität (mAh)</th><th>Max. Ladestrom (mA)</th><th>Testende (mV)</th><th>Akkus</th><th></th></tr>`;
+    let h = `<div class="card"><h2>${esc(T("Akkutypen"))}</h2>
+      <p class="muted">${esc(T("Das Kürzel steht auf dem Aufkleber vor der Nummer, z. B. EneAA07. Endet es auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Die Kapazität ist der Startwert für neue Akkus dieses Typs. Typen, zu denen es schon Akkus gibt, lassen sich umbenennen, aber nicht löschen und nicht im Kürzel oder Akkuchemie ändern."))}</p>
+      <p class="muted">${esc(T("„NiMH (Eneloop-Typ)“ ist für Akkus mit geringer Selbstentladung wie Eneloop und LADDA, „NiMH“ für herkömmliche NiMH-Akkus."))}</p>
+      <p class="muted">${esc(T("Max. Ladestrom aus dem Datenblatt begrenzt alle Ladestufen (der MC3000 schafft höchstens 3000 mA). Testende ist die Spannung, bis zu der der Kapazitätstest entlädt. Leer lassen heißt: Wert aus „Programme & Regeln“."))}</p>
+      <table class="stack"><tr><th>${esc(T("Kürzel"))}</th><th>${esc(T("Bezeichnung"))}</th><th>${esc(T("Akkuchemie"))}</th><th>${esc(T("Kapazität (mAh)"))}</th><th>${esc(T("Max. Ladestrom (mA)"))}</th><th>${esc(T("Testende (mV)"))}</th><th>${esc(T("Akkus"))}</th><th></th></tr>`;
     const groups = this._cfg.chem_groups || {};
     this._types.forEach((t, i) => {
       const used = t.used > 0;
@@ -693,35 +747,35 @@ class MC3000Panel extends HTMLElement {
       // or unused types of it are hidden (and kept when saving)
       if (!used && groups[t.chem] && !this._chemOn(groups[t.chem])) return;
       h += `<tr>
-        <td data-label="Kürzel"><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
-        <td data-label="Bezeichnung"><input data-t="${i}.label" value="${esc(t.label)}" style="width:150px"></td>
-        <td data-label="Akkuchemie" class="full"><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
+        <td data-label="${esc(T("Kürzel"))}"><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
+        <td data-label="${esc(T("Bezeichnung"))}"><input data-t="${i}.label" value="${esc(TN(t.label))}" style="width:150px"></td>
+        <td data-label="${esc(T("Akkuchemie"))}" class="full"><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
           .filter(([k]) => k === t.chem || this._chemOn(groups[k]))
-          .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(l)}</option>`)
+          .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(M(l))}</option>`)
           .join("")}</select></td>
-        <td data-label="Kapazität (mAh)"><input type="number" step="10" min="0" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
-        <td data-label="Max. Ladestrom (mA)"><input type="number" data-t="${i}.max_ma" value="${t.max_ma ?? ""}" placeholder="3000" style="width:80px"></td>
-        <td data-label="Testende (mV)"><input type="number" data-t="${i}.test_cut_mv" value="${t.test_cut_mv ?? ""}" placeholder="Regel" style="width:80px"></td>
-        <td data-label="Akkus">${t.used || 0}${t.numbered === false ? ` <span class="muted">(nur ohne Nr.)</span>` : ""}</td>
-        <td class="act"><button class="b" data-a="prog-open" data-i="${i}" aria-expanded="${this._progType === i}">Programme${this._ownCount(t) ? ` (${this._ownCount(t)} eigene)` : ""}</button>
-          ${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
+        <td data-label="${esc(T("Kapazität (mAh)"))}"><input type="number" step="10" min="0" data-t="${i}.mah" value="${t.mah}" style="width:80px"></td>
+        <td data-label="${esc(T("Max. Ladestrom (mA)"))}"><input type="number" data-t="${i}.max_ma" value="${t.max_ma ?? ""}" placeholder="3000" style="width:80px"></td>
+        <td data-label="${esc(T("Testende (mV)"))}"><input type="number" data-t="${i}.test_cut_mv" value="${t.test_cut_mv ?? ""}" placeholder="${esc(T("Regel"))}" style="width:80px"></td>
+        <td data-label="${esc(T("Akkus"))}">${t.used || 0}${t.numbered === false ? ` <span class="muted">${esc(T("(nur ohne Nr.)"))}</span>` : ""}</td>
+        <td class="act"><button class="b" data-a="prog-open" data-i="${i}" aria-expanded="${this._progType === i}">${esc(T("Programme"))}${this._ownCount(t) ? ` ${esc(T("({n} eigene)", { n: this._ownCount(t) }))}` : ""}</button>
+          ${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">${esc(T("Entfernen"))}</button>`}</td></tr>`;
     });
-    h += `</table><div class="bar" style="margin-top:12px"><button class="b" data-a="type-add">Typ hinzufügen</button>
-      <span style="flex:1"></span><button class="b" data-a="types-reset">Verwerfen</button><button class="b p" data-a="types-save">Speichern</button></div>${
+    h += `</table><div class="bar" style="margin-top:12px"><button class="b" data-a="type-add">${esc(T("Typ hinzufügen"))}</button>
+      <span style="flex:1"></span><button class="b" data-a="types-reset">${esc(T("Verwerfen"))}</button><button class="b p" data-a="types-save">${esc(T("Speichern"))}</button></div>${
       this._progType == null || !this._types[this._progType] ? this._askBox() : ""}</div>`;
     if (this._progType != null && this._types[this._progType]) h += this._programsCard(this._progType);
     const backup = this._cfg.override_backup || [];
     if (backup.length) {
-      h += `<div class="card"><h2>Frühere Werte je Akku</h2>
-        <p class="muted">Bis Version 1.5 gab es feste Werte je Akku. Sie werden nicht mehr verwendet. Übertrage sie bei Bedarf in die Programme des Akkutyps. Die Liste bleibt, bis du sie löschst.</p>
-        <table class="stack"><tr><th>Akku</th><th>Akkutyp</th><th>Kapazität (mAh)</th><th>Programm</th><th>Werte</th></tr>`;
+      h += `<div class="card"><h2>${esc(T("Frühere Werte je Akku"))}</h2>
+        <p class="muted">${esc(T("Bis Version 1.5 gab es feste Werte je Akku. Sie werden nicht mehr verwendet. Übertrage sie bei Bedarf in die Programme des Akkutyps. Die Liste bleibt, bis du sie löschst."))}</p>
+        <table class="stack"><tr><th>${esc(T("Akku"))}</th><th>${esc(T("Akkutyp"))}</th><th>${esc(T("Kapazität (mAh)"))}</th><th>${esc(T("Programm"))}</th><th>${esc(T("Werte"))}</th></tr>`;
       for (const b of backup)
-        h += `<tr><td data-label="Akku">${esc(b.code)}</td><td data-label="Akkutyp">${esc(b.model)}</td><td data-label="Kapazität (mAh)">${esc(b.capacity_mah ?? "–")}</td>
-          <td data-label="Programm">${esc(b.action_label)}</td><td data-label="Werte">${Object.entries(b.values)
-            .map(([k, v]) => `${esc(FIELD_LABEL[k] || k)}: ${esc(v)}`).join(", ")}</td></tr>`;
+        h += `<tr><td data-label="${esc(T("Akku"))}">${esc(b.code)}</td><td data-label="${esc(T("Akkutyp"))}">${esc(b.model)}</td><td data-label="${esc(T("Kapazität (mAh)"))}">${esc(b.capacity_mah ?? "–")}</td>
+          <td data-label="${esc(T("Programm"))}">${esc(PM(b.action_label))}</td><td data-label="${esc(T("Werte"))}">${Object.entries(b.values)
+            .map(([k, v]) => `${esc(FIELD_LABEL[k] ? T(FIELD_LABEL[k]) : k)}: ${esc(v)}`).join(", ")}</td></tr>`;
       h += `</table><div class="bar" style="margin-top:12px">${this._backupConfirm
-        ? `<span class="muted">Die Werte sind danach endgültig weg.</span><button class="b d" data-a="backup-clear-yes">Wirklich löschen</button><button class="b" data-a="backup-clear-no">Abbrechen</button>`
-        : `<button class="b d" data-a="backup-clear">Liste löschen</button>`}</div></div>`;
+        ? `<span class="muted">${esc(T("Die Werte sind danach endgültig weg."))}</span><button class="b d" data-a="backup-clear-yes">${esc(T("Wirklich löschen"))}</button><button class="b" data-a="backup-clear-no">${esc(T("Abbrechen"))}</button>`
+        : `<button class="b d" data-a="backup-clear">${esc(T("Liste löschen"))}</button>`}</div></div>`;
     }
     return h;
   }
@@ -730,7 +784,7 @@ class MC3000Panel extends HTMLElement {
   _progMa(t, key, v) {
     const ma = Math.max(50, Math.round((Number(v) * Number(t.mah)) / 50) * 50);  // sent in 50 mA steps
     const cap = key === "rate_c" ? Math.min(3000, Number(t.max_ma) || 3000) : 2000;
-    return ma > cap ? `${ma} mA, gesendet höchstens ${cap} mA` : `${ma} mA`;
+    return ma > cap ? T("{ma} mA, gesendet höchstens {cap} mA", { ma, cap }) : `${ma} mA`;
   }
 
   _ownCount(t) {
@@ -745,49 +799,49 @@ class MC3000Panel extends HTMLElement {
     const own = this._ownCount(t) > 0;
     const state = (k) => (progs[k]?.values ? "own" : progs[k]?.std || !own ? "std" : "off");
     const choices = { cycle_mode: RULE_CHOICES.cycle_mode, breakin_mode: RULE_CHOICES.breakin_mode };
-    let h = `<div class="card" id="prog-card"><h2>Programme · ${esc(t.label || t.key)}</h2>
-      <p class="muted">Ohne eigenes Programm gelten alle Standardprogramme der Akkuchemie. Sobald es ein eigenes Programm gibt, bietet dieser Typ nur noch seine eigenen und die ausdrücklich übernommenen Standardprogramme an. Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms und ändert sich danach nur, wenn du es bearbeitest. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Max. Ladestrom des Typs bleibt die Obergrenze.</p>`;
-    if (fns.length === 0) h += `<p class="muted">Erst speichern, dann lassen sich Programme festlegen.</p>`;
-    if (t.breakin_note) h += `<p class="muted">Break-in wird für diesen Akkutyp nicht angeboten. ${esc(t.breakin_note)}.</p>`;
+    let h = `<div class="card" id="prog-card"><h2>${esc(T("Programme"))} · ${esc(TN(t.label) || t.key)}</h2>
+      <p class="muted">${esc(T("Ohne eigenes Programm gelten alle Standardprogramme der Akkuchemie. Sobald es ein eigenes Programm gibt, bietet dieser Typ nur noch seine eigenen und die ausdrücklich übernommenen Standardprogramme an. Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms und ändert sich danach nur, wenn du es bearbeitest. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Max. Ladestrom des Typs bleibt die Obergrenze."))}</p>`;
+    if (fns.length === 0) h += `<p class="muted">${esc(T("Erst speichern, dann lassen sich Programme festlegen."))}</p>`;
+    if (t.breakin_note) h += `<p class="muted">${esc(T("Break-in wird für diesen Akkutyp nicht angeboten."))} ${esc(M(t.breakin_note))}.</p>`;
     if (own) {
       const off = fns.filter((f) => state(f.key) === "off");
       if (off.length)
-        h += `<div role="alert" class="msg warn">Nicht angeboten${t.used ? ` für ${t.used} Akku${t.used === 1 ? "" : "s"}` : ""}: ${off.map((f) => esc(f.label)).join(", ")}.${
-          off.some((f) => f.key === "test") ? " Ohne Kapazitätstest entfallen auch Testvorschlag und Test-Erinnerung." : ""}
-          <button class="b" data-a="prog-adopt" data-i="${i}">Übrige Standardprogramme übernehmen</button></div>`;
+        h += `<div role="alert" class="msg warn">${esc(T(!t.used ? "Nicht angeboten: {list}." : t.used === 1 ? "Nicht angeboten für 1 Akku: {list}." : "Nicht angeboten für {n} Akkus: {list}.", { n: t.used, list: off.map((f) => PM(f.label)).join(", ") }))}${
+          off.some((f) => f.key === "test") ? esc(T(" Ohne Kapazitätstest entfallen auch Testvorschlag und Test-Erinnerung.")) : ""}
+          <button class="b" data-a="prog-adopt" data-i="${i}">${esc(T("Übrige Standardprogramme übernehmen"))}</button></div>`;
     }
     const sameChem = this._types.map((x, j) => [x, j]).filter(([x, j]) => j !== i && x.chem === t.chem && x.key);
     for (const f of fns) {
       const st = state(f.key);
-      h += `<div class="prog"><h3>${esc(f.label)}</h3><label class="f">Angebot<select data-pm="${i}.${f.key}">
-        <option value="std" ${st === "std" ? "selected" : ""}>Standardprogramm</option>
-        <option value="own" ${st === "own" ? "selected" : ""}>Eigenes Programm</option>
-        ${own ? `<option value="off" ${st === "off" ? "selected" : ""}>Nicht anbieten</option>` : ""}</select></label>`;
+      h += `<div class="prog"><h3>${esc(PM(f.label))}</h3><label class="f">${esc(T("Angebot"))}<select data-pm="${i}.${f.key}">
+        <option value="std" ${st === "std" ? "selected" : ""}>${esc(T("Standardprogramm"))}</option>
+        <option value="own" ${st === "own" ? "selected" : ""}>${esc(T("Eigenes Programm"))}</option>
+        ${own ? `<option value="off" ${st === "off" ? "selected" : ""}>${esc(T("Nicht anbieten"))}</option>` : ""}</select></label>`;
       if (st === "own") {
         const p = progs[f.key];
-        h += `<div class="grid"><label class="f">Name<input maxlength="40" data-pn="${i}.${f.key}" value="${esc(p.name)}"></label>`;
+        h += `<div class="grid"><label class="f">${esc(T("Name"))}<input maxlength="40" data-pn="${i}.${f.key}" value="${esc(p.name)}"></label>`;
         for (const fd of f.fields) {
           const v = p.values[fd.key] ?? "";
           h += choices[fd.key]
-            ? `<label class="f">${esc(fd.label)}<select data-pf="${i}.${f.key}.${fd.key}">${Object.entries(choices[fd.key])
-                .map(([cv, ct]) => `<option value="${cv}" ${Number(v) === Number(cv) ? "selected" : ""}>${esc(ct)}</option>`).join("")}</select></label>`
-            : `<label class="f">${esc(fd.label)} <span class="muted">${num_de(fd.min)}–${num_de(fd.max)}${
-                fd.key.endsWith("_c") && Number(t.mah) > 0 && v !== "" ? ` · bei ${t.mah} mAh ${this._progMa(t, fd.key, v)}` : ""}</span><input type="number" step="any" data-pf="${i}.${f.key}.${fd.key}" value="${esc(v)}"></label>`;
+            ? `<label class="f">${esc(M(fd.label))}<select data-pf="${i}.${f.key}.${fd.key}">${Object.entries(choices[fd.key])
+                .map(([cv, ct]) => `<option value="${cv}" ${Number(v) === Number(cv) ? "selected" : ""}>${esc(T(ct))}</option>`).join("")}</select></label>`
+            : `<label class="f">${esc(M(fd.label))} <span class="muted">${num_de(fd.min)}–${num_de(fd.max)}${
+                fd.key.endsWith("_c") && Number(t.mah) > 0 && v !== "" ? ` · ${esc(T("bei {mah} mAh {ma}", { mah: t.mah, ma: this._progMa(t, fd.key, v) }))}` : ""}</span><input type="number" step="any" data-pf="${i}.${f.key}.${fd.key}" value="${esc(v)}"></label>`;
         }
-        if (f.key === "breakin") h += `<p class="muted">Ströme nach Norm IEC 61951 fest. Entladeschluss 1000 mV entspricht der Norm, einstellbar von 900 bis 1100 mV.</p>`;
+        if (f.key === "breakin") h += `<p class="muted">${esc(T("Ströme nach Norm IEC 61951 fest. Entladeschluss 1000 mV entspricht der Norm, einstellbar von 900 bis 1100 mV."))}</p>`;
         h += `</div><div class="bar">`;
         const targets = fns.filter((g) => g.key !== f.key);
         if (targets.length)
-          h += `<label class="f">Als Vorlage für<select data-pcopy="${i}.${f.key}"><option value="">–</option>${targets
-            .map((g) => `<option value="${g.key}">${esc(g.label)}</option>`).join("")}</select></label>`;
+          h += `<label class="f">${esc(T("Als Vorlage für"))}<select data-pcopy="${i}.${f.key}"><option value="">–</option>${targets
+            .map((g) => `<option value="${g.key}">${esc(PM(g.label))}</option>`).join("")}</select></label>`;
         if (sameChem.length)
-          h += `<label class="f">Kopieren nach Akkutyp<select data-ptype="${i}.${f.key}"><option value="">–</option>${sameChem
+          h += `<label class="f">${esc(T("Kopieren nach Akkutyp"))}<select data-ptype="${i}.${f.key}"><option value="">–</option>${sameChem
             .map(([x, j]) => `<option value="${j}">${esc(x.label || x.key)}</option>`).join("")}</select></label>`;
         h += `</div>`;
       }
       h += `</div>`;
     }
-    return h + this._askBox() + `<div class="bar" style="margin-top:12px"><span style="flex:1"></span><button class="b" data-a="prog-open" data-i="${i}">Schließen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
+    return h + this._askBox() + `<div class="bar" style="margin-top:12px"><span style="flex:1"></span><button class="b" data-a="prog-open" data-i="${i}">${esc(T("Schließen"))}</button><button class="b p" data-a="types-save">${esc(T("Speichern"))}</button></div></div>`;
   }
 
   /* ------------------------------------------------------------- cells */
@@ -814,7 +868,7 @@ class MC3000Panel extends HTMLElement {
       hass.callWS({type:"frontend/set_user_data",key:SORT_KEY,value})
     ).catch(()=>{
       if (this._sort !== value) return;
-      this._sortError = "Sortierung nicht gespeichert. Prüfe die Verbindung und wähle erneut.";
+      this._sortError = T("Sortierung nicht gespeichert. Prüfe die Verbindung und wähle erneut.");
       const note = this.shadowRoot.querySelector("#sort-error");
       if (note) note.textContent = this._sortError;
     });
@@ -822,9 +876,9 @@ class MC3000Panel extends HTMLElement {
 
   _sortNote(c) {
     let text;
-    if (this._sort.key === "used") text = c.last_used ? dt(c.last_used) : "Noch kein Abschluss";
-    if (this._sort.key === "mah") text = c.last_test && !c.last_test.estimated ? c.last_test.mah+" mAh gemessen" : "Keine direkte Messung";
-    if (this._sort.key === "level") text = LEVELS[c.level] || "Bewertung noch nicht möglich";
+    if (this._sort.key === "used") text = c.last_used ? dt(c.last_used) : T("Noch kein Abschluss");
+    if (this._sort.key === "mah") text = c.last_test && !c.last_test.estimated ? T("{mah} mAh gemessen", { mah: c.last_test.mah }) : T("Keine direkte Messung");
+    if (this._sort.key === "level") text = T(LEVELS[c.level] || "Bewertung noch nicht möglich");
     return text ? `<div class="muted">${esc(text)}</div>` : "";
   }
 
@@ -837,8 +891,8 @@ class MC3000Panel extends HTMLElement {
     const running = c.code in (this._active || {});
     const state = c.weak ? "schwach" : !c.last_test ? "kein Test" : c.last_test.estimated ? "Schätzung" : "ok";
     return `<span style="display:inline-flex;flex-direction:column;gap:6px;align-items:start">
-      ${running ? `<span class="tag t-run">Schacht ${this._active[c.code]+1}</span>` : ""}
-      <span class="tag ${c.weak ? "t-weak" : state === "ok" ? "t-ok" : "muted"}">${state}</span></span>`;
+      ${running ? `<span class="tag t-run">${esc(T("Schacht"))} ${this._active[c.code]+1}</span>` : ""}
+      <span class="tag ${c.weak ? "t-weak" : state === "ok" ? "t-ok" : "muted"}">${esc(T(state))}</span></span>`;
   }
 
   _advice(c) {
@@ -846,54 +900,54 @@ class MC3000Panel extends HTMLElement {
     if (!a) return "";
     const ram = a.chemistry === "ram";
     const last = ram ? null : c.last_test;
-    const fmt = n => n == null ? "–" : n.toLocaleString("de-DE",{maximumFractionDigits:2});
+    const fmt = n => n == null ? "–" : n.toLocaleString(LOC(),{maximumFractionDigits:2});
     const diff = (value,ref) => value && ref ? ` (${value>ref?"+":""}${fmt((value/ref-1)*100)} %)` : "";
     const [color,title,next] = {
-      retire:["#ca3636","Ausmustern empfohlen","Zwei niedrige Tests und wiederholt hoher Innenwiderstand sprechen für deutlichen Leistungsverlust. Nimm den Akku aus dem regulären Einsatz und gib ihn bei einer Batteriesammelstelle ab."],
-      check:["#dd7617","Nachprüfung empfohlen",a.warning
-        ? "Prüfe die Kontakte. Vergleiche den Innenwiderstand bei ähnlicher Temperatur und ähnlichem Ladezustand."
-        : "Bestätige den niedrigen Wert bei gleicher Temperatur und mit demselben Testprogramm, sofern der Akku intakt ist."],
-      limited:["#d2ad12","Eingeschränkt verwendbar","Zwei vergleichbare Tests liegen unter der Grenze." + (a.comparable_ir ? " Für Geräte mit geringer Last kommt eine intakte Zelle noch infrage." : " Ohne Widerstandsvergleich lässt sich die Belastbarkeit nicht einschätzen.")],
-      unknown:["#858990","Bewertung noch nicht möglich",ram ? "Für RAM gibt es keinen Kapazitätstest. Die Lademenge sagt nichts über die entnehmbare Kapazität aus." :
-        !last ? "Ein direkt gemessener Kapazitätstest fehlt." : last.estimated ? "Eine Schätzung reicht für die Bewertung nicht aus." : "Für den Widerstandsvergleich fehlen Messwerte."],
-      normal:["#24864c","Unauffällig","Die Messwerte geben derzeit keinen Hinweis auf Leistungsverlust. Das ist keine Freigabe für Hochstrombetrieb."]
+      retire:["#ca3636",T("Ausmustern empfohlen"),T("Zwei niedrige Tests und wiederholt hoher Innenwiderstand sprechen für deutlichen Leistungsverlust. Nimm den Akku aus dem regulären Einsatz und gib ihn bei einer Batteriesammelstelle ab.")],
+      check:["#dd7617",T("Nachprüfung empfohlen"),a.warning
+        ? T("Prüfe die Kontakte. Vergleiche den Innenwiderstand bei ähnlicher Temperatur und ähnlichem Ladezustand.")
+        : T("Bestätige den niedrigen Wert bei gleicher Temperatur und mit demselben Testprogramm, sofern der Akku intakt ist.")],
+      limited:["#d2ad12",T("Eingeschränkt verwendbar"),T("Zwei vergleichbare Tests liegen unter der Grenze.") + (a.comparable_ir ? T(" Für Geräte mit geringer Last kommt eine intakte Zelle noch infrage.") : T(" Ohne Widerstandsvergleich lässt sich die Belastbarkeit nicht einschätzen."))],
+      unknown:["#858990",T("Bewertung noch nicht möglich"),ram ? T("Für RAM gibt es keinen Kapazitätstest. Die Lademenge sagt nichts über die entnehmbare Kapazität aus.") :
+        !last ? T("Ein direkt gemessener Kapazitätstest fehlt.") : last.estimated ? T("Eine Schätzung reicht für die Bewertung nicht aus.") : T("Für den Widerstandsvergleich fehlen Messwerte.")],
+      normal:["#24864c",T("Unauffällig"),T("Die Messwerte geben derzeit keinen Hinweis auf Leistungsverlust. Das ist keine Freigabe für Hochstrombetrieb.")]
     }[a.level];
     const hint = {
-      ni:"Nach längerer Lagerung kann ein einzelner Test niedrig ausfallen.",
-      nicd:"Nach längerer Lagerung kann ein einzelner Test niedrig ausfallen.",
-      life:"Die Ruhespannung allein zeigt die Restkapazität nicht zuverlässig.",
-      lto:"Die Ruhespannung allein zeigt die Restkapazität nicht zuverlässig.",
-      nizn:"Vergleiche nur typgerechte NiZn-Tests.", naion:"Vergleiche nur typgerechte Na-Ion-Tests."
+      ni:T("Nach längerer Lagerung kann ein einzelner Test niedrig ausfallen."),
+      nicd:T("Nach längerer Lagerung kann ein einzelner Test niedrig ausfallen."),
+      life:T("Die Ruhespannung allein zeigt die Restkapazität nicht zuverlässig."),
+      lto:T("Die Ruhespannung allein zeigt die Restkapazität nicht zuverlässig."),
+      nizn:T("Vergleiche nur typgerechte NiZn-Tests."), naion:T("Vergleiche nur typgerechte Na-Ion-Tests.")
     }[a.chemistry];
     const info = {
-      current:"Mindestens ein Strom weicht um mehr als 10 % ab. Die beiden Tests sind nur eingeschränkt vergleichbar.",
-      settings:"Die Programmeinstellungen unterscheiden sich. Die beiden Tests sind nur eingeschränkt vergleichbar.",
-      legacy:"Ältere Testbedingungen sind unvollständig. Der Vergleich setzt dasselbe Messprogramm voraus.",
-      matched:"Die gespeicherten Programmeinstellungen sind vergleichbar."
+      current:T("Mindestens ein Strom weicht um mehr als 10 % ab. Die beiden Tests sind nur eingeschränkt vergleichbar."),
+      settings:T("Die Programmeinstellungen unterscheiden sich. Die beiden Tests sind nur eingeschränkt vergleichbar."),
+      legacy:T("Ältere Testbedingungen sind unvollständig. Der Vergleich setzt dasselbe Messprogramm voraus."),
+      matched:T("Die gespeicherten Programmeinstellungen sind vergleichbar.")
     }[a.comparison];
     const n = Math.min(3,a.ir_count);
-    const count = a.ir_count === 1 ? "1 Messung" : a.ir_count+" Messungen";
-    const required = a.required === 1 ? "Ein Treffer genügt." : "Erforderlich sind "+a.required+" Treffer unter den letzten 3 Messungen.";
+    const count = a.ir_count === 1 ? T("1 Messung") : T("{n} Messungen", { n: a.ir_count });
+    const required = a.required === 1 ? T("Ein Treffer genügt.") : T("Erforderlich sind {n} Treffer unter den letzten 3 Messungen.", { n: a.required });
     return `<div class="card" id="advice" style="border-left:5px solid ${color}">
       <h2>${title}</h2>
-      <p>${a.low ? "Weniger Kapazität verkürzt die Laufzeit. " : ""}${a.warning ? "Hoher Innenwiderstand kann unter Last zu Spannungseinbruch und Wärme führen. " : ""}${next}</p>
-      <p><b>Bei Schäden sofort aufhören.</b> Bei Beschädigung, Aufblähen, Auslaufen oder ungewöhnlicher Hitze weder verwenden noch laden oder testen. Vor dem Transport die Rücknahmestelle kontaktieren. Kein Hausmüll.</p>
-      <h3>Kapazität und Zyklen</h3>
-      <p>Nennkapazität ${fmt(a.nominal)} mAh · ${fmt(c.cycles)} ${c.cycles === 1 ? "Zyklus" : "Zyklen"}<br>
-      ${ram ? "RAM · kein Kapazitätstest verfügbar" : last ? `Letzter Test ${dt(last.ts)} · ${fmt(last.mah)} mAh${last.estimated ? " (geschätzt)" : ""} · ${fmt(a.percent)} %<br>
-      Änderung seit dem ersten Test ${a.change == null ? "noch offen" : (a.change>0?"+":"")+fmt(a.change)+" mAh"+(c.tests[0].estimated ? " (erster Wert geschätzt)" : "")}` : "Noch kein Kapazitätstest"}
-      ${ram ? "" : `<br>Grenze ${a.limit} % · für den Vergleich auf ganze Prozent gerundet`}</p>
+      <p>${a.low ? T("Weniger Kapazität verkürzt die Laufzeit.") + " " : ""}${a.warning ? T("Hoher Innenwiderstand kann unter Last zu Spannungseinbruch und Wärme führen.") + " " : ""}${next}</p>
+      <p><b>${esc(T("Bei Schäden sofort aufhören."))}</b> ${esc(T("Bei Beschädigung, Aufblähen, Auslaufen oder ungewöhnlicher Hitze weder verwenden noch laden oder testen. Vor dem Transport die Rücknahmestelle kontaktieren. Kein Hausmüll."))}</p>
+      <h3>${esc(T("Kapazität und Zyklen"))}</h3>
+      <p>${T("Nennkapazität {mah} mAh", { mah: fmt(a.nominal) })} · ${T(c.cycles === 1 ? "{n} Zyklus" : "{n} Zyklen", { n: fmt(c.cycles) })}<br>
+      ${ram ? T("RAM · kein Kapazitätstest verfügbar") : last ? `${T("Letzter Test {when}", { when: dt(last.ts) })} · ${fmt(last.mah)} mAh${last.estimated ? " " + T("(geschätzt)") : ""} · ${fmt(a.percent)} %<br>
+      ${T("Änderung seit dem ersten Test")} ${a.change == null ? T("noch offen") : (a.change>0?"+":"")+fmt(a.change)+" mAh"+(c.tests[0].estimated ? " " + T("(erster Wert geschätzt)") : "")}` : T("Noch kein Kapazitätstest")}
+      ${ram ? "" : `<br>${T("Grenze {pct} % · für den Vergleich auf ganze Prozent gerundet", { pct: a.limit })}`}</p>
       ${info ? `<p>${info}</p>` : ""}
-      ${last && !last.conditions ? "<p>Testbedingungen nicht gespeichert.</p>" : ""}
-      <h3>Innenwiderstand (IR)</h3>
-      <p>${count} · ${n === 1 ? "Einzelwert" : n ? "Median der letzten "+n+" Werte" : "Messwert fehlt"} ${fmt(c.ir_mohm)} mΩ<br>
-      Eigene Referenz ${fmt(c.ir_base_mohm)} mΩ${diff(c.ir_mohm,c.ir_base_mohm)} · Grenze +${a.rise_pct} %
-      ${a.own_limit == null ? " (ab 6 Messungen)" : ` · ${fmt(a.own_limit)} mΩ · ${a.own_hits} von 3 darüber`}<br>
-      Typ-Median ${fmt(a.peer_median)} mΩ${diff(c.ir_mohm,a.peer_median)} · Grenze +${a.type_pct} %
-      ${a.peer_limit == null ? " (mindestens 3 andere Akkus nötig)" : ` · ${fmt(a.peer_limit)} mΩ · ${a.hits} von ${n} darüber`}.
+      ${last && !last.conditions ? `<p>${T("Testbedingungen nicht gespeichert.")}</p>` : ""}
+      <h3>${esc(T("Innenwiderstand (IR)"))}</h3>
+      <p>${count} · ${n === 1 ? T("Einzelwert") : n ? T("Median der letzten {n} Werte", { n }) : T("Messwert fehlt")} ${fmt(c.ir_mohm)} mΩ<br>
+      ${T("Eigene Referenz")} ${fmt(c.ir_base_mohm)} mΩ${diff(c.ir_mohm,c.ir_base_mohm)} · ${T("Grenze")} +${a.rise_pct} %
+      ${a.own_limit == null ? " " + T("(ab 6 Messungen)") : ` · ${fmt(a.own_limit)} mΩ · ${T("{hits} von {n} darüber", { hits: a.own_hits, n: 3 })}`}<br>
+      ${T("Typ-Median")} ${fmt(a.peer_median)} mΩ${diff(c.ir_mohm,a.peer_median)} · ${T("Grenze")} +${a.type_pct} %
+      ${a.peer_limit == null ? " " + T("(mindestens 3 andere Akkus nötig)") : ` · ${fmt(a.peer_limit)} mΩ · ${T("{hits} von {n} darüber", { hits: a.hits, n })}`}.
       ${required}</p>
-      ${!a.comparable_ir ? "<p>Kein auswertbarer IR-Vergleich.</p>" : ""}
-      <p class="muted">${hint || ""} Maßgeblich sind Datenblatt und Einsatz. Keine Sicherheitsfreigabe.</p>
+      ${!a.comparable_ir ? `<p>${T("Kein auswertbarer IR-Vergleich.")}</p>` : ""}
+      <p class="muted">${hint || ""} ${T("Maßgeblich sind Datenblatt und Einsatz. Keine Sicherheitsfreigabe.")}</p>
     </div>`;
   }
 
@@ -937,7 +991,7 @@ class MC3000Panel extends HTMLElement {
       hass.callWS({type:"frontend/set_user_data",key:GROUP_KEY,value})
     ).catch(()=>{
       if (this._groupWrite !== write) return;
-      this._groupError = "Ansicht nicht gespeichert. Prüfe die Verbindung und wähle erneut.";
+      this._groupError = T("Ansicht nicht gespeichert. Prüfe die Verbindung und wähle erneut.");
       const note = this.shadowRoot.querySelector("#group-error");
       if (note) note.textContent = this._groupError;
     });
@@ -949,7 +1003,7 @@ class MC3000Panel extends HTMLElement {
     for (const c of list) {
       const key = c.model;
       if (!groups.has(key)) groups.set(key, {
-        key,label:c.model_label || key, rows:[], open:!closed.has(key),
+        key,label:TN(c.model_label) || key, rows:[], open:!closed.has(key),
         counts:{normal:0,limited:0,check:0,retire:0,unknown:0}
       });
       const group = groups.get(key);
@@ -962,12 +1016,12 @@ class MC3000Panel extends HTMLElement {
 
   _groupHeader({key,label,rows,open,counts}) {
     const badges = Object.entries(counts).map(([level,n])=>{
-      const title = LEVELS[level] || "Bewertung noch nicht möglich";
+      const title = T(LEVELS[level] || "Bewertung noch nicht möglich");
       return `<span class="count ${level}" title="${title}" aria-label="${title} ${n}">${n}</span>`;
     }).join("");
     return `<button class="group-head" data-a="group-toggle" data-k="${esc(key)}" aria-expanded="${open}">
       <span class="group-title"><span aria-hidden="true">${open?"▾":"▸"}</span> ${esc(label)}${key!==label ? " ("+esc(key)+")" : ""}</span>
-      <span>${rows.length} ${rows.length===1?"Akku":"Akkus"}</span>
+      <span>${esc(T(rows.length===1 ? "{n} Akku" : "{n} Akkus", { n: rows.length }))}</span>
       <span class="counts">${badges}</span></button>`;
   }
 
@@ -981,94 +1035,94 @@ class MC3000Panel extends HTMLElement {
     );
     sortCells(list,this._sort);
     let h = `<div class="card"><div class="bar fbar">
-      <input data-f="q" placeholder="Suchen: AAP, 18, Notiz …" value="${esc(f.q)}">
-      <select data-f="model"><option value="">Alle Typen</option>${this._models(true).map(
-        (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`
+      <input data-f="q" placeholder="${esc(T("Suchen: AAP, 18, Notiz …"))}" value="${esc(f.q)}">
+      <select data-f="model"><option value="">${esc(T("Alle Typen"))}</option>${this._models(true).map(
+        (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(TN(t.label))} (${esc(t.key)})</option>`
       ).join("")}</select>
-      <select data-f="state"><option value="">Alle Akkus</option>${Object.entries(CELL_FILTERS).map(
-        ([k, [l]]) => `<option value="${k}" ${f.state === k ? "selected" : ""}>${l}</option>`
+      <select data-f="state"><option value="">${esc(T("Alle Akkus"))}</option>${Object.entries(CELL_FILTERS).map(
+        ([k, [l]]) => `<option value="${k}" ${f.state === k ? "selected" : ""}>${esc(T(l))}</option>`
       ).join("")}</select>
-      <span class="sp"></span><button class="b" data-a="single">Akku anlegen</button><button class="b p" data-a="series">Serie anlegen</button></div>`;
+      <span class="sp"></span><button class="b" data-a="single">${esc(T("Akku anlegen"))}</button><button class="b p" data-a="series">${esc(T("Serie anlegen"))}</button></div>`;
     h += `<div class="bar sortbar">
-      <label for="sort-key">Sortieren nach</label>
+      <label for="sort-key">${esc(T("Sortieren nach"))}</label>
       <select id="sort-key">${Object.entries(SORTS).map(([k,[label]]) =>
-        `<option value="${k}" ${k===this._sort.key?"selected":""}>${label}</option>`).join("")}</select>
-      <button class="b" data-a="direction" aria-label="Sortierrichtung ändern, aktuell ${this._sort.desc?"absteigend":"aufsteigend"}">${this._sort.desc?"↓ Absteigend":"↑ Aufsteigend"}</button>
+        `<option value="${k}" ${k===this._sort.key?"selected":""}>${esc(T(label))}</option>`).join("")}</select>
+      <button class="b" data-a="direction" aria-label="${esc(T(this._sort.desc ? "Sortierrichtung ändern, aktuell absteigend" : "Sortierrichtung ändern, aktuell aufsteigend"))}">${esc(T(this._sort.desc ? "↓ Absteigend" : "↑ Aufsteigend"))}</button>
       </div><div role="status" id="sort-error">${this._sortError || ""}</div>
-      <details class="fold"><summary>Symbole und Status erklären</summary>
-      <p>Die fünf Zähler im Gruppenkopf zeigen von links nach rechts Grün (unauffällig), Gelb (eingeschränkt), Orange (Nachprüfung), Rot (ausmustern empfohlen) und Grau (Bewertung offen). Bei einem Filter zählen nur die Treffer.</p>
-      <p>Der Balken zeigt die Kapazität im Verhältnis zum Nennwert. Türkis bedeutet keine ausgelöste Schwelle, Orange bedeutet „schwach“. IR steht für Innenwiderstand in Milliohm (mΩ).</p>
-      <p>„ok“ bedeutet, dass keine vorhandene Messung eine Warnregel auslöst. „Schwach“ kann auch allein am IR liegen. Öffne den Akku für die Nutzungsempfehlung. „Schacht“ kennzeichnet einen laufenden Vorgang.</p>
-      <p>„Kapazitätsvorschlag“ erscheint unter der Akkunummer, wenn der letzte Test weniger als 90 % der Berechnungskapazität ergab. „Geschätzt“ kennzeichnet einen indirekt ermittelten Wert. „Jetzt“ bedeutet fällige Pflege. „Lad.“ steht für Ladungen, „–“ für fehlende Werte.</p></details>`;
+      <details class="fold"><summary>${esc(T("Symbole und Status erklären"))}</summary>
+      <p>${esc(T("Die fünf Zähler im Gruppenkopf zeigen von links nach rechts Grün (unauffällig), Gelb (eingeschränkt), Orange (Nachprüfung), Rot (ausmustern empfohlen) und Grau (Bewertung offen). Bei einem Filter zählen nur die Treffer."))}</p>
+      <p>${esc(T("Der Balken zeigt die Kapazität im Verhältnis zum Nennwert. Türkis bedeutet keine ausgelöste Schwelle, Orange bedeutet „schwach“. IR steht für Innenwiderstand in Milliohm (mΩ)."))}</p>
+      <p>${esc(T("„ok“ bedeutet, dass keine vorhandene Messung eine Warnregel auslöst. „Schwach“ kann auch allein am IR liegen. Öffne den Akku für die Nutzungsempfehlung. „Schacht“ kennzeichnet einen laufenden Vorgang."))}</p>
+      <p>${esc(T("„Kapazitätsvorschlag“ erscheint unter der Akkunummer, wenn der letzte Test weniger als 90 % der Berechnungskapazität ergab. „Geschätzt“ kennzeichnet einen indirekt ermittelten Wert. „Jetzt“ bedeutet fällige Pflege. „Lad.“ steht für Ladungen, „–“ für fehlende Werte."))}</p></details>`;
     if (this._series) h += this._seriesForm();
     h += `<div id="results">`;
     if (!this._cells.length)
-      h += `<p class="muted">Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an.</p>`;
+      h += `<p class="muted">${esc(T("Noch keine Akkus angelegt. Lege zuerst unter „Akkutypen“ deine Kürzel fest. Mit „Serie anlegen“ legst du dann z. B. 16 Akkus eines Typs in einem Schritt an."))}</p>`;
     else {
       const groups = this._grouped ? this._cellGroups(list) : null;
       const shown = groups ? groups.flatMap(g=>g.open ? g.rows : []) : list;
       const visible = new Set(shown.map(c => c.code));
       const allPicked = shown.length > 0 && shown.every(c=>this._picked.has(c.code));
       h += `<div class="bar group-tools">
-        <button class="b" data-a="group-view">${groups ? "Gesamtliste" : "Nach Akkutyp gruppieren"}</button>
-        ${groups ? '<button class="b" data-a="groups-open">Alle öffnen</button><button class="b" data-a="groups-close">Alle schließen</button>' : ""}
+        <button class="b" data-a="group-view">${esc(T(groups ? "Gesamtliste" : "Nach Akkutyp gruppieren"))}</button>
+        ${groups ? `<button class="b" data-a="groups-open">${esc(T("Alle öffnen"))}</button><button class="b" data-a="groups-close">${esc(T("Alle schließen"))}</button>` : ""}
       </div><div id="group-error" role="status">${this._groupError || ""}</div>`;
-      if (groups && this._filterClosed) h += '<p class="muted">Nur Treffer · Auf- und Zuklappen gilt bis zur nächsten Filteränderung.</p>';
+      if (groups && this._filterClosed) h += `<p class="muted">${esc(T("Nur Treffer · Auf- und Zuklappen gilt bis zur nächsten Filteränderung."))}</p>`;
       this._visible = [...visible];
       const codes = [...this._picked];
       const hidden = codes.filter(k => !visible.has(k));
       const n = codes.length;
       if (n) {
         const warning = hidden.length === 1
-          ? "Achtung! Der ausgeblendete Akku wird ebenfalls gelöscht."
-          : `Achtung! Die ${hidden.length} ausgeblendeten Akkus werden ebenfalls gelöscht.`;
-        const numbers = keys => keys.map(esc).join(", ") || "keine";
+          ? T("Achtung! Der ausgeblendete Akku wird ebenfalls gelöscht.")
+          : T("Achtung! Die {n} ausgeblendeten Akkus werden ebenfalls gelöscht.", { n: hidden.length });
+        const numbers = keys => keys.map(esc).join(", ") || esc(T("keine"));
         h += `<div class="msg warn" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <b>${n} ausgewählt · ${hidden.length} ausgeblendet</b><span style="flex:1"></span>
+          <b>${esc(T("{n} ausgewählt · {hidden} ausgeblendet", { n, hidden: hidden.length }))}</b><span style="flex:1"></span>
           ${this._bulkConfirm ? `
             <div role="alert" style="width:100%">
               ${hidden.length ? `<strong>${warning}</strong> ` : ""}
-              Messwerte, Testergebnisse und Verlauf gehen dauerhaft verloren.
+              ${esc(T("Messwerte, Testergebnisse und Verlauf gehen dauerhaft verloren."))}
             </div>
             <div tabindex="0" style="width:100%;max-height:24vh;overflow:auto;overflow-wrap:anywhere">
-              <b>Sichtbar</b> ${numbers(codes.filter(k => visible.has(k)))}<br>
-              <b>Ausgeblendet</b> ${numbers(hidden)}
+              <b>${esc(T("Sichtbar"))}</b> ${numbers(codes.filter(k => visible.has(k)))}<br>
+              <b>${esc(T("Ausgeblendet"))}</b> ${numbers(hidden)}
             </div>
-            <button class="b" data-a="bulk-cancel">Abbrechen</button>
-            <button class="b d" data-a="bulk-del-yes">${n} ${n === 1 ? "Akku" : "Akkus"} endgültig löschen</button>`
-            : `<button class="b d" data-a="bulk-del">Löschen</button>
-               <button class="b" data-a="bulk-clear">Auswahl aufheben</button>`}
+            <button class="b" data-a="bulk-cancel">${esc(T("Abbrechen"))}</button>
+            <button class="b d" data-a="bulk-del-yes">${esc(T(n === 1 ? "{n} Akku endgültig löschen" : "{n} Akkus endgültig löschen", { n }))}</button>`
+            : `<button class="b d" data-a="bulk-del">${esc(T("Löschen"))}</button>
+               <button class="b" data-a="bulk-clear">${esc(T("Auswahl aufheben"))}</button>`}
           </div>`;
       }
-      if (shown.length) h += `<label class="chk"><input type="checkbox" data-a="pick-all" ${allPicked ? "checked" : ""}>Alle sichtbaren Akkus auswählen (${shown.length})</label>`;
+      if (shown.length) h += `<label class="chk"><input type="checkbox" data-a="pick-all" ${allPicked ? "checked" : ""}>${esc(T("Alle sichtbaren Akkus auswählen ({n})", { n: shown.length }))}</label>`;
       if (groups) {
         for (const group of groups) {
           h += this._groupHeader(group);
           if (group.open) h += this._cellRows(group.rows);
         }
       } else if (list.length) h += this._cellRows(list);
-      h += `<p class="muted" style="margin-top:8px">${list.length} von ${this._cells.length} Akkus.</p>`;
+      h += `<p class="muted" style="margin-top:8px">${esc(T("{n} von {total} Akkus.", { n: list.length, total: this._cells.length }))}</p>`;
     }
     return h + `</div></div>`;
   }
 
   _capacityHint(c) {
     return c.suggest_capacity
-      ? `<div class="capacity-hint" style="font-size:.9em;font-weight:600;white-space:normal;overflow-wrap:anywhere;color:var(--petrol)">Kapazitätsvorschlag · ${esc(c.suggest_capacity)} mAh</div>`
+      ? `<div class="capacity-hint" style="font-size:.9em;font-weight:600;white-space:normal;overflow-wrap:anywhere;color:var(--petrol)">${esc(T("Kapazitätsvorschlag"))} · ${esc(c.suggest_capacity)} mAh</div>`
       : "";
   }
 
   _cellRows(list) {
     let h = "";
-    h += `<table class="tbl"><tr><th style="width:32px"></th><th>Nr.</th><th>Typ</th><th>Gesundheit</th><th class="hide-s">IR</th><th class="hide-s">Zyklen</th><th class="hide-s">Kapazität</th><th>Fällig</th><th>Status</th></tr>`;
+    h += `<table class="tbl"><tr><th style="width:32px"></th><th>${esc(T("Nr."))}</th><th>${esc(T("Typ"))}</th><th>${esc(T("Gesundheit"))}</th><th class="hide-s">IR</th><th class="hide-s">${esc(T("Zyklen"))}</th><th class="hide-s">${esc(T("Kapazität"))}</th><th>${esc(T("Fällig"))}</th><th>${esc(T("Status"))}</th></tr>`;
     for (const c of list) {
       const pct = c.health_pct;
       const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
       const tag = this._status(c);
       h += `<tr class="click" data-a="edit" data-k="${esc(c.code)}">
-        <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}></td>
-        <td><b style="font-weight:500">${esc(c.code)}</b>${this._capacityHint(c)}${this._sortNote(c)}</td><td>${esc(c.model_label)}</td>
-        <td>${pct == null ? `<span class="muted">kein Test</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " (geschätzt)" : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
+        <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(T("{code} auswählen", { code: c.code }))}" ${this._picked.has(c.code) ? "checked" : ""}></td>
+        <td><b style="font-weight:500">${esc(c.code)}</b>${this._capacityHint(c)}${this._sortNote(c)}</td><td>${esc(TN(c.model_label))}</td>
+        <td>${pct == null ? `<span class="muted">${esc(T("kein Test"))}</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " " + esc(T("(geschätzt)")) : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
         <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
         <td class="hide-s">${c.capacity_mah} mAh</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
     }
@@ -1080,10 +1134,10 @@ class MC3000Panel extends HTMLElement {
       const col = pct == null ? "" : c.weak ? "var(--amber)" : "var(--petrol)";
       const tag = this._status(c);
       h += `<div class="ci click" data-a="edit" data-k="${esc(c.code)}">
-        <input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(c.code)} auswählen" ${this._picked.has(c.code) ? "checked" : ""}>
-        <div class="ci-m"><div><b style="font-weight:500">${esc(c.code)}</b> <span class="muted">${esc(c.model_label)}</span></div>
-        ${this._capacityHint(c)}<div class="muted">${pct == null ? "kein Test" : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " (geschätzt)" : ""} · ${date(c.last_test?.ts)}`}</div>
-        <div class="muted">${c.capacity_mah} mAh · IR ${c.ir_mohm ?? "–"} mΩ · ${c.cycles ?? "–"} Zyklen</div>
+        <input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(T("{code} auswählen", { code: c.code }))}" ${this._picked.has(c.code) ? "checked" : ""}>
+        <div class="ci-m"><div><b style="font-weight:500">${esc(c.code)}</b> <span class="muted">${esc(TN(c.model_label))}</span></div>
+        ${this._capacityHint(c)}<div class="muted">${pct == null ? esc(T("kein Test")) : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " " + esc(T("(geschätzt)")) : ""} · ${date(c.last_test?.ts)}`}</div>
+        <div class="muted">${c.capacity_mah} mAh · IR ${c.ir_mohm ?? "–"} mΩ · ${esc(T("{n} Zyklen", { n: c.cycles ?? "–" }))}</div>
         ${this._sortNote(c)}<div class="ci-d">${dueText(c.due, true)}</div></div>${tag}</div>`;
     }
     return h + "</div>";
@@ -1092,7 +1146,7 @@ class MC3000Panel extends HTMLElement {
   _seriesRange() {
     const { model, start, count, single } = this._series;
     const first = codeOf(model, start);
-    return single ? first : first + " bis " + codeOf(model, Number(start) + Number(count) - 1);
+    return single ? first : T("{first} bis {last}", { first, last: codeOf(model, Number(start) + Number(count) - 1) });
   }
 
   _seriesDefaults() {
@@ -1112,17 +1166,17 @@ class MC3000Panel extends HTMLElement {
   _seriesForm() {
     const s = this._series;
     const m = this._seriesDefaults();
-    if (!m) return `<p class="muted">Erst unter „Akkutypen“ einen Typ anlegen.</p>`;
-    return `<div class="card" style="background:color-mix(in srgb,var(--ink) 4%,transparent)"><h3 style="margin-top:0">${s.single ? "Neuer Akku" : "Neue Serie"}</h3>
+    if (!m) return `<p class="muted">${esc(T("Erst unter „Akkutypen“ einen Typ anlegen."))}</p>`;
+    return `<div class="card" style="background:color-mix(in srgb,var(--ink) 4%,transparent)"><h3 style="margin-top:0">${esc(T(s.single ? "Neuer Akku" : "Neue Serie"))}</h3>
       <div class="grid">
-        <label class="f">Typ<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(t.label)} (${esc(t.key)})</option>`).join("")}</select></label>
-        ${s.single ? "" : `<label class="f">Anzahl<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>`}
-        <label class="f">${s.single ? "Nummer" : "Erste Nummer"}<input type="number" min="1" max="99" data-s="start" value="${s.start}"></label>
-        <label class="f">Nennkapazität (mAh)<input type="number" step="10" min="0" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
-        <label class="f">Notiz (optional)<input data-s="note" value="${esc(s.note || "")}" placeholder="z. B. gekauft 2023"></label>
+        <label class="f">${esc(T("Typ"))}<select data-s="model">${this._models().map((t) => `<option value="${esc(t.key)}" ${s.model === t.key ? "selected" : ""}>${esc(TN(t.label))} (${esc(t.key)})</option>`).join("")}</select></label>
+        ${s.single ? "" : `<label class="f">${esc(T("Anzahl"))}<input type="number" min="1" max="99" data-s="count" value="${s.count}"></label>`}
+        <label class="f">${esc(T(s.single ? "Nummer" : "Erste Nummer"))}<input type="number" min="1" max="99" data-s="start" value="${s.start}"></label>
+        <label class="f">${esc(T("Nennkapazität (mAh)"))}<input type="number" step="10" min="0" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
+        <label class="f">${esc(T("Notiz (optional)"))}<input data-s="note" value="${esc(s.note || "")}" placeholder="${esc(T("z. B. gekauft 2023"))}"></label>
       </div>
-      <p class="muted">Legt <span id="range">${esc(this._seriesRange())}</span> an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.</p>
-      <div class="bar"><button class="b p" data-a="series-save">Anlegen</button><button class="b" data-a="series-cancel">Abbrechen</button></div></div>`;
+      <p class="muted">${T("Legt {range} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.").split("{range}").map(esc).join(`<span id="range">${esc(this._seriesRange())}</span>`)}</p>
+      <div class="bar"><button class="b p" data-a="series-save">${esc(T("Anlegen"))}</button><button class="b" data-a="series-cancel">${esc(T("Abbrechen"))}</button></div></div>`;
   }
 
   /* ------------------------------------------------------------ editor */
@@ -1141,35 +1195,35 @@ class MC3000Panel extends HTMLElement {
       if (!(dates[i] > 0)) { missing++; return; }
       ir.push({ts:dates[i], ...allIR.at(-1)});
     });
-    let h = e.plotError ? '<p class="msg warn">Innenwiderstände konnten nicht geladen werden. Öffne den Akku erneut.</p>' : "";
+    let h = e.plotError ? `<p class="msg warn">${esc(T("Innenwiderstände konnten nicht geladen werden. Öffne den Akku erneut."))}</p>` : "";
 
     const times = [...new Set([...tests, ...ir].map(t => t.ts))].sort((a,b) => a-b);
     const start = times[0], end = times.at(-1);
     const x = t => start === end ? 180 : 47 + 266 * (t - start) / (end - start);
     const nom = a.nominal || Number(e.cell.nominal_mah) || 0;
     const maxCap = Math.ceil(Math.max(1, nom, ...tests.map(t => t.mah)) / 200) * 200;
-    const refs = [["Eigene Referenz",e.cell.ir_base_mohm,"6 4"],["Eigene Grenze",a.own_limit,"2 3"],
-      ["Typ-Median",a.peer_median,"9 3 2 3"],["Typgrenze",a.peer_limit,"1 2"]].filter(r=>r[1]>0);
+    const refs = [[T("Eigene Referenz"),e.cell.ir_base_mohm,"6 4"],[T("Eigene Grenze"),a.own_limit,"2 3"],
+      [T("Typ-Median"),a.peer_median,"9 3 2 3"],[T("Typgrenze"),a.peer_limit,"1 2"]].filter(r=>r[1]>0);
     const maxIR = Math.ceil(Math.max(1, ...refs.map(r=>r[1]), ...allIR.map(t=>t.value)) / 10) * 10;
     const y = (v, max) => 158 - 130 * v / max;
     const cap = "#008b88", ohm = "#e28224";
     const irLines = refs.map(([,v,d])=>`<path d="M47 ${y(v,maxIR)}H313" stroke="${ohm}" stroke-dasharray="${d}"/>`).join("");
-    const irKey = refs.map(([l,v,d])=>`<span style="display:inline-block"><svg width="26" height="10"><path d="M0 5H26" stroke="${ohm}" stroke-dasharray="${d}"/></svg> ${l} ${Number(v.toFixed(2)).toLocaleString("de-DE")} mΩ</span>`).join(" · ");
+    const irKey = refs.map(([l,v,d])=>`<span style="display:inline-block"><svg width="26" height="10"><path d="M0 5H26" stroke="${ohm}" stroke-dasharray="${d}"/></svg> ${esc(l)} ${Number(v.toFixed(2)).toLocaleString(LOC())} mΩ</span>`).join(" · ");
     if (missing) {
       // Preserve the time axis for dated tests. Never pair legacy samples by index with tests.
       const pos = i => allIR.length===1 ? 180 : 47 + 266*i/(allIR.length-1);
       const points = allIR.map((t,i)=>`<circle cx="${pos(i)}" cy="${y(t.value,maxIR)}" r="3" fill="none" stroke="${ohm}"/>`).join("");
       const trend = allIR.slice(2).map((t,i)=>pos(i+2)+","+y(t.median,maxIR)).join(" ");
-      h += `<details class="fold" open><summary>IR nach Messfolge · ${missing} ohne Datum</summary>
-        <svg viewBox="0 0 360 188" role="img" aria-label="Alle Innenwiderstände in Messreihenfolge" style="width:100%;max-width:680px" fill="currentColor" font-size="12">
+      h += `<details class="fold" open><summary>${esc(T("IR nach Messfolge · {n} ohne Datum", { n: missing }))}</summary>
+        <svg viewBox="0 0 360 188" role="img" aria-label="${esc(T("Alle Innenwiderstände in Messreihenfolge"))}" style="width:100%;max-width:680px" fill="currentColor" font-size="12">
         <text x="8" y="16">mΩ</text><text x="8" y="32">${maxIR}</text><text x="8" y="158">0</text>
-        <text x="47" y="180">Messung 1</text><text x="313" y="180" text-anchor="end">${allIR.length}</text>
+        <text x="47" y="180">${esc(T("Messung 1"))}</text><text x="313" y="180" text-anchor="end">${allIR.length}</text>
         ${irLines}${points}<polyline fill="none" stroke="${ohm}" stroke-width="2" points="${trend}"/></svg>
-        <p class="muted">Alle Messungen in Reihenfolge. Die Linie zeigt den Median der letzten drei Werte. ${irKey}</p></details>`;
+        <p class="muted">${esc(T("Alle Messungen in Reihenfolge. Die Linie zeigt den Median der letzten drei Werte."))} ${irKey}</p></details>`;
     }
     if (!ir.length && !tests.length) return h;
     const toggle = (key, label, color) => `<button class="b" data-a="plot-toggle" data-series="${key}" aria-pressed="${!e[key]}"
-      style="${e[key] ? 'text-decoration:line-through' : 'border-bottom:3px solid '+color}">${label}</button>`;
+      style="${e[key] ? 'text-decoration:line-through' : 'border-bottom:3px solid '+color}">${esc(T(label))}</button>`;
     h += `<div class="bar">${tests.length ? toggle("hideCap","Kapazität",cap) : ""}
       ${ir.length ? toggle("hideIR","Innenwiderstand",ohm) : ""}</div>`;
     const visibleCap = tests.length && !e.hideCap, visibleIR = ir.length && !e.hideIR;
@@ -1180,9 +1234,9 @@ class MC3000Panel extends HTMLElement {
     e.plotTimes = visible;
     const focus = visible.includes(e.plotTime) ? e.plotTime : visible.at(-1);
     const idx = visible.indexOf(focus);
-    const label = ts => new Date(ts*1000).toLocaleDateString("de-DE");
+    const label = ts => new Date(ts*1000).toLocaleDateString(LOC());
     h += `<svg data-a="plot-pick" viewBox="0 0 360 188" style="width:100%;max-width:680px;display:block;cursor:pointer"
-      role="img" aria-label="Kapazität in mAh und Innenwiderstand in Milliohm nach Datum" font-size="12" fill="currentColor">`;
+      role="img" aria-label="${esc(T("Kapazität in mAh und Innenwiderstand in Milliohm nach Datum"))}" font-size="12" fill="currentColor">`;
     for (let i=0; i<=4; i++) {
       const row = y(i,4);
       h += `<path d="M47 ${row}H313" stroke="currentColor" opacity=".16"/>`;
@@ -1203,7 +1257,7 @@ class MC3000Panel extends HTMLElement {
       h += line(tests,"mah",maxCap,cap);
       for (const t of tests) {
         h += `<circle cx="${x(t.ts)}" cy="${y(t.mah,maxCap)}" r="${t.ts===focus?5:3}" fill="${cap}"/>`;
-        if (t.ts === focus) details.push(t.mah+" mAh"+(t.estimated ? " (geschätzt)" : ""));
+        if (t.ts === focus) details.push(t.mah+" mAh"+(t.estimated ? " " + T("(geschätzt)") : ""));
       }
     }
     if (visibleIR) {
@@ -1217,65 +1271,65 @@ class MC3000Panel extends HTMLElement {
       }
     }
     const params = visibleCap && tests.find(t=>t.ts===focus)?.conditions;
-    const settings = params ? [["charge_ma","Laden","mA"],["discharge_ma","Entladen","mA"],
+    const settings = params ? [["charge_ma","Wert|Laden","mA"],["discharge_ma","Wert|Entladen","mA"],
       ["charge_cut_mv","Ladeschluss","mV"],["discharge_cut_mv","Entladeschluss","mV"],
       ["charge_rest_min","Pause nach Laden","min"],["discharge_rest_min","Pause nach Entladen","min"],
       ["charge_term_ma","Ladeschlussstrom","mA"],["temp_cut_c","Temperaturgrenze","°C"],
       ["time_limit_min","Zeitlimit","min"],["temp_c","Erste Temperatur beim Entladen","°C"]].filter(([k])=>params[k]!=null)
-      .map(([k,l,u])=>k==="time_limit_min" && !params[k] ? "Zeitlimit aus" : l+" "+esc(params[k])+" "+u).join(" · ") : "";
+      .map(([k,l,u])=>k==="time_limit_min" && !params[k] ? esc(T("Zeitlimit aus")) : esc(l.includes("|") ? T(l.split("|")[1], null, l.split("|")[0]) : T(l))+" "+esc(params[k])+" "+u).join(" · ") : "";
     return h + `</svg><div class="bar">
-      <button class="b" data-a="plot-prev" aria-label="Früherer Messpunkt" ${idx===0?"disabled":""}>‹</button>
+      <button class="b" data-a="plot-prev" aria-label="${esc(T("Früherer Messpunkt"))}" ${idx===0?"disabled":""}>‹</button>
       <span aria-live="polite" style="flex:1">${dt(focus)}<br>${details.join(" · ")}</span>
-      <button class="b" data-a="plot-next" aria-label="Späterer Messpunkt" ${idx===visible.length-1?"disabled":""}>›</button></div>
+      <button class="b" data-a="plot-next" aria-label="${esc(T("Späterer Messpunkt"))}" ${idx===visible.length-1?"disabled":""}>›</button></div>
       ${settings ? `<p class="muted">${settings}</p>` : ""}
       ${visibleIR ? `<p class="muted">${irKey}</p>` : ""}
-      ${visibleCap && nom && a.limit && a.chemistry !== "ram" ? `<p class="muted">Türkis gepunktet · ${a.limit} % der Nennkapazität</p>` : ""}
-      <p class="muted">${visibleCap && nom ? "Gestrichelt: Nennkapazität "+nom+" mAh. " : ""}
-      ${visibleIR ? "Orange Kreise zeigen Einzelwerte. Die orange Linie zeigt ab der dritten Messung den Median der jeweils letzten drei Werte." : ""}</p>`;
+      ${visibleCap && nom && a.limit && a.chemistry !== "ram" ? `<p class="muted">${esc(T("Türkis gepunktet · {pct} % der Nennkapazität", { pct: a.limit }))}</p>` : ""}
+      <p class="muted">${visibleCap && nom ? esc(T("Gestrichelt: Nennkapazität {mah} mAh.", { mah: nom })) + " " : ""}
+      ${visibleIR ? esc(T("Orange Kreise zeigen Einzelwerte. Die orange Linie zeigt ab der dritten Messung den Median der jeweils letzten drei Werte.")) : ""}</p>`;
   }
 
   _editor() {
     const e = this._edit;
     const c = e.cell;
     const pv = e.preview || {};
-    let h = `<div class="bar"><button class="b" data-a="back">← Zurück</button></div>
-      <div class="card"><h2>${esc(c.code)} · ${esc(c.model_label)}</h2>`;
+    let h = `<div class="bar"><button class="b" data-a="back">${esc(T("← Zurück"))}</button></div>
+      <div class="card"><h2>${esc(c.code)} · ${esc(TN(c.model_label))}</h2>`;
     if (c.suggest_capacity && !e.dismissSuggest)
-      h += `<div class="msg warn">Der letzte Test ergab ${c.last_test.mah} mAh. Ströme auf ${c.suggest_capacity} mAh anpassen?
-        <button class="b" data-a="apply-suggest" style="margin-left:8px">Anpassen</button> <button class="b" data-a="no-suggest">Nein</button></div>`;
+      h += `<div class="msg warn">${esc(T("Der letzte Test ergab {mah} mAh. Ströme auf {suggest} mAh anpassen?", { mah: c.last_test.mah, suggest: c.suggest_capacity }))}
+        <button class="b" data-a="apply-suggest" style="margin-left:8px">${esc(T("Anpassen"))}</button> <button class="b" data-a="no-suggest">${esc(T("Nein"))}</button></div>`;
     h += `</div>`;
-    h += `<div class="card"><h2>Verlauf</h2>`;
+    h += `<div class="card"><h2>${esc(T("Verlauf"))}</h2>`;
     h += `<div id="health-plot">${this._healthPlot(e)}</div>`;
-    h += `<h3>Letzter beendeter Vorgang</h3>`;
+    h += `<h3>${esc(T("Letzter beendeter Vorgang"))}</h3>`;
     const hist = (c.history || []).slice(-1);
-    if (!hist.length) h += `<p class="muted">Noch kein Vorgang beendet.</p>`;
+    if (!hist.length) h += `<p class="muted">${esc(T("Noch kein Vorgang beendet."))}</p>`;
     else {
-      h += `<table class="stack"><tr><th>Datum</th><th>Programm</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th><th class="hide-s">Energie</th></tr>`;
+      h += `<table class="stack"><tr><th>${esc(T("Datum"))}</th><th>${esc(T("Programm"))}</th><th>${esc(T("Ergebnis"))}</th><th>${esc(T("Geladen"))}</th><th class="hide-s">${esc(T("Entladen"))}</th><th class="hide-s">IR</th><th class="hide-s">${esc(T("Energie"))}</th></tr>`;
       for (const x of hist)
-        h += `<tr><td data-label="Datum">${dt(x.ts)}</td><td data-label="Programm">${esc(x.label || ACTION_DE[x.action] || x.action)}</td><td data-label="Ergebnis">${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
-          <td data-label="Geladen">${x.charged_mah ?? "–"} mAh</td><td data-label="Entladen">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td data-label="Innenwiderstand">${x.ir ? x.ir + " mΩ" : "–"}</td>
-          <td data-label="Energie">${x.energy_wh != null ? `${Math.round(x.energy_wh)} Wh${x.energy_shared ? ` <span class="muted" title="Andere Schächte liefen gleichzeitig">(mit anderen)</span>` : ""}` : "–"}</td></tr>`;
+        h += `<tr><td data-label="${esc(T("Datum"))}">${dt(x.ts)}</td><td data-label="${esc(T("Programm"))}">${esc(PM(x.label || ACTION_DE[x.action] || x.action))}</td><td data-label="${esc(T("Ergebnis"))}">${esc(T(RESULT_DE[x.result] || x.result))}${x.error ? " (" + esc(M(x.error)) + ")" : ""}${x.note ? `<div class="muted">${esc(M(x.note))}</div>` : ""}</td>
+          <td data-label="${esc(T("Geladen"))}">${x.charged_mah ?? "–"} mAh</td><td data-label="${esc(T("Entladen"))}">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td data-label="${esc(T("Innenwiderstand"))}">${x.ir ? x.ir + " mΩ" : "–"}</td>
+          <td data-label="${esc(T("Energie"))}">${x.energy_wh != null ? `${Math.round(x.energy_wh)} Wh${x.energy_shared ? ` <span class="muted" title="${esc(T("Andere Schächte liefen gleichzeitig"))}">${esc(T("(mit anderen)"))}</span>` : ""}` : "–"}</td></tr>`;
       h += `</table>`;
     }
     h += `</div>`;
     const why = (c.weak_reasons || []).map((k) => WEAK_TEXT[k]?.(c)).filter(Boolean);
-    if (why.length) h += `<div class="msg warn">Schwach: ${esc(why.join("; "))}.</div>`;
+    if (why.length) h += `<div class="msg warn">${esc(T("Schwach: {why}.", { why: why.join("; ") }))}</div>`;
     h += this._advice(c);
-    h += `<div class="card"><h2>Einstellwerte</h2>`;
-    if (e.conflict) h += '<div role="alert" class="msg warn">Dasselbe Feld wurde auf einem anderen Gerät geändert. Kopiere deine Eingaben und öffne den Akku erneut, bevor du speicherst.</div>';
+    h += `<div class="card"><h2>${esc(T("Einstellwerte"))}</h2>`;
+    if (e.conflict) h += `<div role="alert" class="msg warn">${esc(T("Dasselbe Feld wurde auf einem anderen Gerät geändert. Kopiere deine Eingaben und öffne den Akku erneut, bevor du speicherst."))}</div>`;
     h += `<div class="grid">
-      <label class="f">Nennkapazität laut Hersteller (mAh)<input type="number" step="10" min="0" data-e="nominal_mah" value="${e.nominal_mah}"></label>
-      <label class="f">Kapazität für die Berechnung (mAh)<input type="number" data-e="capacity_mah" value="${e.capacity_mah}"></label>
-      <label class="f">Notiz<input data-e="note" value="${esc(e.note)}"></label>
+      <label class="f">${esc(T("Nennkapazität laut Hersteller (mAh)"))}<input type="number" step="10" min="0" data-e="nominal_mah" value="${e.nominal_mah}"></label>
+      <label class="f">${esc(T("Kapazität für die Berechnung (mAh)"))}<input type="number" data-e="capacity_mah" value="${e.capacity_mah}"></label>
+      <label class="f">${esc(T("Notiz"))}<input data-e="note" value="${esc(e.note)}"></label>
     </div>`;
-    h += `<h3>Programme für diesen Akku</h3><p class="muted">Die Programme kommen vom Akkutyp (Tab „Akkutypen“ → Programme). Die Ströme rechnet die Integration mit der Kapazität dieses Akkus um, Break-in mit der Nennkapazität.</p>`;
+    h += `<h3>${esc(T("Programme für diesen Akku"))}</h3><p class="muted">${esc(T("Die Programme kommen vom Akkutyp (Tab „Akkutypen“ → Programme). Die Ströme rechnet die Integration mit der Kapazität dieses Akkus um, Break-in mit der Nennkapazität."))}</p>`;
     h += `<div id="preview-error" class="msg err" ${e.previewError ? "" : "hidden"}>${esc(e.previewError)}</div><ul class="progs">`;
     for (const [act, info] of Object.entries(pv))
-      h += `<li><b>${esc(info.label)}</b>${info.own ? ' <span class="muted">(eigenes Programm)</span>' : ""}: <span data-sum="${esc(act)}">${esc(info.error || info.summary)}</span></li>`;
+      h += `<li><b>${esc(PM(info.label))}</b>${info.own ? ` <span class="muted">${esc(T("(eigenes Programm)"))}</span>` : ""}: <span data-sum="${esc(act)}">${esc(M(info.error || info.summary))}</span></li>`;
     h += `</ul>`;
-    h += `<div class="bar" style="margin-top:16px"><button class="b p" data-a="save" ${e.conflict ? "disabled" : ""}>Speichern</button>
-      <button class="b" data-a="back">Abbrechen</button><span style="flex:1"></span>
-      ${e.confirmDelete ? `<span class="muted">Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="del-yes">Wirklich löschen</button>` : `<button class="b d" data-a="del">Löschen</button>`}</div></div>`;
+    h += `<div class="bar" style="margin-top:16px"><button class="b p" data-a="save" ${e.conflict ? "disabled" : ""}>${esc(T("Speichern"))}</button>
+      <button class="b" data-a="back">${esc(T("Abbrechen"))}</button><span style="flex:1"></span>
+      ${e.confirmDelete ? `<span class="muted">${esc(T("Tests und Verlauf gehen dabei verloren."))}</span><button class="b d" data-a="del-yes">${esc(T("Wirklich löschen"))}</button>` : `<button class="b d" data-a="del">${esc(T("Löschen"))}</button>`}</div></div>`;
 
     return h;
   }
@@ -1287,7 +1341,7 @@ class MC3000Panel extends HTMLElement {
     try {
       const {cell, values, dates} = await this._ws("cell_resistance", {code, details:true});
       if (key !== this._detailKey) return;
-      if (!cell || cell.code !== code) throw Error("Akkudaten fehlen. Bitte erneut öffnen.");
+      if (!cell || cell.code !== code) throw Error(T("Akkudaten fehlen. Bitte erneut öffnen."));
       const next = {
         nominal_mah: cell.nominal_mah, capacity_mah: cell.capacity_mah,
         note: cell.note || "",
@@ -1352,50 +1406,50 @@ class MC3000Panel extends HTMLElement {
   /* ------------------------------------------------------------- rules */
   _rulesTab() {
     const r = this._cfg.rules;
-    let h = `<div class="card"><h2>Regeln für neue und bestehende Akkus</h2>
-      <p class="muted">Hier stehen die Standardprogramme je Akkuchemie. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Eigene Programme der Akkutypen bleiben von Änderungen unberührt.</p>`;
+    let h = `<div class="card"><h2>${esc(T("Regeln für neue und bestehende Akkus"))}</h2>
+      <p class="muted">${esc(T("Hier stehen die Standardprogramme je Akkuchemie. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Eigene Programme der Akkutypen bleiben von Änderungen unberührt."))}</p>`;
     if (!this._order) this._order = JSON.parse(JSON.stringify(this._cfg.program_order || {}));
     const field = (k, l) => `<label class="f">${esc(l)}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
     // one fold per switched-on chemistry; with only one it starts open
     const on = (this._cfg.chemistries || []).filter((c) => this._chemOn(c.key));
     if (!this._openChem) this._openChem = new Set(on.length === 1 ? [on[0].key] : []);
-    const v = (mv) => `${(mv / 1000).toFixed(2).replace(".", ",")} V`;
-    const c3 = (k) => (r[k] == null ? "–" : String(r[k]).replace(".", ","));
+    const v = (mv) => `${Number(mv / 1000).toLocaleString(LOC(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} V`;
+    const c3 = (k) => (r[k] == null ? "–" : Number(r[k]).toLocaleString(LOC(), { maximumFractionDigits: 3 }));
     for (const c of on) {
       const k = c.key;
-      const brief = `${c3(`${k}_charge_c`)} / ${c3(`${k}_fast_c`)} / ${c3(`${k}_turbo_c`)} C · Test bis ${v(r[`${k}_discharge_cut_mv`])}`;
-      h += `<details class="fold" data-fold="${esc(k)}" ${this._openChem.has(k) ? "open" : ""}><summary><b>${esc(c.label)}</b><span class="muted">${esc(brief)}</span></summary><div class="grid">`;
-      for (const f of c.fields) h += field(f.key, f.label);
-      h += field(c.weak_key, "Schwach unter (% der Nennkapazität)");
+      const brief = `${c3(`${k}_charge_c`)} / ${c3(`${k}_fast_c`)} / ${c3(`${k}_turbo_c`)} C · ${T("Test bis {v}", { v: v(r[`${k}_discharge_cut_mv`]) })}`;
+      h += `<details class="fold" data-fold="${esc(k)}" ${this._openChem.has(k) ? "open" : ""}><summary><b>${esc(M(c.label))}</b><span class="muted">${esc(brief)}</span></summary><div class="grid">`;
+      for (const f of c.fields) h += field(f.key, M(f.label));
+      h += field(c.weak_key, T("Schwach unter (% der Nennkapazität)"));
       h += `</div>${this._orderList(c)}</details>`;
     }
     // hidden chemistries keep their values when saving
     for (const c of (this._cfg.chemistries || []).filter((x) => !this._chemOn(x.key)))
       for (const f of [...c.fields.map((x) => x.key), c.weak_key]) h += `<input type="hidden" data-r="${f}" value="${r[f]}">`;
     for (const [title, fields] of RULE_LABELS) {
-      h += `<h3>${title}</h3><div class="grid">`;
+      h += `<h3>${esc(T(title))}</h3><div class="grid">`;
       for (const [k, l] of fields)
         h += RULE_CHOICES[k]
-          ? `<label class="f">${l}<select data-r="${k}">${Object.entries(RULE_CHOICES[k])
-              .map(([v, t]) => `<option value="${v}" ${Number(r[k]) === Number(v) ? "selected" : ""}>${esc(t)}</option>`)
+          ? `<label class="f">${esc(T(l))}<select data-r="${k}">${Object.entries(RULE_CHOICES[k])
+              .map(([v, t]) => `<option value="${v}" ${Number(r[k]) === Number(v) ? "selected" : ""}>${esc(T(t))}</option>`)
               .join("")}</select></label>`
-          : `<label class="f">${l}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
+          : `<label class="f">${esc(T(l))}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
       h += `</div>`;
     }
-    return h + `<div class="bar" style="margin-top:16px"><button class="b p" data-a="rules-save">Speichern</button></div></div>`;
+    return h + `<div class="bar" style="margin-top:16px"><button class="b p" data-a="rules-save">${esc(T("Speichern"))}</button></div></div>`;
   }
 
   // F14: order of the program choice and which programs sit behind "•••"
   _orderList(c) {
     const o = this._order[c.key];
     if (!o) return "";
-    const label = (k) => (c.actions.find((a) => a.key === k) || {}).label || ACTION_DE[k] || k;
-    let h = `<h3>Programmwahl</h3><p class="muted">Reihenfolge in Karte und Panel. Nicht direkt angezeigte Programme liegen hinter „•••“ und bleiben wählbar. Mindestens eins bleibt direkt sichtbar.</p><ol class="order">`;
+    const label = (k) => PM((c.actions.find((a) => a.key === k) || {}).label || ACTION_DE[k] || k);
+    let h = `<h3>${esc(T("Programmwahl"))}</h3><p class="muted">${esc(T("Reihenfolge in Karte und Panel. Nicht direkt angezeigte Programme liegen hinter „•••“ und bleiben wählbar. Mindestens eins bleibt direkt sichtbar."))}</p><ol class="order">`;
     o.order.forEach((k, n) => {
       h += `<li><span>${esc(label(k))}</span>
-        <label class="chk"><input type="checkbox" data-ord="${c.key}.${k}" ${o.hidden.includes(k) ? "" : "checked"}>direkt anzeigen</label>
-        <button class="b" data-a="ord-move" data-k="${c.key}.${k}.-1" aria-label="${esc(label(k))} nach oben" ${n === 0 ? "disabled" : ""}>↑</button>
-        <button class="b" data-a="ord-move" data-k="${c.key}.${k}.1" aria-label="${esc(label(k))} nach unten" ${n === o.order.length - 1 ? "disabled" : ""}>↓</button></li>`;
+        <label class="chk"><input type="checkbox" data-ord="${c.key}.${k}" ${o.hidden.includes(k) ? "" : "checked"}>${esc(T("direkt anzeigen"))}</label>
+        <button class="b" data-a="ord-move" data-k="${c.key}.${k}.-1" aria-label="${esc(T("{program} nach oben", { program: label(k) }))}" ${n === 0 ? "disabled" : ""}>↑</button>
+        <button class="b" data-a="ord-move" data-k="${c.key}.${k}.1" aria-label="${esc(T("{program} nach unten", { program: label(k) }))}" ${n === o.order.length - 1 ? "disabled" : ""}>↓</button></li>`;
     });
     return h + `</ol>`;
   }
@@ -1403,46 +1457,48 @@ class MC3000Panel extends HTMLElement {
   /* --------------------------------------------------------- reminders */
   _remTab() {
     const {pause,clock="19:00"} = this._care || {};
-    const until = day => day.split("-").reverse().join(".")+" um "+clock+" Uhr";
+    const until = day => T("{day} um {time} Uhr", { day: new Date(`${day}T12:00:00`).toLocaleDateString(LOC()), time: clock });
     const action = (days,title,key) => `<button class="b" data-a="care-change" data-days="${days}"
-      ${key ? `data-k="${esc(key)}"` : ""}>${title}</button>`;
-    return `<div class="card"><h2>Akkupflege</h2>
-      <p>${pause ? `<b>Für alle pausiert bis ${until(pause)}</b>` : `Versand um ${esc(clock)} Uhr · Ortszeit von Home Assistant`}</p>
+      ${key ? `data-k="${esc(key)}"` : ""}>${esc(T(title))}</button>`;
+    return `<div class="card"><h2>${esc(T("Akkupflege"))}</h2>
+      <p>${pause ? `<b>${esc(T("Für alle pausiert bis {until}", { until: until(pause) }))}</b>` : esc(T("Versand um {time} Uhr · Ortszeit von Home Assistant", { time: clock }))}</p>
       <div class="bar">${pause ? action(0,"Pause beenden")+action(7,"Weitere 7 Tage pausieren") : action(7,"7 Tage pausieren")}</div>
-      <p class="muted">Die Pause gilt für alle Empfänger und neue Pflegehinweise. Fertig- und Fehlermeldungen kommen weiterhin sofort.</p>
-      <h3>${this._rem.length ? "Offene Hinweise ("+this._rem.length+")" : "Keine offenen Erinnerungen."}</h3>
-      ${this._rem.map(r=>`<div class="rem">${esc(r.text)}
-        ${r.until ? `<p class="muted">Erneut ab ${until(pause && pause>r.until ? pause : r.until)}</p>` : ""}
+      <p class="muted">${esc(T("Die Pause gilt für alle Empfänger und neue Pflegehinweise. Fertig- und Fehlermeldungen kommen weiterhin sofort."))}</p>
+      <h3>${esc(this._rem.length ? T("Offene Hinweise ({n})", { n: this._rem.length }) : T("Keine offenen Erinnerungen."))}</h3>
+      ${this._rem.map(r=>`<div class="rem">${esc(M(r.text))}
+        ${r.until ? `<p class="muted">${esc(T("Erneut ab {until}", { until: until(pause && pause>r.until ? pause : r.until) }))}</p>` : ""}
         <div class="bar" style="margin-top:8px">
-          ${r.cell ? `<button class="b" data-a="edit" data-k="${esc(r.cell)}">Öffnen</button>` : ""}
-          ${r.key ? action(1,"Morgen erinnern",r.key)+action(7,"In 7 Tagen erinnern",r.key) : ""}
+          ${r.cell ? `<button class="b" data-a="edit" data-k="${esc(r.cell)}">${esc(T("Öffnen"))}</button>` : ""}
+          ${r.key ? action(1,"Morgen erinnern",r.key)+action(7,"In 7 Tagen erinnern",r.key)
+            + `<button class="b" data-a="care-done" data-k="${esc(r.key)}">${esc(T("Löschen"))}</button>` : ""}
         </div></div>`).join("")}</div>`;
   }
 
   _careSettings(s) {
     const labels = {test:"Test nach Tagen",charges:"Test nach Ladungen",idle:"Lagerung prüfen nach Tagen"};
-    return `<h3>Pflege planen</h3>
-      <label class="f">Versandzeit in Home Assistant
+    return `<h3>${esc(T("Pflege planen"))}</h3>
+      <label class="f">${esc(T("Versandzeit in Home Assistant"))}
         <input type="time" required data-u="care_time" value="${esc(s.care_time || "19:00")}">
       </label>
-      <p class="muted">Alle fälligen Hinweise kommen gemeinsam. Nach sieben Tagen erinnern wir erneut. 0 schaltet das jeweilige Intervall aus. Bei zwei Testfristen zählt die zuerst erreichte.</p>
+      <p class="muted">${esc(T("Alle fälligen Hinweise kommen gemeinsam. Nach sieben Tagen erinnern wir erneut. 0 schaltet das jeweilige Intervall aus. Bei zwei Testfristen zählt die zuerst erreichte."))}</p>
       ${Object.entries(s.care_intervals || {}).map(([key,row])=>`
-        <details class="fold" data-fold="s:care-${key}" ${this._folds?.has("s:care-"+key) ? "open" : ""}><summary>${esc(s.care_labels[key])}</summary>
+        <details class="fold" data-fold="s:care-${key}" ${this._folds?.has("s:care-"+key) ? "open" : ""}><summary>${esc(M(s.care_labels[key]))}</summary>
           <div class="grid">${Object.entries(row).map(([field,value])=>`
-            <label class="f">${labels[field]}<input type="number" min="0" step="1" required
+            <label class="f">${esc(T(labels[field]))}<input type="number" min="0" step="1" required
               data-care="${key}" data-field="${field}" value="${value}"></label>`).join("")}</div>
-          <div class="bar"><button class="b" data-a="care-reset" data-k="${key}">Standardwerte einsetzen</button></div>
+          <div class="bar"><button class="b" data-a="care-reset" data-k="${key}">${esc(T("Standardwerte einsetzen"))}</button></div>
         </details>`).join("")}`;
   }
 
 
   /* ---------------------------------------------------------- settings */
   _language() {
-    return this._hass?.language || this._hass?.locale?.language || "de";
+    return this._hass?.locale?.language || this._hass?.language || "de"; // same order as the card
   }
   _deviceTexts() {
     const texts = this._cfg?.device_texts;
-    return texts?.[this._language().split("-")[0].toLowerCase()] || texts?.de;
+    const code = this._language().split("-")[0].toLowerCase();
+    return texts?.[code] || (!isGerman(code) && texts?.en) || texts?.de;
   }
   _deviceCard() {
     const t = this._deviceTexts();
@@ -1583,6 +1639,26 @@ class MC3000Panel extends HTMLElement {
     cancel.focus();
   }
 
+  // statistics: finished runs without battery ID per program (decision 18.12.2026)
+  _unlabeledCard() {
+    const st = this._cfg.unlabeled_stats;
+    if (!st) return "";
+    const since = st.since ? new Date(st.since * 1000).toLocaleDateString(LOC()) : "–";
+    const rows = st.rows.length
+      ? `<table class="stat"><tr><th>${esc(T("Programm"))}</th><th>${esc(T("Anzahl"))}</th></tr>${st.rows
+          .map((x) => `<tr><td>${esc(PM(x.label))}</td><td>${x.count}</td></tr>`).join("")}
+          <tr><td><b>${esc(T("Gesamt"))}</b></td><td><b>${st.total}</b></td></tr></table>`
+      : `<p class="muted">${esc(T("Noch kein Vorgang ohne Nummer."))}</p>`;
+    const reset = this._unlabeledConfirm
+      ? `<div class="msg warn" role="alert">${esc(T("Zähler wirklich auf null setzen?"))}
+          <div class="bar" style="margin-top:8px"><button class="b p" data-a="unlabeled-reset-yes">${esc(T("Zurücksetzen"))}</button>
+          <button class="b" data-a="unlabeled-reset-no">${esc(T("Abbrechen"))}</button></div></div>`
+      : `<button class="b" data-a="unlabeled-reset" ${st.total ? "" : "disabled"}>${esc(T("Zähler zurücksetzen"))}</button>`;
+    return `<div class="card"><h2>${esc(T("Vorgänge ohne Nummer"))}</h2>
+      <p class="muted">${esc(T("Abgeschlossene Vorgänge ohne Akkunummer je Programm, gezählt seit {since}. Abbrüche und Fehler zählen nicht.", { since }))}</p>
+      ${rows}<div class="bar" style="margin-top:8px">${reset}</div></div>`;
+  }
+
   _settingsTab() {
     const s = this._cfg.settings;
     const svc = (this._svc || []).filter((x) => x !== "send_message" && x !== "notify");
@@ -1591,49 +1667,48 @@ class MC3000Panel extends HTMLElement {
     const boxes = (key) => {
       const missing = s[key].filter((x) => !svc.includes(x));
       const all = [...svc, ...missing];
-      if (!all.length) return `<p class="muted">Keine Benachrichtigungsdienste gefunden. Ist die HA-App auf den Handys angemeldet?</p>`;
+      if (!all.length) return `<p class="muted">${esc(T("Keine Benachrichtigungsdienste gefunden. Ist die HA-App auf den Handys angemeldet?"))}</p>`;
       return all
-        .map((x) => `<label class="chk"><input type="checkbox" data-set="${key}" value="${esc(x)}" ${s[key].includes(x) ? "checked" : ""}>notify.${esc(x)}${missing.includes(x) ? ` <span class="muted">(gerade nicht verfügbar)</span>` : ""}</label>`)
-        .join("") + `<button class="b" data-a="push-test" data-k="${key}">Testnachricht senden</button>
+        .map((x) => `<label class="chk"><input type="checkbox" data-set="${key}" value="${esc(x)}" ${s[key].includes(x) ? "checked" : ""}>notify.${esc(x)}${missing.includes(x) ? ` <span class="muted">${esc(T("(gerade nicht verfügbar)"))}</span>` : ""}</label>`)
+        .join("") + `<button class="b" data-a="push-test" data-k="${key}">${esc(T("Testnachricht senden"))}</button>
           <div class="muted" role="status" style="overflow-wrap:anywhere"></div>`;
     };
     const pages = Object.values(this._hass.panels || {})
       .filter((x) => x.component_name === "lovelace" || x.url_path === "mc3000")
-      .map((x) => [`/${x.url_path}`, x.title || (x.url_path === "lovelace" ? "Übersicht" : x.url_path)]);
+      .map((x) => [`/${x.url_path}`, x.title || (x.url_path === "lovelace" ? T("Übersicht") : x.url_path)]);
     const chemBoxes = (this._cfg.chemistries || [])
-      .map((c) => `<label class="chk"><input type="checkbox" data-chem="${esc(c.key)}" ${this._chemOn(c.key) ? "checked" : ""}>${esc(c.label)}</label>`)
+      .map((c) => `<label class="chk"><input type="checkbox" data-chem="${esc(c.key)}" ${this._chemOn(c.key) ? "checked" : ""}>${esc(M(c.label))}</label>`)
       .join("");
-    return `<div class="card"><h2>Akkuchemien</h2>
-      <p class="muted">Nur eingeschaltete Chemien erscheinen unter „Programme &amp; Regeln“, in der Programmwahl und beim Anlegen von Akkus und Akkutypen. Vorhandene Akkus einer abgeschalteten Chemie bleiben in der Akkuliste, lassen sich aber nicht starten.</p>
+    return `<div class="card"><h2>${esc(T("Akkuchemien"))}</h2>
+      <p class="muted">${esc(T("Nur eingeschaltete Chemien erscheinen unter „Programme & Regeln“, in der Programmwahl und beim Anlegen von Akkus und Akkutypen. Vorhandene Akkus einer abgeschalteten Chemie bleiben in der Akkuliste, lassen sich aber nicht starten."))}</p>
       ${chemBoxes}
-      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
-      <div class="card"><h2>Benachrichtigungen</h2>
-      <p class="muted">Der Test geht an die hier angehakten Empfänger, auch vor dem Speichern. Prüfe den Empfang am Handy.</p>
-      <h3>„Akku fertig“ und Fehler</h3>${boxes("notify_targets")}
-      <h3>Erinnerungen zur Akkupflege</h3>${boxes("reminder_targets")}
-      <h3>Antippen öffnet</h3>
-      <label class="f">Dashboard oder Seite, z. B. /mc3000 oder /dashboard-akkus/laden
+      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">${esc(T("Speichern"))}</button></div></div>
+      <div class="card"><h2>${esc(T("Benachrichtigungen"))}</h2>
+      <p class="muted">${esc(T("Der Test geht an die hier angehakten Empfänger, auch vor dem Speichern. Prüfe den Empfang am Handy."))}</p>
+      <h3>${esc(T("„Akku fertig“ und Fehler"))}</h3>${boxes("notify_targets")}
+      <h3>${esc(T("Erinnerungen zur Akkupflege"))}</h3>${boxes("reminder_targets")}
+      <h3>${esc(T("Antippen öffnet"))}</h3>
+      <label class="f">${esc(T("Dashboard oder Seite, z. B. /mc3000 oder /dashboard-akkus/laden"))}
         <input data-u="notify_url" list="mc-pages" value="${esc(s.notify_url || "/mc3000")}"></label>
       <datalist id="mc-pages">${pages.map(([u, t]) => `<option value="${esc(u)}">${esc(t)}</option>`).join("")}</datalist>
       ${this._careSettings(s)}
-      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
+      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">${esc(T("Speichern"))}</button></div></div>
       ${this._deviceCard()}
       ${this._resetCard()}
-      <div class="card"><h2>Smarte Steckdose</h2>
-      <p class="muted">Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch des letzten beendeten Vorgangs in den Akkudetails.</p>
+      <div class="card"><h2>${esc(T("Smarte Steckdose"))}</h2>
+      <p class="muted">${esc(T("Hängt das Ladegerät an einer schaltbaren Steckdose, kannst du es in der Karte ein- und ausschalten. Leistung und Energie erscheinen in der Karte, der Verbrauch des letzten beendeten Vorgangs in den Akkudetails."))}</p>
       <div id="plugform"></div>
-      <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>Ausschalten, wenn alle Schächte fertig sind (auch nach einem Fehler) und ihre Daten gespeichert sind</label>
-      <div class="grid"><label class="f">Wartezeit (Minuten)<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
-      <p class="muted">Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Bei einem Fehler oder Verbindungsabbruch bietet die Nachricht in der HA-App „Ladegerät ausschalten“ an. Fehler bleiben in der Karte stehen, bis du sie bestätigst. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen.</p>
-      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
-      <div class="card"><h2>Messdaten</h2>
-      <p class="muted">Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden.</p>
-      <button class="b" data-a="curves-export">Messdaten herunterladen (JSON)</button></div>
-      <div class="card"><h2>Dashboard-Karte</h2>
-      <p class="muted">Im Dashboard „Karte hinzufügen“ und „SkyRC MC3000“ wählen. Titel und „Zurück zur Übersicht nach“ stellst du im Karteneditor ein, z. B. 15 Sekunden für das Küchen-Display. In YAML:</p>
-      <pre style="background:color-mix(in srgb,var(--ink) 6%,transparent);padding:10px;border-radius:6px;overflow:auto">type: custom:mc3000-card
-title: Ladegerät
-reset_after: 15   # nur auf dem TouchKio</pre></div>`;
+      <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>${esc(T("Ausschalten, wenn alle Schächte fertig sind (auch nach einem Fehler) und ihre Daten gespeichert sind"))}</label>
+      <div class="grid"><label class="f">${esc(T("Wartezeit (Minuten)"))}<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
+      <p class="muted">${esc(T("Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Bei einem Fehler oder Verbindungsabbruch bietet die Nachricht in der HA-App „Ladegerät ausschalten“ an. Fehler bleiben in der Karte stehen, bis du sie bestätigst. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen."))}</p>
+      <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">${esc(T("Speichern"))}</button></div></div>
+      ${this._unlabeledCard()}
+      <div class="card"><h2>${esc(T("Messdaten"))}</h2>
+      <p class="muted">${esc(T("Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden."))}</p>
+      <button class="b" data-a="curves-export">${esc(T("Messdaten herunterladen (JSON)"))}</button></div>
+      <div class="card"><h2>${esc(T("Dashboard-Karte"))}</h2>
+      <p class="muted">${esc(T("Im Dashboard „Karte hinzufügen“ und „SkyRC MC3000“ wählen. Titel und „Zurück zur Übersicht nach“ stellst du im Karteneditor ein, z. B. 15 Sekunden für das Küchen-Display. In YAML:"))}</p>
+      <pre style="background:color-mix(in srgb,var(--ink) 6%,transparent);padding:10px;border-radius:6px;overflow:auto">${esc(T("type: custom:mc3000-card\ntitle: Ladegerät\nreset_after: 15   # nur auf dem TouchKio"))}</pre></div>`;
   }
   /* ------------------------------------------------------------ events */
   _input(e) {
@@ -1678,7 +1753,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
       if (o.order.every((x) => o.hidden.includes(x))) {
         o.hidden = o.hidden.filter((x) => x !== key);
         t.checked = true;
-        this._flash("err", "Mindestens ein Programm muss direkt sichtbar bleiben.");
+        this._flash("err", T("Mindestens ein Programm muss direkt sichtbar bleiben."));
       }
     } else if (t.dataset.pm || t.dataset.pn || t.dataset.pf || t.dataset.pcopy || t.dataset.ptype) {
       if (e.type !== "change" && !t.dataset.pn && !(t.dataset.pf && t.tagName === "INPUT")) return;
@@ -1712,7 +1787,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
       for (const k of Object.keys(tpl)) if (k in progs[fn].values) tpl[k] = progs[fn].values[k];
       const apply = () => { progs[target] = { name: `${progs[fn].name} (${fnInfo(target).label})`.slice(0, 40), values: tpl }; };
       if (progs[target])
-        return this._askFirst(`${fnInfo(target).label} hat schon ${progs[target].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`, "Ersetzen", apply);
+        return this._askFirst(T(progs[target].values ? "{program} hat schon ein eigenes Programm. Ersetzen?" : "{program} hat schon das Standardprogramm übernommen. Ersetzen?", { program: PM(fnInfo(target).label) }), T("Ersetzen"), apply);
       apply();
       return this._render();
     }
@@ -1721,10 +1796,10 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
       const op = (other.programs = other.programs || {});
       const apply = () => {
         op[fn] = { name: progs[fn].name, values: { ...progs[fn].values } };
-        setTimeout(() => this._flash("ok", `Nach ${other.label || other.key} kopiert. Mit „Speichern“ übernehmen.`));
+        setTimeout(() => this._flash("ok", T("Nach {type} kopiert. Mit „Speichern“ übernehmen.", { type: TN(other.label) || other.key })));
       };
       if (op[fn])
-        return this._askFirst(`${other.label || other.key} hat für ${fnInfo(fn).label} schon ${op[fn].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`, "Ersetzen", apply);
+        return this._askFirst(T(op[fn].values ? "{type} hat für {program} schon ein eigenes Programm. Ersetzen?" : "{type} hat für {program} schon das Standardprogramm übernommen. Ersetzen?", { type: TN(other.label) || other.key, program: PM(fnInfo(fn).label) }), T("Ersetzen"), apply);
       apply();
       return this._render();
     }
@@ -1740,18 +1815,18 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
   _askBox() {
     if (!this._ask) return "";
     return `<div role="alert" class="msg warn">${esc(this._ask.text)}
-      <div class="bar" style="margin-top:8px"><button class="b d" data-a="ask-yes">${esc(this._ask.yes)}</button><button class="b" data-a="ask-no">Abbrechen</button></div></div>`;
+      <div class="bar" style="margin-top:8px"><button class="b d" data-a="ask-yes">${esc(this._ask.yes)}</button><button class="b" data-a="ask-no">${esc(T("Abbrechen"))}</button></div></div>`;
   }
 
   async _click(e) {
     const el = e.target.closest("[data-a]");
     if (!el) return;
     const a = el.dataset.a;
-    const save = a === "care-change" || a === "save" || a === "no-suggest" || a.endsWith("-save");
+    const save = a === "care-change" || a === "care-done" || a === "save" || a === "no-suggest" || a.endsWith("-save");
     if (this._saving) return;
     if (a === "retry-load") return this._load(true);
     if (this._syncBlocked && (save || a.endsWith("del-yes")))
-      return this._syncError("Die Daten sind noch nicht aktuell.");
+      return this._syncError(T("Die Daten sind noch nicht aktuell."));
     if (a === "save" && this._edit?.conflict) return;
     if (save) {
       this._saving = true;
@@ -1792,6 +1867,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         case "tab":
           this._ask = null;
           this._bulkConfirm = false;
+          this._unlabeledConfirm = false;
           this._typesDirty = this._plugDirty = false;
           this._tab = el.dataset.k;
           this._card = this._edit = this._types = this._cfg = null;
@@ -1830,7 +1906,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           });
           this._series = null;
           await this._load();
-          return this._flash("ok", res.codes.length === 1 ? `Angelegt: ${res.codes[0]}.` : `Angelegt: ${res.codes[0]} bis ${res.codes[res.codes.length - 1]}.`);
+          return this._flash("ok", res.codes.length === 1 ? T("Angelegt: {code}.", { code: res.codes[0] }) : T("Angelegt: {first} bis {last}.", { first: res.codes[0], last: res.codes[res.codes.length - 1] }));
         }
         case "pick": {
           const k = el.dataset.k;
@@ -1867,7 +1943,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           const res = await this._ws("cell_delete", { codes });
           codes.forEach(k => this._picked.delete(k));
           await this._load();
-          return this._flash("ok", `Gelöscht: ${res.deleted.join(", ")}`);
+          return this._flash("ok", T("Gelöscht: {codes}", { codes: res.deleted.join(", ") }));
         }
         case "edit":
           return this._openEditor(el.dataset.k);
@@ -1904,7 +1980,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           if (ed !== this._edit || this._err || this._syncBlocked) return;
           if (!await this._openEditor(code)) return;
           this.scrollTop = detailTop;
-          return this._flash("ok", `${code} gespeichert.`);
+          return this._flash("ok", T("{code} gespeichert.", { code }));
         }
         case "del":
           this._edit.confirmDelete = true;
@@ -1915,7 +1991,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._edit = null;
           this._picked.delete(code);
           await this._load();
-          return this._flash("ok", `${code} gelöscht.`);
+          return this._flash("ok", T("{code} gelöscht.", { code }));
         }
         case "type-add":
           {
@@ -1955,6 +2031,17 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._typesDirty = true;
           return this._render();
         }
+        case "unlabeled-reset":
+          this._unlabeledConfirm = true;
+          return this._render();
+        case "unlabeled-reset-no":
+          this._unlabeledConfirm = false;
+          return this._render();
+        case "unlabeled-reset-yes":
+          await this._ws("unlabeled_reset", { confirmed: true });
+          this._unlabeledConfirm = false;
+          await this._load();
+          return this._flash("ok", T("Zähler zurückgesetzt."));
         case "backup-clear":
           this._backupConfirm = true;
           return this._render();
@@ -1965,7 +2052,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           await this._ws("override_backup_clear", { confirmed: true });
           this._backupConfirm = false;
           await this._load();
-          return this._flash("ok", "Frühere Werte gelöscht.");
+          return this._flash("ok", T("Frühere Werte gelöscht."));
         case "type-del":
           this._typesDirty = true;
           this._types.splice(Number(el.dataset.i), 1);
@@ -1986,17 +2073,18 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           const before = Object.fromEntries((this._cfg.types || []).map((t) => [t.key, this._ownCount(t)]));
           const newly = this._types.filter((t) => t.used > 0 && this._ownCount(t) > 0 && !before[t.key]);
           const warn = newly.map((t) => {
-            const off = (t.functions || []).filter((f) => !t.programs?.[f.key]).map((f) => f.label);
-            return off.length ? `${t.label || t.key}: ${t.used === 1 ? "1 Akku bekommt" : `${t.used} Akkus bekommen`} dann nur noch die gewählten Programme. Nicht mehr angeboten: ${off.join(", ")}.${off.includes(ACTION_DE.test) ? " Ohne Kapazitätstest entfallen Testvorschlag und Test-Erinnerung." : ""}` : "";
+            const fns = (t.functions || []).filter((f) => !t.programs?.[f.key]);
+            const off = fns.map((f) => PM(f.label));
+            return off.length ? T(t.used === 1 ? "{type}: 1 Akku bekommt dann nur noch die gewählten Programme. Nicht mehr angeboten: {list}." : "{type}: {n} Akkus bekommen dann nur noch die gewählten Programme. Nicht mehr angeboten: {list}.", { type: TN(t.label) || t.key, n: t.used, list: off.join(", ") }) + (fns.some((f) => f.key === "test") ? T(" Ohne Kapazitätstest entfallen Testvorschlag und Test-Erinnerung.") : "") : "";
           }).filter(Boolean);
           const save = async () => {
             await this._ws("types_save", { types: collect() });
             this._typesDirty = false;
             this._types = null;
             await this._load();
-            this._flash("ok", "Akkutypen gespeichert.");
+            this._flash("ok", T("Akkutypen gespeichert."));
           };
-          if (warn.length) return this._askFirst(`${warn.join(" ")} Trotzdem speichern?`, "Trotzdem speichern", save);
+          if (warn.length) return this._askFirst(`${warn.join(" ")} ${T("Trotzdem speichern?")}`, T("Trotzdem speichern"), save);
           return save();
         }
         case "rules-save": {
@@ -2005,7 +2093,16 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           await this._ws("config_save", { rules, settings: { program_order: this._order || {} } });
           this._order = null;
           await this._load();
-          return this._flash("ok", "Regeln gespeichert.");
+          return this._flash("ok", T("Regeln gespeichert."));
+        }
+        case "care-done": {
+          const rem = await this._ws("care_done", { key: el.dataset.k, revision: this._care.revision });
+          if (this._tab !== "rem" || this._edit) return;
+          this._care = rem;
+          this._rem = rem.reminders;
+          this._remCount = this._rem.length;
+          this._render();
+          return this._flash("ok", T(el.dataset.k.startsWith("weak:") ? "Hinweis gelöscht. Er kommt wieder, wenn sich die Bewertung ändert." : "Hinweis gelöscht. Die Frist beginnt ab heute neu."));
         }
         case "care-change": {
           const rem = await this._ws("care_change", {days:Number(el.dataset.days),
@@ -2016,7 +2113,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._remCount = this._rem.length;
           this._render();
           if (!el.dataset.k && !Number(el.dataset.days))
-            this._flash("ok", "Pause beendet. Versand zum nächsten Termin.");
+            this._flash("ok", T("Pause beendet. Versand zum nächsten Termin."));
           return;
         }
         case "care-reset":
@@ -2024,25 +2121,25 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
             if (input.dataset.care === el.dataset.k)
               input.value = this._cfg.settings.care_defaults[el.dataset.k][input.dataset.field];
           }
-          return this._flash("ok", "Standardwerte eingesetzt. Bitte noch speichern.");
+          return this._flash("ok", T("Standardwerte eingesetzt. Bitte noch speichern."));
         case "push-test": {
           const group = el.dataset.k;
           const targets = Array.from(this.shadowRoot.querySelectorAll(`[data-set="${group}"]:checked`), i => i.value);
           const note = el.nextElementSibling;
           if (!targets.length) {
-            note.textContent = "Wähle zuerst einen Empfänger aus.";
+            note.textContent = T("Wähle zuerst einen Empfänger aus.");
             return;
           }
           el.disabled = true;
-          note.textContent = "Test läuft …";
+          note.textContent = T("Test läuft …");
           try {
             const results = await this._ws("push_test", {group, targets});
             const labels = {accepted: "Auftrag angenommen", missing: "Dienst nicht verfügbar",
               timeout: "Keine Rückmeldung, Versand unklar", failed: "Versand fehlgeschlagen"};
             note.textContent = Object.entries(results).map(([name, status]) =>
-              `notify.${name} – ${labels[status]}`).join(" · ");
+              `notify.${name} – ${T(labels[status])}`).join(" · ");
           } catch {
-            note.textContent = "Keine Rückmeldung von Home Assistant. Prüfe den Empfang am Handy.";
+            note.textContent = T("Keine Rückmeldung von Home Assistant. Prüfe den Empfang am Handy.");
           } finally {
             el.disabled = false;
           }
@@ -2073,7 +2170,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._plugBox = null; // rebuilt from the saved settings
           this._plugNote = "";
           await this._load();
-          return this._flash("ok", "Einstellungen gespeichert.");
+          return this._flash("ok", T("Einstellungen gespeichert."));
         }
         case "reset-open": return this._openReset(el.dataset.k);
         case "device-read": return this._deviceSettings();

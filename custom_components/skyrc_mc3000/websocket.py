@@ -53,10 +53,12 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_config_save,
         ws_reminders,
         ws_care_change,
+        ws_care_done,
         ws_notify_services,
         ws_push_test,
         ws_types_save,
         ws_override_backup_clear,
+        ws_unlabeled_reset,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -417,6 +419,7 @@ def ws_config_get(hass, connection, msg):
             result["program_order"][key] = {"order": order, "hidden": sorted(hidden)}
     if view in (None, "settings"):
         result["settings"] = dict(result["settings"], care_defaults=care.DEFAULTS, care_labels=CHEM_LABEL)
+        result["unlabeled_stats"] = mgr.unlabeled_view()
     connection.send_result(msg["id"], result)
 
 
@@ -431,6 +434,16 @@ def ws_types_save(hass, connection, msg):
     except (ValueError, TypeError, KeyError) as err:
         _err(connection, msg, err)
         return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/unlabeled_reset", ENTRY: str, vol.Required("confirmed"): True}
+)
+@websocket_api.require_admin
+@callback
+def ws_unlabeled_reset(hass, connection, msg):
+    _mgr(hass, msg).unlabeled_reset()
     connection.send_result(msg["id"])
 
 
@@ -488,6 +501,23 @@ def ws_care_change(hass, connection, msg):
         _err(connection, msg, err)
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/care_done", ENTRY: str,
+    vol.Required("key"): str, vol.Required("revision"): str,
+})
+@websocket_api.require_admin
+@callback
+def ws_care_done(hass, connection, msg):
+    try:
+        scheduler = _mgr(hass, msg).care
+        if msg["revision"] != scheduler.state.get("revision", ""):
+            raise ValueError("Erinnerungen wurden geändert. Bitte den Tab erneut öffnen.")
+        scheduler.done(msg["key"])
+        connection.send_result(msg["id"], scheduler.panel())
+    except (ValueError, HomeAssistantError) as err:
+        _err(connection, msg, err)
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/notify_services"})
 @websocket_api.require_admin
 @callback
@@ -506,12 +536,13 @@ def ws_notify_services(hass, connection, msg):
 async def ws_push_test(hass, connection, msg):
     """Test the selected services without changing settings or reminder state."""
     url = _mgr(hass, msg).data["settings"].get("notify_url") or "/mc3000"
-    label = "Akkupflege" if msg["group"] == "reminder_targets" else "Akku fertig und Fehler"
+    tr = _mgr(hass, msg).t
+    label = tr("Akkupflege" if msg["group"] == "reminder_targets" else "Akku fertig und Fehler")
 
     async def send(service):
         if service in ("notify", "send_message") or not hass.services.has_service("notify", service):
             return "missing"
-        payload = {"title": "MC3000 · Testnachricht", "message": f"Test für {label}."}
+        payload = {"title": tr("MC3000 · Testnachricht"), "message": tr("Test für {label}.", label=label)}
         if service.startswith("mobile_app_"):
             payload["data"] = {"url": url, "clickAction": url}
         try:

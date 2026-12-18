@@ -43,6 +43,8 @@ async def setup(hass: HomeAssistant):
         args = reg.call_args.args
         assert args[2] == {"address": "AA:BB:CC:DD:EE:FF", "connectable": True}
         assert args[3].name == "ACTIVE"
+        from custom_components.skyrc_mc3000 import i18n
+        entry.runtime_data.t = i18n.GERMAN  # texts are checked in German; English has its own tests
         yield entry
         await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
@@ -688,7 +690,7 @@ async def test_view_specific_data(hass, setup, hass_ws_client):
     assert "advice" not in summary and detail["cell"]["advice"]["level"] == "unknown"
     assert set((await request(3, "logs", slot=1))["slots"]) == {"1"}
     assert set(await request(4, "config_get", view="cells")) == {"settings", "types"}
-    assert set(await request(5, "config_get", view="settings")) == {"settings", "chemistries", "device_texts"}
+    assert set(await request(5, "config_get", view="settings")) == {"settings", "chemistries", "device_texts", "unlabeled_stats"}
     assert set(await request(6, "config_get", view="rules")) == {"settings", "chemistries", "rules", "program_order"}
 
 

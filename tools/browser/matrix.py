@@ -14,14 +14,17 @@ DEVICES = [
 
 
 def route(request):
-    name = request.request.url.split("/")[-1]
+    url = request.request.url.split("?")[0]
+    name = url.split("/")[-1]
+    if "/lang/" in url and name.endswith(".json"):
+        return request.fulfill(path=ROOT / "lang" / name, content_type="application/json")
     if name == "test":
         return request.fulfill(content_type="text/html", body="""<!doctype html>
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>body{margin:0; color-scheme:light dark}</style>
         <script type="module" src="mc3000-card.js"></script>
         <script type="module" src="mc3000-panel.js"></script>""")
-    if name in ("mc3000-card.js", "mc3000-panel.js", "mc3000-manual.js", "mc3000-manual.en.js"):
+    if name in ("mc3000-card.js", "mc3000-panel.js", "mc3000-manual.js", "mc3000-manual.en.js", "mc3000-i18n.js"):
         return request.fulfill(path=ROOT / name, content_type="text/javascript")
     request.abort()
 
@@ -105,6 +108,8 @@ def check(page, panel, width, four_slots=False):
     page.evaluate("state.plug.switch='switch.lader';emit()")
     def language(code):
         page.evaluate("language=>document.querySelector('mc3000-card').hass=Object.assign(hass,{language})", code)
+        # translations load in the background
+        page.wait_for_function("c => { const e = document.querySelector('mc3000-card'); return e._lang === c && !e._trWait; }", arg=code)
     language("en-GB")
     assert button.inner_text() == "E-STOP"
     hit("emergency")
@@ -113,6 +118,8 @@ def check(page, panel, width, four_slots=False):
     assert not confirm.is_visible()
     assert not page.evaluate("commands.some(m => m.confirmed)")
     fits()
+    assert button.inner_text() == "E-STOP"  # no French file: English fallback
+    language("de")
     assert button.inner_text() == "NOT-AUS"
     if width == 480:
         print("TouchKio card (px)", page.locator("mc3000-card").bounding_box(), flush=True)
@@ -221,7 +228,7 @@ def check(page, panel, width, four_slots=False):
       commands.length = 0;
       window.panel = document.createElement('mc3000-panel');
       document.body.append(panel);
-      hass.language="en-US";
+      hass.language="de-DE";  // German checks; English parts switch explicitly
       panel.hass=hass;
     }""")
     def tab(key):
@@ -254,6 +261,14 @@ def check(page, panel, width, four_slots=False):
     assert page.evaluate("commands.find(m=>m.rules).rules.ni_charge_c") == 0.4
     tab("settings")
     page.locator("summary").filter(has_text="Benachrichtigungen").wait_for()
+    # statistics of runs without ID: visible on every width, reset only after confirming
+    page.locator("summary").filter(has_text="Vorgänge ohne Nummer").click()
+    stat = page.locator("table.stat")
+    assert stat.is_visible() and "Schonend laden" in stat.inner_text() and "5" in stat.inner_text()
+    hit("unlabeled-reset")
+    page.get_by_text("Zähler wirklich auf null setzen?").wait_for()
+    hit("unlabeled-reset-yes")
+    page.get_by_text("Noch kein Vorgang ohne Nummer.").wait_for()
     reset_dialog(page)
     page.locator("summary").filter(has_text="Benachrichtigungen").click()
     clock = page.locator('[data-u="care_time"]')
@@ -285,6 +300,12 @@ def check(page, panel, width, four_slots=False):
     hit("care-change", '[data-days="0"]')
     hit("care-change", '[data-days="1"][data-k]')
     page.get_by_text("Erneut ab", exact=False).wait_for()
+    hit("care-done", '[data-k="test:AA01"]')
+    page.get_by_text("Keine offenen Erinnerungen.").wait_for()
+    page.evaluate("reminders.reminders = [{key:'test:AA01', text:'Test fällig', cell:cell.code}]")
+    tab("cells")
+    tab("rem")
+    page.get_by_text("Test fällig", exact=False).first.wait_for()
     fits()
     hit("edit")
     page.locator('[data-e="note"]').fill("Bleibt erhalten")
@@ -308,6 +329,7 @@ def check(page, panel, width, four_slots=False):
     assert page.locator('[data-e="note"]').input_value() == "Bleibt erhalten"
     hit("back")
     page.evaluate("commands.length = 0")
+    page.evaluate("panel.hass={...hass,language:'en-US'}")  # the guide part checks the English guide
     tab("manual")
     page.locator("#query").wait_for()
     assert page.locator("#book .sfold").count() == 9
@@ -330,6 +352,8 @@ def check(page, panel, width, four_slots=False):
     page.evaluate("panel.hass={...hass,language:'en-GB'}")
     page.get_by_role("searchbox", name="Search the guide").wait_for()
     page.evaluate("panel.hass={...hass,language:'fr'}")
+    page.get_by_role("searchbox", name="Search the guide").wait_for()  # no French guide: English
+    page.evaluate("panel.hass={...hass,language:'de-DE'}")
     page.get_by_role("searchbox", name="Anleitung durchsuchen").wait_for()
     page.evaluate("panel.hass=hass")
     tab("cells")
@@ -369,6 +393,7 @@ def reset_dialog(page):
     import json
     texts = {f.stem: json.loads(f.read_text()) for f in (ROOT.parent / "device_languages").glob("*.json")}
     page.evaluate("texts=>{config.device_texts=texts;panel._render()}", texts)
+    page.evaluate("panel.hass={...hass,language:'en-US'}")
     def open_reset(title, kind):
         page.locator("summary").filter(has_text=title).first.click()
         page.locator(f'[data-a="reset-open"][data-k="{kind}"]').click()
@@ -411,8 +436,9 @@ def reset_dialog(page):
     field.fill("kalibrierung")
     confirm.click()
     assert page.evaluate("commands.filter(m=>m.step==='confirm').length===1")
-    page.evaluate("panel.hass=hass")
+    page.evaluate("panel.hass={...hass,language:'en-US'}")
     page.locator("summary").filter(has_text="Reset").first.wait_for()
+    page.evaluate("panel.hass=hass")
 
 
 def detail_scroll(page):

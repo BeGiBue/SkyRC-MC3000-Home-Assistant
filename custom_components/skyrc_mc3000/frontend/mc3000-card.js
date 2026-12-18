@@ -4,166 +4,25 @@ const DOMAIN = "skyrc_mc3000";
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Only translate known interface strings. Never run substitutions on rendered HTML.
-const english = hass => /^en(?:[-_]|$)/i.test(hass?.language || hass?.locale?.language || "");
-const EN = new Map([
-  ["Eingangsspannung zu niedrig", "Input voltage too low"],
-  ["Eingangsspannung zu hoch", "Input voltage too high"],
-  ["Messfehler im Lader", "Charger measurement error"],
-  ["Kontakt zum Akku unterbrochen", "Battery contact lost"],
-  ["Akkuspannung unplausibel", "Unexpected battery voltage"],
-  ["Kapazitätsgrenze erreicht", "Capacity limit reached"],
-  ["Zeitlimit erreicht", "Time limit reached"],
-  ["Lader zu heiß", "Charger too hot"],
-  ["Akku zu heiß", "Battery too hot"],
-  ["Kurzschluss", "Short circuit"],
-  ["Akku verpolt", "Battery polarity reversed"],
-  ["Unbekannter Fehler", "Unknown error"],
-  ["NOT-AUS AKTIV. Start gesperrt.", "E-STOP LOCKED. Starting is blocked."],
-  ["Notabschaltung. Start verworfen.", "Emergency stop. Start cancelled."],
-  ["Steckdose fehlt oder wurde geändert. Bitte neu auswählen.", "Plug missing or changed. Select it again."],
-  ["Zustand geändert. Bitte erneut prüfen.", "State changed. Check again."],
-  ["Entriegeln erst nach bestätigter Abschaltung und beendetem Startversuch.", "Wait for confirmed shutdown and completion of the start attempt before unlocking."],
-  ["Abschaltung nicht bestätigt. Lader kann noch laufen. Steckdose prüfen.", "Shutdown unconfirmed. The charger may still be running. Check the plug."],
-  ["Keine Steckdose eingerichtet", "No plug configured"],
-  ["NOT-AUS AKTIV. Einschalten gesperrt.", "E-STOP LOCKED. Power-on is blocked."],
-  ["NOT-AUS AKTIV. Einschalten widerrufen. Steckdose prüfen.", "E-STOP LOCKED. Power-on cancelled. Check the plug."],
-  ["Lader hat das Programm abgelehnt", "Charger rejected the program"],
-  ["Gestoppt, bevor der Schacht anlief", "Stopped before the slot started"],
-  ["Gestoppt", "Stopped"],
-  ["Schacht ist nicht angelaufen", "Slot failed to start"],
-  ["Lader hat das Programm nicht übernommen", "Charger did not apply the program"],
-  ["Du bekommst eine Nachricht, wenn ein Akku fertig ist.", "You will receive a notification when a battery is ready."],
-  ["Ladegerät", "Charger"],
-  ["Titel", "Title"],
-  ["Zurück zur Übersicht nach", "Return to overview after"],
-  ["Nur nötig, wenn mehrere Ladegeräte eingerichtet sind.", "Only needed if multiple chargers are configured."],
-  ["Sekunden ohne Berührung, 0 = aus. Sinnvoll für Wanddisplays.", "Seconds without interaction. Set to 0 to disable. Useful for wall displays."],
-  ["Verbinde …", "Connecting …"],
-  ["Verbindung unterbrochen. Warte auf aktuelle Daten …", "Connection lost. Waiting for fresh data …"],
-  ["Integration nicht gefunden", "Integration not found"],
-  ["Spannung", "Voltage"],
-  ["Strom", "Current"],
-  ["Menge", "Charge"],
-  ["Laden", "Charging"],
-  ["Entladen", "Discharging"],
-  ["Pause", "Rest"],
-  ["Fertig", "Done"],
-  ["Ende", "End"],
-  ["jetzt", "now"],
-  ["Verlauf Schacht", "History for slot"],
-  ["Schacht", "Slot"],
-  ["Schächte", "Slots"],
-  ["Noch kein Verlauf.", "No history yet."],
-  ["SCHALTE<br>AB", "TURNING<br>OFF"],
-  ["NOT-AUS<br>AKTIV", "E-STOP<br>LOCKED"],
-  ["ERNEUT<br>AUS", "RETRY<br>OFF"],
-  ["NOT-AUS", "E-STOP"],
-  ["Entriegeln", "Unlock"],
-  ["Steckdose sofort ausschalten", "Turn off the plug immediately"],
-  ["Not-Aus entriegeln?", "Unlock emergency stop?"],
-  ["Ladegerät sofort abschalten?", "Turn off the charger now?"],
-  ["Die Steckdose bleibt aus. Einschalten ist danach wieder möglich.", "The plug will stay off. You can turn it back on after unlocking."],
-  ["Alle Schächte verlieren sofort den Strom. Laufende Vorgänge brechen ab.", "All slots will lose power immediately. All running operations will stop."],
-  ["Abbrechen", "Cancel"],
-  ["Sofort ausschalten", "Turn off now"],
-  ["Keine Antwort. Steckdose vor Ort prüfen.", "No response. Check the plug in person."],
-  ["Zu wenig Platz für die Bestätigung. Bitte das Gerät drehen.", "Not enough space to confirm. Rotate your device."],
-  ["Ausschalten", "Turn off"],
-  ["Einschalten", "Turn on"],
-  ["Für Not-Aus eine schaltbare Steckdose einrichten.", "Set up a smart plug to use emergency stop."],
-  ["Sperre nicht sicher gespeichert. Vor einem Neustart Steckdose prüfen.", "The lock may not have been saved. Check the plug before restarting."],
-  ["Früherer Einschaltbefehl noch offen. Lader kann wieder anlaufen! Strom vor Ort trennen.", "An earlier power-on command is pending. The charger may restart! Disconnect power in person."],
-  ["Bitte warten. Steckdose und Sperre werden geprüft.", "Checking the plug and lock. Please wait."],
-  ["Einschalten gesperrt. Zum Entriegeln auf NOT-AUS tippen.", "Power-on locked. Tap E-STOP to unlock."],
-  ["Abschaltung nicht bestätigt. Der Lader kann noch laufen! Strom vor Ort trennen oder erneut auf NOT-AUS tippen.", "Shutdown unconfirmed. The charger may still be running! Disconnect power in person or tap E-STOP again."],
-  ["Anlassen", "Keep on"],
-  ["Trotzdem ausschalten", "Turn off anyway"],
-  ["ausgeschaltet", "off"],
-  ["verbunden", "connected"],
-  ["nicht verbunden", "disconnected"],
-  [" · Töne aus", " · sound off"],
-  ["Das Ladegerät ist an der Steckdose ausgeschaltet.", "The charger is switched off at the plug."],
-  ["Lader nicht erreichbar. Ist er eingeschaltet und in Reichweite des Bluetooth-Proxys?", "Charger unavailable. Is it on and within range of the Bluetooth proxy?"],
-  ["Bestätigen", "Acknowledge"],
-  ["Schließen", "Close"],
-  ["Leer", "Empty"],
-  ["Bereit", "Ready"],
-  ["Lädt", "Charging"],
-  ["Entlädt", "Discharging"],
-  ["Fehler", "Error"],
-  ["Fertig – entnehmen", "Done – remove"],
-  ["ohne Nr.", "no ID"],
-  ["leer", "empty"],
-  ["fertig", "done"],
-  ["bis", "by"],
-  ["spätestens", "by"],
-  ["ca.", "est."],
-  ["Ca. ", "Est. "],
-  ["Zum Stoppen auswählen", "Select slots to stop"],
-  ["Für", "For"],
-  ["Alle", "All"],
-  ["Kein freier Schacht mit Akku.", "No idle slot with a battery."],
-  ["Akkunummern eingeben", "Enter battery IDs"],
-  ["Ohne Nummer laden", "Charge without ID"],
-  ["Zum Stoppen laufende Schächte auswählen.", "Select running slots to stop them."],
-  ["Stopp", "Stop"],
-  ["Verbindung oder Vorgang geändert. Bitte neu auswählen.", "Connection or operation changed. Select again."],
-  ["Stopp bestätigen", "Confirm stop"],
-  ["schwach", "weak"],
-  ["Löschen", "Delete"],
-  ["Weiter", "Next"],
-  ["Ohne Nr.", "No ID"],
-  ["Akkutyp für Schacht", "Battery type for slot"],
-  ["Vorschlag", "Suggested"],
-  ["Kein gemeinsames Programm für diese Akkus.", "No program is available for all selected batteries."],
-  ["Prüfe …", "Checking …"],
-  ["Starte …", "Starting …"],
-  ["Starten", "Start"],
-  ["Stopp wird geprüft …", "Checking stop request …"],
-  ["Zur Übersicht", "Back to overview"],
-  ["Keine Daten.", "No data."],
-  ["Akku", "Battery"],
-  ["unbekannt", "unknown"],
-  ["Programm", "Program"],
-  ["erst nach dem Start", "available after start"],
-  ["Kapazität", "Capacity"],
-  ["Temperatur", "Temperature"],
-  ["Innenwiderstand", "Internal resistance"],
-  ["Laufzeit", "Elapsed time"],
-  ["Voraussichtlich", "Estimated finish"],
-  ["Wirklich stoppen", "Confirm stop"],
-  ["Nein", "No"],
-  ["Stoppen", "Stop"],
-  ["Verlauf", "History"],
-  ["Lade …", "Loading …"],
-  ["Erst Kürzel wählen", "Select a prefix first"],
-  ["Kürzel und Nummer eingeben", "Enter the prefix and number"],
-  ["Schonend laden", "Gentle charge"],
-  ["Normal laden", "Normal charge"],
-  ["Schnell laden", "Fast charge"],
-  ["Lagerspannung", "Storage voltage"],
-  ["Kapazitätstest", "Capacity test"],
-  ["Zyklus", "Cycle"],
-  ["Weitere Programme", "More programs"],
-  ["Break-in", "Break-in"],
-  ["noch nie getestet", "Never tested"],
-  ["noch kein Kapazitätstest", "No capacity test yet"],
-  ["Akkutyp fehlt", "Missing battery type"],
-  ["Kein Status vom Lader", "No status from charger"],
-  ["Schacht läuft bereits", "Slot already running"],
-  ["Schacht ist leer", "Slot empty"],
-  ["Keine Bestätigung", "No confirmation"],
-  [". Wird nicht gestartet.", ". Will not start."],
-  [". Einschalten unter Einstellungen → Akkuchemien.", ". Enable it under Einstellungen → Akkuchemien."],
-]);
-const translate = (en, text) => en ? EN.get(text) ?? text : text;
+// Texts are German in the code. Other languages come from lang/<code>.json,
+// loaded only when needed (mc3000-i18n.js). German needs no file.
+const fill = (s, a) => (a ? s.replace(/\{(\w+)\}/g, (m, n) => (Object.hasOwn(a, n) ? String(a[n]) : m)) : s);
+const GERMAN = {
+  base: true, lang: "de", locale: "de-DE", decimal: ",",
+  t: (s, a) => (s == null ? s : fill(s, a)), msg: (s) => s,
+  fixed: (v, d) => Number(v).toFixed(d).replace(".", ","),
+};
+const langOf = (hass) => hass?.locale?.language || hass?.language || "de";
+let i18nModule = null;
+const i18n = () => (i18nModule ??= import(new URL(`./mc3000-i18n.js${new URL(import.meta.url).search}`, import.meta.url).href));
+const loadTranslator = (code) => (/^de(?:[-_]|$)/i.test(code) ? Promise.resolve(GERMAN) : i18n().then((m) => m.translator(code)).catch(() => GERMAN));
 
-const volt = (mv, en) => (mv == null ? "–" : (mv / 1000).toFixed(2).replace(".", en ? "." : ",") + " V");
+const volt = (mv, L) => (mv == null ? "–" : L.fixed(mv / 1000, 2) + " V");
 // "18:40" today, "Fr 07:15" on another day
-const clock = (ts, en) => {
+const clock = (ts, L) => {
   const d = new Date(ts * 1000);
-  const t = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString(en ? "en-GB" : "de-DE", { weekday: "short" }).replace(".", "")} ${t}`;
+  const t = d.toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit", hour12: false });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString(L.locale, { weekday: "short" }).replace(".", "")} ${t}`;
 };
 const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
 const PHASES = {
@@ -173,7 +32,7 @@ const PHASES = {
   4: ["Fertig", "var(--muted)"],
 };
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-const decimal = (en, v, d) => v.toFixed(d).replace(".", en ? "." : ",");
+const decimal = (L, v, d) => L.fixed(v, d);
 // round axis ends to steps of 1, 2, 2.5 or 5 x 10^n
 function niceAxis(lo, hi, n) {
   if (hi - lo < 1e-9) hi = lo + 1;
@@ -225,7 +84,7 @@ function slotChart(o) {
     const xa = X(rows[i][0]), xb = X(j + 1 < rows.length ? rows[j + 1][0] : rows[j][0]);
     if (ph && xb - xa > 1) {
       g += `<rect x="${xa.toFixed(1)}" y="4" width="${(xb - xa).toFixed(1)}" height="14" rx="3" style="fill:${ph[1]};fill-opacity:.22"/>`;
-      if (xb - xa > 52) g += `<text x="${(xa + 6).toFixed(1)}" y="14.5" class="tx">${translate(o.en, ph[0])}</text>`;
+      if (xb - xa > 52) g += `<text x="${(xa + 6).toFixed(1)}" y="14.5" class="tx">${o.L.t(ph[0])}</text>`;
     }
     i = j + 1;
   }
@@ -233,17 +92,17 @@ function slotChart(o) {
     const xe = X(Math.min(o.finish, t1));
     g += `<rect x="${X(o.now).toFixed(1)}" y="${TOP}" width="${(xe - X(o.now)).toFixed(1)}" height="${PH}" style="fill:var(--ink);fill-opacity:.05"/>`;
     if (!cut) g += `<line x1="${xe.toFixed(1)}" x2="${xe.toFixed(1)}" y1="${TOP}" y2="${TOP + PH}" class="gl" stroke-dasharray="3 3"/>`;
-    else g += `<text x="${(xe - 4).toFixed(1)}" y="${TOP + PH - 6}" class="ax" text-anchor="end">${translate(o.en, "Ende")} ${hhmm(o.finish)} →</text>`;
+    else g += `<text x="${(xe - 4).toFixed(1)}" y="${TOP + PH - 6}" class="ax" text-anchor="end">${o.L.t("Ende")} ${hhmm(o.finish)} →</text>`;
   }
   // grid and axes
   for (const v of vax.ticks) {
     const y = Yv(v * 1000);
     g += `<line x1="${L}" x2="${L + PW}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/>`;
-    g += `<text x="${L - 6}" y="${(y + 3.5).toFixed(1)}" class="ax" text-anchor="end">${decimal(o.en, v, vax.step < 0.1 ? 2 : 1)}</text>`;
+    g += `<text x="${L - 6}" y="${(y + 3.5).toFixed(1)}" class="ax" text-anchor="end">${decimal(o.L, v, vax.step < 0.1 ? 2 : 1)}</text>`;
   }
   for (const v of rax.ticks) {
     const y = TOP + PH - ((v - rax.lo) / (rax.hi - rax.lo)) * PH;
-    g += `<text x="${L + PW + 6}" y="${(y + 3.5).toFixed(1)}" class="ax">${col === 2 ? decimal(o.en, v, rax.step < 1 ? 1 : 0) : Math.round(v)}</text>`;
+    g += `<text x="${L + PW + 6}" y="${(y + 3.5).toFixed(1)}" class="ax">${col === 2 ? decimal(o.L, v, rax.step < 1 ? 1 : 0) : Math.round(v)}</text>`;
   }
   g += `<text x="${L - 6}" y="${TOP - 8}" class="ax" text-anchor="end" style="fill:var(--c-volt);font-weight:700">V</text>`;
   g += `<text x="${L + PW + 6}" y="${TOP - 8}" class="ax" style="fill:${rcolor};font-weight:700">${col === 2 ? "A" : "mAh"}</text>`;
@@ -258,7 +117,7 @@ function slotChart(o) {
   g += `<line x1="${L}" x2="${L + PW}" y1="${TOP + PH}" y2="${TOP + PH}" class="gl"/>`;
   if (o.live && o.now <= t1) {
     g += `<line x1="${X(o.now).toFixed(1)}" x2="${X(o.now).toFixed(1)}" y1="${TOP - 4}" y2="${TOP + PH}" style="stroke:var(--ink);stroke-opacity:.5"/>`;
-    g += `<text x="${X(o.now).toFixed(1)}" y="${H - 4}" class="ax" text-anchor="middle" style="fill:var(--ink);font-weight:500">${translate(o.en, "jetzt")}</text>`;
+    g += `<text x="${X(o.now).toFixed(1)}" y="${H - 4}" class="ax" text-anchor="middle" style="fill:var(--ink);font-weight:500">${o.L.t("jetzt")}</text>`;
   }
   if (col === 3 && o.cap)
     g += `<line x1="${L}" x2="${L + PW}" y1="${Yr(o.cap).toFixed(1)}" y2="${Yr(o.cap).toFixed(1)}" stroke-dasharray="5 4" style="stroke:${rcolor};stroke-opacity:.6"/>`;
@@ -294,7 +153,7 @@ function slotChart(o) {
   }
   g += line(col, Yr, rcolor, col === 3 ? 1.2 : 1.6);
   g += line(1, Yv, "var(--c-volt)", 2);
-  const meta = { en:o.en, rows, t0, t1, L, PW, TOP, PH, W, H, Yv, Yr, col, rcolor };
+  const meta = { L:o.L, rows, t0, t1, L, PW, TOP, PH, W, H, Yv, Yr, col, rcolor };
   const html = `<svg data-chart="${o.id}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.label)}">${g}<g class="hov"></g></svg>`;
   return { html, meta };
 }
@@ -304,9 +163,9 @@ function hoverMarkup(m, t) {
   for (const r of m.rows) if (Math.abs(r[0] - t) < Math.abs(best[0] - t)) best = r;
   const x = m.L + ((best[0] - m.t0) / (m.t1 - m.t0)) * m.PW;
   const lines = [
-    ["var(--c-volt)", `${translate(m.en, "Spannung")} ${volt(best[1], m.en)}`],
-    ["var(--c-amount)", `${translate(m.en, "Menge")} ${best[3]} mAh`],
-    ["var(--c-current)", `${translate(m.en, "Strom")} ${amp(best[2], m.en)}`],
+    ["var(--c-volt)", `${m.L.t("Spannung")} ${volt(best[1], m.L)}`],
+    ["var(--c-amount)", `${m.L.t("Menge")} ${best[3]} mAh`],
+    ["var(--c-current)", `${m.L.t("Strom")} ${amp(best[2], m.L)}`],
   ];
   const bw = 150, bh = 22 + lines.length * 15;
   const bx = x + 10 + bw > m.L + m.PW ? x - 10 - bw : x + 10;
@@ -314,13 +173,13 @@ function hoverMarkup(m, t) {
   h += `<circle cx="${x.toFixed(1)}" cy="${m.Yv(best[1]).toFixed(1)}" r="3.5" style="fill:var(--c-volt);stroke:var(--surface);stroke-width:1.5"/>`;
   h += `<circle cx="${x.toFixed(1)}" cy="${m.Yr(best[m.col]).toFixed(1)}" r="3.5" style="fill:${m.rcolor};stroke:var(--surface);stroke-width:1.5"/>`;
   h += `<rect x="${bx.toFixed(1)}" y="${m.TOP + 4}" width="${bw}" height="${bh}" rx="6" style="fill:var(--raised);stroke:var(--line)"/>`;
-  h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 20}" class="tx" style="fill:var(--muted)">${hhmm(best[0])} · ${translate(m.en, PHASES[best[4]]?.[0] || "–")}</text>`;
+  h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 20}" class="tx" style="fill:var(--muted)">${hhmm(best[0])} · ${m.L.t(PHASES[best[4]]?.[0] || "–")}</text>`;
   lines.forEach(([c, txt], k) => {
     h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 36 + k * 15}" class="tx"><tspan style="fill:${c}">●</tspan> ${txt}</text>`;
   });
   return h;
 }
-const amp = (ma, en) => (ma == null ? "–" : (ma / 1000).toFixed(2).replace(".", en ? "." : ",") + " A");
+const amp = (ma, L) => (ma == null ? "–" : L.fixed(ma / 1000, 2) + " A");
 // family colours from the theme (info, warning); always shown with a label
 const FAMILY_COLOR = { ni: "var(--water-text)", li: "var(--amber)" };
 const CHEM_FAMILY = { 0: "li", 2: "li", 3: "ni", 4: "ni", 6: "ni" };
@@ -457,11 +316,21 @@ class MC3000Card extends HTMLElement {
       this._subFailed = 0;
     }
     this._hass = hass;
-    const en = english(hass);
-    if (this._en !== en) {
+    const lang = langOf(hass);
+    if (this._lang !== lang) {
+      this._lang = lang;
       this._dismissEmergency?.();
-      this._en = en;
-      if (this.isConnected && this._config) this._render();
+      if (/^de(?:[-_]|$)/i.test(lang)) this._setTranslator(GERMAN);
+      else {
+        // render nothing for a moment instead of German first
+        clearTimeout(this._trWait);
+        this._trWait = setTimeout(() => this._setTranslator(this._tr || GERMAN), 3000);
+        loadTranslator(lang).then((tr) => this._lang === lang && this._setTranslator(tr));
+      }
+    } else if (this._tr?.incomplete && Date.now() > (this._trRetry || 0)) {
+      // a language file could not be loaded: try again now and then (wall displays stay open for days)
+      this._trRetry = Date.now() + 60000;
+      loadTranslator(lang).then((tr) => this._lang === lang && !tr.incomplete && this._setTranslator(tr));
     }
     if (this.isConnected && !this._sub && hass && this._mayRetry()) this._subscribe();
   }
@@ -598,49 +467,29 @@ class MC3000Card extends HTMLElement {
   }
 
   /* ----------------------------------------------------------- helpers */
-  _t(text) {
-    return translate(this._en, text);
+  get _L() {
+    return this._tr || GERMAN;
+  }
+  _setTranslator(tr) {
+    clearTimeout(this._trWait);
+    this._trWait = null;
+    this._tr = tr;
+    if (this.isConnected && this._config) this._render();
+  }
+  _t(text, args = null, context = null) {
+    return this._L.t(text, args, context);
+  }
+  // preset battery type names are shown translated while unchanged ("Typ|…" entries)
+  _tn(name) {
+    return this._L.map?.get?.(`Typ|${name}`) ?? name;
   }
 
+  // finished German text from the integration, e.g. stored messages
   _message(text) {
-    if (!this._en || typeof text !== "string") return text;
-    if (EN.has(text)) return EN.get(text);
-    // Messages from existing German installations. Preserve unknown warnings in full.
-    return text
-      .replace(/^Schacht (\d+) hat das Stoppen nicht bestätigt\. Die Integration versucht es weiter, bitte im Zweifel am Lader stoppen\.$/, "Slot $1 did not confirm the stop. The integration will retry. If in doubt, stop the slot on the charger.")
-      .replace(/^Schacht (\d+) \((.+)\): (.+)\.$/, (_, slot, label, reason) => `Slot ${slot} (${label}): ${this._t(reason)}.`)
-      .replace(/^Schacht (\d+) \((.+)\) ist fertig\.(.*)$/, (_, slot, label, tail) =>
-        `Slot ${slot} (${label}) is done.` + tail.replace("(geschätzt)", "(estimated)").replace("schwach", "weak")
-          .replace("Kapazität nicht sicher gemessen, bitte Test wiederholen.", "Capacity measurement unreliable. Repeat the test.")
-          .replace("Das Ladegerät schaltet sich jetzt ab.", "The charger is switching off now.")
-          .replace(/Das Ladegerät schaltet sich in (\d+) min ab\./, "The charger will turn off in $1 min."))
-      .replace(/^zuletzt (.*)$/, "Last test: $1")
-      .replace(/^(\d+) Ladung seit dem letzten Test$/, "$1 charge since the last test")
-      .replace(/^(\d+) Ladungen seit dem letzten Test$/, "$1 charges since the last test")
-      .replace(/^Test fällig seit (.*)$/, "Test due since $1")
-      .replace(/^(.+) ist in den Einstellungen abgeschaltet$/, "$1 is disabled in settings")
-      .replace(/^(.+) ist schwach(.*)\. Bitte zur Seite legen\.$/, "$1 is weak$2. Set it aside.")
-      .replace(/^(.+) wurde doppelt eingegeben$/, "$1 was entered twice")
-      .replace(/^Akku (.+) ist nicht angelegt$/, "Battery $1 is not registered")
-      .replace(/^(.+) läuft bereits in Schacht (\d+)$/, "$1 is already running in slot $2")
-      .replace(/^Schacht (\d+) wird noch gestoppt$/, "Slot $1 is still stopping")
-      .replace(/^Schacht (\d+) läuft noch$/, "Slot $1 is still running")
-      .replace(/^Achtung, Akkunummer prüfen: (.+?) passt auch zu (.+?)\. Die Spannung allein unterscheidet diese Chemien nicht sicher\. Prüfe auf dem Aufkleber, ob der Akku in Schacht (\d+) wirklich (.+) ist\. Mit dem falschen Programm wird er mit falscher Spannung geladen: Er kann überladen werden, heiß werden oder Schaden nehmen\.$/,
-        (_, voltage, types, slot, id) => `Warning! Check the battery ID. ${voltage.replace(",", ".")} also fits ${types.replace(" und ", " and ")}. Voltage alone cannot reliably distinguish these chemistries. Check the label to verify that slot ${slot} contains ${id}. The wrong program applies the wrong voltage and can overcharge, overheat or damage the battery.`)
-      .replace(/^([\d.,]+ V) passt nicht zu (.+)$/, (_, v, model) => `${v.replace(",", ".")} does not match ${model}`)
-      .replace(/\. Tiefentladen: Der Akku kann beschädigt sein und wird nicht automatisch geladen\. Nur unter Aufsicht direkt am Lader wiederbeleben, sonst aussortieren$/, ". Deep discharge. The cell may be damaged and will not charge automatically. Only attempt recovery under supervision at the charger. Otherwise retire the cell.");
+    return this._L.msg(text);
   }
-
   _summary(text) {
-    if (!this._en || !text) return text;
-    return text.replace(/(\d),(\d)/g, "$1.$2")
-      .replace(/^(.+ A) laden, (.+ A) entladen bis (.+ V)$/, "Charge at $1, discharge at $2 to $3")
-      .replace(/^(.+ A) entladen bis (.+ V)$/, "Discharge at $1 to $2")
-      .replace(/^([CD>]+) × (\d+): (.+ A) laden, (.+ A) entladen bis (.+ V)(, ohne Zeitlimit)?$/,
-        (_, pat, n, c, d, v, nl) => `${pat} × ${n}: charge at ${c}, discharge at ${d} to ${v}${nl ? ", no time limit" : ""}`)
-      .replace(/^([CD>]+) (nach Norm|Formierladung): (.+ A) 16 h laden, (.+ A) entladen bis (.+ V), ohne Zeitlimit, dauert (\d+) h und mehr$/,
-        (_, pat, kind, c, d, v, h) => `${pat} ${kind === "nach Norm" ? "per IEC 61951" : "forming charge"}: charge at ${c} for 16 h, discharge at ${d} to ${v}, no time limit, takes ${h} h or more`)
-      .replace(/^auf /, "to ").replace(" bis ", " to ");
+    return this._L.msg(text);
   }
 
   _slots() {
@@ -723,6 +572,7 @@ class MC3000Card extends HTMLElement {
 
   /* ----------------------------------------------------------- render */
   _render() {
+    if (this._trWait) return; // translation still loading
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (e) => this._click(e));
@@ -836,7 +686,7 @@ class MC3000Card extends HTMLElement {
     if (!d) return null;
     const right = d.deviceOnly ? "a" : this._right || "m";
     const { html, meta } = slotChart({
-      en: this._en,
+      L: this._L,
       id: String(slot), rows: d.rows, cap: d.cap, right, width: this._cw || 360, height,
       live: !!(s?.session || s?.status?.is_working), now: Date.now() / 1000,
       finish: s?.session?.finish?.ts, label: `${this._t("Verlauf Schacht")} ${slot + 1}`,
@@ -859,15 +709,15 @@ class MC3000Card extends HTMLElement {
     for (const s of this._slots()) {
       const st = s.status;
       const sess = s.session;
-      const title = sess ? `${esc(sess.cell || this._t("ohne Nr."))} · ${esc(sess.model_label)} · ${esc(this._t(sess.action_label))}` : st?.occupied ? this._t(STATUS_DE[st.status_text]) || "" : this._t("leer");
+      const title = sess ? `${esc(sess.cell || this._t("ohne Nr."))} · ${esc(this._tn(sess.model_label))} · ${esc(this._t(sess.action_label))}` : st?.occupied ? this._t(STATUS_DE[st.status_text]) || "" : this._t("leer");
       const chart = dv ? this._chartFor(s.slot, dv, 170) : null;
       if (!chart && !sess && !st?.is_working) {
         h += `<div class="empty" role="button" tabindex="0" data-a="detail" data-slot="${s.slot}"><b style="font-weight:500">${this._t("Schacht")} ${s.slot + 1}</b><span class="m">${title}</span></div>`;
         continue;
       }
-      const fin = sess?.finish ? `${this._t(sess.finish.kind)} ${clock(sess.finish.ts, this._en)}` : st?.status_text === "done" ? this._t("fertig") : "";
+      const fin = sess?.finish ? `${this._t(sess.finish.kind)} ${clock(sess.finish.ts, this._L)}` : st?.status_text === "done" ? this._t("fertig") : "";
       h += `<section class="cb ${dv?.slot === s.slot ? "focus" : ""}" role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
-        <div class="cbh"><span><b>${this._t("Schacht")} ${s.slot + 1}</b> <span class="m">${title}</span></span><span class="m">${sess?.finish?.approx_ts ? `<strong>${this._t("Ca. ")}${clock(sess.finish.approx_ts, this._en)}</strong><br>` : ""}${esc(fin)}</span></div>
+        <div class="cbh"><span><b>${this._t("Schacht")} ${s.slot + 1}</b> <span class="m">${title}</span></span><span class="m">${sess?.finish?.approx_ts ? `<strong>${this._t("Ca. ")}${clock(sess.finish.approx_ts, this._L)}</strong><br>` : ""}${esc(fin)}</span></div>
         <div class="chw">${chart || `<p class="m">${this._t("Noch kein Verlauf.")}</p>`}</div></section>`;
     }
     return h;
@@ -878,10 +728,11 @@ class MC3000Card extends HTMLElement {
     if (!pl?.switch) return "";
     const locked = pl.emergency;
     const active = locked && pl.on === false && !pl.emergency_pending_on;
-    const label = pl.emergency_busy && !active ? this._t("SCHALTE<br>AB")
-      : active ? this._t("NOT-AUS<br>AKTIV") : locked ? this._t("ERNEUT<br>AUS") : this._t("NOT-AUS");
+    // translations hold no HTML: a line break is written as \n
+    const label = esc(pl.emergency_busy && !active ? this._t("SCHALTE\nAB")
+      : active ? this._t("NOT-AUS\nAKTIV") : locked ? this._t("ERNEUT\nAUS") : this._t("NOT-AUS")).replace(/\n/g, "<br>");
     const action = active ? this._t("Entriegeln") : this._t("Steckdose sofort ausschalten");
-    return `<button class="mushroom" data-a="emergency" aria-label="${this._t("NOT-AUS")}, ${action}"
+    return `<button class="mushroom" data-a="emergency" aria-label="${esc(this._t("NOT-AUS"))}, ${esc(action)}"
       aria-pressed="${!!active}" ${pl.emergency_busy || this._emergencySending ? "disabled" : ""}>
       <span>${label}</span></button>`;
   }
@@ -951,7 +802,7 @@ class MC3000Card extends HTMLElement {
   _plugLine(st, split = false) {
     const pl = st.plug;
     if (!pl) return split ? { text: "", btn: "" } : "";
-    const num = (r) => `${r.value.toLocaleString(this._en ? "en-GB" : "de-DE", { maximumFractionDigits: r.value < 10 ? 2 : r.value < 100 ? 1 : 0 })} ${esc(r.unit)}`;
+    const num = (r) => `${r.value.toLocaleString(this._L.locale, { maximumFractionDigits: r.value < 10 ? 2 : r.value < 100 ? 1 : 0 })} ${esc(r.unit)}`;
     const parts = [];
     if (pl.on !== false && pl.power) parts.push(num(pl.power));
     if (pl.energy) parts.push(num(pl.energy));
@@ -979,11 +830,11 @@ class MC3000Card extends HTMLElement {
       return h + `<div class="ban error" role="alert">${note}</div>`;
     }
     if (pl?.off_at)
-      h += `<div class="ban"><span>${this._en ? `All done. The charger will turn off at ${clock(pl.off_at, true)}.` : `Alles fertig. Das Ladegerät schaltet um ${clock(pl.off_at)} ab.`}</span><button class="pb" data-a="plug" data-on="1">${this._t("Anlassen")}</button></div>`;
+      h += `<div class="ban"><span>${esc(this._t("Alles fertig. Das Ladegerät schaltet um {time} ab.", { time: clock(pl.off_at, this._L) }))}</span><button class="pb" data-a="plug" data-on="1">${this._t("Anlassen")}</button></div>`;
     const run = this._slots().filter((s) => s.session || s.status?.is_working).map((s) => s.slot + 1);
     if (!run.length) this._plugAsk = false;
     if (this._plugAsk) {
-      h += `<div class="ban error"><span>${this._en ? `Turning off power will interrupt active slots: ${run.join(", ")}.` : `${this._t("Schacht")} ${run.join(", ")} läuft noch und bricht beim Ausschalten ab.`}</span>
+      h += `<div class="ban error"><span>${esc(this._t("Schacht {slots} läuft noch und bricht beim Ausschalten ab.", { slots: run.join(", ") }))}</span>
         <button class="pb" data-a="plugno">${this._t("Abbrechen")}</button><button class="pb" data-a="plugyes">${this._t("Trotzdem ausschalten")}</button></div>`;
     }
     return h;
@@ -1011,7 +862,7 @@ class MC3000Card extends HTMLElement {
       html +=
         b.kind === "error"
           ? // errors stay (also over restarts) until confirmed here
-            `<div class="ban error"><span><span class="m">${new Date(b.ts * 1000).toLocaleString(this._en ? "en-GB" : "de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> ${esc(this._message(b.text))}</span><button class="pb" data-a="ban" data-id="${b.id}">${this._t("Bestätigen")}</button></div>`
+            `<div class="ban error"><span><span class="m">${new Date(b.ts * 1000).toLocaleString(this._L.locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> ${esc(this._message(b.text))}</span><button class="pb" data-a="ban" data-id="${b.id}">${this._t("Bestätigen")}</button></div>`
           : `<div class="ban"><span>${esc(this._message(b.text))}</span><button data-a="ban" data-id="${b.id}" aria-label="${this._t("Schließen")}">×</button></div>`;
     if (this._wide) {
       if (!this._fv) {
@@ -1076,25 +927,25 @@ class MC3000Card extends HTMLElement {
         pct = 100;
       }
       const fin = s.session?.finish;
-      const rest = fin ? `${fin.kind === "spätestens" ? this._t("bis") : this._t("ca.")} ${clock(fin.ts, this._en)}` : "";
+      const rest = fin ? `${fin.kind === "spätestens" ? this._t("bis") : this._t("ca.")} ${clock(fin.ts, this._L)}` : "";
       const border = !done && !err && fam ? `style="border-color:${FAMILY_COLOR[fam]}"` : "";
       const focus = this._wide && this._fv?.slot === s.slot ? "focus" : "";
       let more = "";
       if (this._wide && st && (st.is_working || done)) {
         const t = st.time_s || 0;
-        more = `<span class="c">${amp(st.current_ma, this._en)} · ${st.temp_c} °C</span>
+        more = `<span class="c">${amp(st.current_ma, this._L)} · ${st.temp_c} °C</span>
           <span class="c">${st.ir_mohm ? st.ir_mohm + " mΩ · " : ""}${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")} h</span>`;
         if (s.session) more = `<span class="c">${esc(this._t(s.session.action_label))}</span>` + more;
       }
       const idle = !s.session && !done && !err && !st?.is_working;
       h += `<div class="s ${cls} ${focus}${idle ? " idle" : ""}" ${border} role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
         <span class="m">${s.slot + 1}</span>
-        <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv, this._en) : "–"}</span>
+        <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv, this._L) : "–"}</span>
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>
         <div class="bar"><i style="width:${pct}%"></i></div>
         <span class="c">${sub}</span>
         <span class="c">${st && st.occupied && s.session ? st.capacity_mah + " mAh" : ""}</span>
-        ${fin?.approx_ts ? `<strong style="font-size:12px">${this._t("Ca. ")}${clock(fin.approx_ts, this._en)}</strong>` : ""}
+        ${fin?.approx_ts ? `<strong style="font-size:12px">${this._t("Ca. ")}${clock(fin.approx_ts, this._L)}</strong>` : ""}
         <span class="c">${rest}</span>${more}
       </div>`;
     }
@@ -1153,7 +1004,7 @@ class MC3000Card extends HTMLElement {
     const v = this._view;
     if (!this._state.connected || JSON.stringify(v.targets) !== JSON.stringify(this._stopTargets())) v.invalid = true;
     const names = v.targets.map(t => String(t.slot + 1) + (t.cell ? " (" + esc(t.cell) + ")" : ""));
-    return `<p class="h">${this._en ? `Stop ${names.length === 1 ? "slot" : "slots"} ${names.join(", ")}?` : `${names.length === 1 ? this._t("Schacht") : this._t("Schächte")} ${names.join(", ")} wirklich stoppen?`}</p>
+    return `<p class="h">${esc(this._t(names.length === 1 ? "Schacht {slots} wirklich stoppen?" : "Schächte {slots} wirklich stoppen?", { slots: names.join(", ") }))}</p>
       ${v.invalid ? `<p class="bad">${this._t("Verbindung oder Vorgang geändert. Bitte neu auswählen.")}</p>` : ""}
       <div class="g"><button class="btn ghost" data-a="home">${this._t("Abbrechen")}</button>
       <button class="btn" style="background:var(--alarm);color:var(--on-petrol)" data-a="stop-confirm" ${v.invalid ? "disabled" : ""}>${this._t("Stopp bestätigen")}</button></div>`;
@@ -1172,7 +1023,7 @@ class MC3000Card extends HTMLElement {
       if (cell.weak) info += ` · <span class="warn">${this._t("schwach")}</span>`;
     }
     const prefixes = (this._state.models || []).filter((m) => m.numbered);
-    let h = `<p class="h">${this._t("Schacht")} ${slot + 1}${st && !st.stale ? " (" + volt(st.voltage_mv, this._en) + ")" : ""} · ${this._t("Akku")} ${v.i + 1} ${this._en ? "of" : "von"} ${v.queue.length}</p>
+    let h = `<p class="h">${this._t("Schacht")} ${slot + 1}${st && !st.stale ? " (" + volt(st.voltage_mv, this._L) + ")" : ""} · ${this._t("Akku {i} von {n}", { i: v.i + 1, n: v.queue.length })}</p>
       <div class="disp"><div class="code">${esc(code) || "–"}</div><div class="m">${info}</div></div>
       <div class="g" style="grid-template-columns:repeat(auto-fill,minmax(${prefixes.some((m) => m.key.length > 4) ? 96 : 52}px,1fr));margin-top:8px">`;
     for (const m of prefixes)
@@ -1194,7 +1045,7 @@ class MC3000Card extends HTMLElement {
     let h = `<p class="h">${this._t("Akkutyp für Schacht")} ${this._view.slots.map((s) => s + 1).join(", ")}</p><div class="g" style="grid-template-columns:1fr 1fr">`;
     // only switched-on chemistries can be started
     for (const m of (this._state.models || []).filter((x) => !x.off))
-      h += `<button class="k tile" style="border-color:${FAMILY_COLOR[m.family]}" data-a="type" data-k="${m.key}">${esc(m.label)}</button>`;
+      h += `<button class="k tile" style="border-color:${FAMILY_COLOR[m.family]}" data-a="type" data-k="${m.key}">${esc(this._tn(m.label))}</button>`;
     return h + `</div><button class="btn ghost" style="margin-top:10px" data-a="home">${this._t("Abbrechen")}</button>`;
   }
 
@@ -1233,7 +1084,7 @@ class MC3000Card extends HTMLElement {
     let h = `<p class="h">${esc(who)}</p><div class="g" style="grid-template-columns:1fr 1fr">`;
     const shown = this._view.more ? [...front, ...more] : front;
     for (const a of shown)
-      h += `<button class="k tile${a.key === sug ? " sug" : ""}" data-a="act" data-k="${a.key}">${esc(this._en && a.label === "Entladen" ? "Discharge" : this._t(a.label))}${
+      h += `<button class="k tile${a.key === sug ? " sug" : ""}" data-a="act" data-k="${a.key}">${esc(this._t(a.label, null, "Programm"))}${
         a.key === sug
           ? `<span class="sugl">${this._t("Vorschlag")}</span>${
               sug === "test" ? `<ul class="sugw">${why.filter(Boolean).map((w) => `<li>${esc(this._message(w))}</li>`).join("")}</ul>` : ""
@@ -1261,11 +1112,11 @@ class MC3000Card extends HTMLElement {
       : v.plans[0]?.action_label || "";
     let any = false;
     let h = `<div style="border:1px solid var(--line);background:var(--raised);border-radius:12px;padding:12px;margin-top:14px">
-      <p style="margin:0 0 6px;font-size:16px;font-weight:500">${this._en ? `Start ${esc(label === "Entladen" ? "discharge" : this._t(label))}?` : `${esc(label)} starten?`}</p>`;
+      <p style="margin:0 0 6px;font-size:16px;font-weight:500">${esc(this._t("{program} starten?", { program: this._t(label, null, "Programm") }))}</p>`;
     for (const p of v.plans) {
       if (p.ok) any = true;
       h += `<div class="pl"><b style="font-weight:500">${this._t("Schacht")} ${p.slot + 1} · ${esc(p.cell || this._t("ohne Nr."))}</b>
-        <span class="m">${esc(p.model_label)}</span>
+        <span class="m">${esc(this._tn(p.model_label))}</span>
         ${p.ok ? `<div class="m">${esc(this._summary(p.summary))}${p.last_info ? " · " + esc(this._message(p.last_info)) : ""}</div>` : ""}
         ${p.ok ? "" : `<div class="bad">${esc(this._message(p.reason))}${this._t(". Wird nicht gestartet.")}</div>`}
         ${(p.warnings || []).map((w) => `<div class="warn${w.startsWith("Achtung") ? " alert" : ""}">${esc(this._message(w))}</div>`).join("")}</div>`;
@@ -1290,17 +1141,17 @@ class MC3000Card extends HTMLElement {
       ${this._wide ? "" : `<button class="k" style="min-height:36px;padding:0 12px" data-a="home">${this._t("Schließen")}</button>`}</div>`;
     if (!st) return h + `<p class="m">${this._t("Keine Daten.")}</p></div>`;
     const rows = [
-      ["Akku", s.session ? `${s.session.cell || this._t("ohne Nr.")} · ${s.session.model_label}` : st.occupied ? this._t("unbekannt") : this._t("leer")],
+      ["Akku", s.session ? `${s.session.cell || this._t("ohne Nr.")} · ${this._tn(s.session.model_label)}` : st.occupied ? this._t("unbekannt") : this._t("leer")],
       ["Programm", this._t(s.session?.action_label) || "–"],
       ["Status", this._t(STATUS_DE[st.status_text]) || this._t(st.error_text) || st.status_text],
-      ["Spannung", st.stale ? this._t("erst nach dem Start") : volt(st.voltage_mv, this._en)],
-      ["Strom", amp(st.current_ma, this._en)],
+      ["Spannung", st.stale ? this._t("erst nach dem Start") : volt(st.voltage_mv, this._L)],
+      ["Strom", amp(st.current_ma, this._L)],
       ["Kapazität", `${st.capacity_mah} mAh`],
       ["Temperatur", `${st.temp_c} °C`],
       ["Innenwiderstand", st.ir_mohm ? `${st.ir_mohm} mΩ` : "–"],
       ["Laufzeit", `${Math.floor(st.time_s / 3600)} h ${Math.floor((st.time_s % 3600) / 60)} min`],
-      ...(s.session?.finish?.approx_ts ? [[this._t("Voraussichtlich"), this._t("Ca. ") + clock(s.session.finish.approx_ts, this._en)]] : []),
-      ...(s.session?.finish ? [["Fertig", `${this._t(s.session.finish.kind)} ${clock(s.session.finish.ts, this._en)}`]] : []),
+      ...(s.session?.finish?.approx_ts ? [[this._t("Voraussichtlich"), this._t("Ca. ") + clock(s.session.finish.approx_ts, this._L)]] : []),
+      ...(s.session?.finish ? [["Fertig", `${this._t(s.session.finish.kind)} ${clock(s.session.finish.ts, this._L)}`]] : []),
     ];
     for (const [k, val] of rows) h += `<div class="row"><span class="m">${this._t(k)}</span><span>${esc(val)}</span></div>`;
     if (!infoOnly) h += this._charts(dv);
@@ -1394,14 +1245,14 @@ class MC3000Card extends HTMLElement {
           const {slot, started, cell} = target;
           const current = this._runningSlots().find(s => s.slot === slot);
           if (!this._state.connected || !current || current.session?.started !== started || current.session?.cell !== cell) {
-            lines.push({ok:false, text:`${this._t("Schacht")} ${slot+1}: ${this._en ? "State changed. Check the charger." : "Zustand geändert. Bitte am Gerät prüfen."}`});
+            lines.push({ok:false, text:`Schacht ${slot+1}: Zustand geändert. Bitte am Gerät prüfen.`});
             continue;
           }
           try {
             await this._ws("stop", {slot});
-            lines.push({ok:true, text:`${this._t("Schacht")} ${slot+1} ${this._en ? "stopped." : "gestoppt."}`});
+            lines.push({ok:true, text:`Schacht ${slot+1} gestoppt.`});
           } catch (err) {
-            lines.push({ok:false, text:`${this._t("Schacht")} ${slot+1}: ${this._message(err.message || err)}`});
+            lines.push({ok:false, text:`Schacht ${slot+1}: ${err.message || err}`});
           }
         }
         this._stoppingSelected = false;
@@ -1436,11 +1287,11 @@ class MC3000Card extends HTMLElement {
           const code = codeOf(v.pre, v.dig);
           const cell = this._state.cells?.[code];
           if (!cell) {
-            v.err = code ? `${code} ${this._en ? "is not registered" : "ist nicht angelegt"}` : this._t("Kürzel und Nummer eingeben");
+            v.err = code ? this._t("{code} ist nicht angelegt", { code }) : this._t("Kürzel und Nummer eingeben");
             return this._render();
           }
           if (v.requests.some((r) => r.cell === code)) {
-            v.err = `${code} ${this._en ? "was already entered" : "ist schon eingegeben"}`;
+            v.err = this._t("{code} ist schon eingegeben", { code });
             return this._render();
           }
           v.requests.push({ slot, cell: code });
@@ -1490,7 +1341,7 @@ class MC3000Card extends HTMLElement {
           if (this._view !== v) return;
           const lines = res.results.map((r) => ({
             ok: r.ok,
-            text: r.ok ? `${this._t("Schacht")} ${r.slot + 1} ${this._en ? "started." : "läuft."}` : `${this._t("Schacht")} ${r.slot + 1}: ${this._message(r.reason)}`,
+            text: r.ok ? `Schacht ${r.slot + 1} läuft.` : `Schacht ${r.slot + 1}: ${r.reason}`,
           }));
           if (lines.some((l) => l.ok)) lines.push({ ok: true, text: "Du bekommst eine Nachricht, wenn ein Akku fertig ist." });
           this._sel = null;
@@ -1550,6 +1401,15 @@ class MC3000CardEditor extends HTMLElement {
   }
   set hass(hass) {
     this._hass = hass;
+    const lang = langOf(hass);
+    if (this._lang !== lang) {
+      this._lang = lang;
+      loadTranslator(lang).then((tr) => {
+        if (this._lang !== lang) return;
+        this._tr = tr;
+        if (this._form) this._form.schema = [...EDITOR_SCHEMA]; // relabel
+      });
+    }
     this._update();
   }
   _update() {
@@ -1557,8 +1417,8 @@ class MC3000CardEditor extends HTMLElement {
     if (!this._form) {
       this._form = document.createElement("ha-form");
       this._form.schema = EDITOR_SCHEMA;
-      this._form.computeLabel = (s) => translate(english(this._hass), EDITOR_LABEL[s.name] || s.name);
-      this._form.computeHelper = (s) => translate(english(this._hass), EDITOR_HELP[s.name]);
+      this._form.computeLabel = (s) => (this._tr || GERMAN).t(EDITOR_LABEL[s.name] || s.name);
+      this._form.computeHelper = (s) => (this._tr || GERMAN).t(EDITOR_HELP[s.name]);
       this._form.addEventListener("value-changed", (e) => {
         const config = { ...this._config, ...e.detail.value };
         for (const k of Object.keys(config)) if (config[k] === "" || config[k] == null) delete config[k];
