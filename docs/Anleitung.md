@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.5.0
+# SkyRC MC3000 · Bedienungsanleitung · 1.6.0
 
 [Zur Projektübersicht](../README.md)
 
@@ -7,8 +7,8 @@
 1. [Erste Schritte](#c01) · Vom Einrichten bis zum ersten Start
 1. [Lader](#c02) · Schächte, Programmwahl, Messwerte und Ladeende
 1. [Akkus](#c03) · Nummern, Serien, Gesundheitswerte und Verlauf
-1. [Akkutypen](#c04) · Kürzel, Ladertyp und Grenzwerte
-1. [Profile & Regeln](#c05) · Ströme, Zeitlimit, Prioritäten und Innenwiderstand
+1. [Akkutypen](#c04) · Kürzel, Akkuchemie, Grenzwerte und eigene Programme
+1. [Programme & Regeln](#c05) · Standardprogramme, Programmwahl, Zeitlimit und Innenwiderstand
 1. [Erinnerungen](#c06) · Fälligkeiten, offene Hinweise und Wiederholung
 1. [Einstellungen](#c07) · Chemien, Nachrichten, Signaltöne, Steckdose und Export
 1. [Dashboard-Karte](#c08) · Karte hinzufügen, Ansicht und automatische Rückkehr
@@ -72,7 +72,7 @@ Schächte, Programmwahl, Messwerte und Ladeende
 
 ### Schächte auswählen
 
-Unter „Für“ wählst du einen oder mehrere freie Schächte mit eingelegtem Akku. „Alle“ markiert die verfügbaren Schächte. Im Bild sind 1 und 3 ausgewählt. Die Nummern bezeichnen die Position im Lader, unabhängig von der Akkunummer.
+Unter „Für“ wählst du einen oder mehrere freie Schächte mit eingelegtem Akku. „Alle“ markiert die verfügbaren Schächte. Im Bild sind 1 und 3 ausgewählt. Die Nummern bezeichnen die Position im Lader, unabhängig von der Akkunummer. Auf schmalen Anzeigen wie Handy oder Wanddisplay zeigen Schächte ohne laufenden Vorgang nur Nummer, Spannung und Zustand. Fertige Schächte und Schächte mit Fehler behalten alle Angaben.
 
 Tippe auf einen belegten Schacht in der Übersicht, um seine Details zu lesen. Die Schachtauswahl für neue Vorgänge findest du separat unter „Für“.
 
@@ -82,7 +82,7 @@ Tippe auf einen belegten Schacht in der Übersicht, um seine Details zu lesen. D
 
 ### Mit oder ohne Nummer laden
 
-Bei „Akkunummern eingeben“ führt dich die Karte der Reihe nach durch die gewählten Schächte. Prüfe jeweils die angezeigte Schachtnummer, wähle das Kürzel und bestätige die Ziffern des Aufklebers.
+Bei „Akkunummern eingeben“ führt dich die Karte der Reihe nach durch die gewählten Schächte. Prüfe jeweils die angezeigte Schachtnummer, wähle das Kürzel und bestätige die Ziffern des Aufklebers. Auf schmalen Anzeigen werden die Schachtkacheln bis zum Start oder Abbruch zu einer Leiste mit Nummer und Spannung. So bleibt mehr Platz für Kürzel und Ziffern.
 
 Bei „Ohne Nummer laden“ wählst du den Akkutyp. Die Integration kann den Vorgang dann keinem einzelnen Akku zuordnen. In dessen Verlauf und Teststatistik erscheint er daher nicht.
 
@@ -94,13 +94,13 @@ Bei „Ohne Nummer laden“ wählst du den Akkutyp. Die Integration kann den Vor
 
 Bei einem noch nie getesteten Akku, einem fälligen Test oder einer erreichten Ladungsgrenze schlägt die Karte einen Kapazitätstest vor. Bei mehreren Schächten erscheint dieser Vorschlag nur, wenn er für alle ausgewählten Akkus gilt. Sonst bevorzugt die Karte „Schonend laden“, sofern verfügbar.
 
-Du entscheidest, welche gemeinsame Aktion du ausführst. Für verschiedene Programme startest du die Schächte getrennt.
+Du entscheidest, welches gemeinsame Programm du startest. Für verschiedene Programme startest du die Schächte getrennt.
 
 <a name="s009"></a>
 
 ### Programme und Startprüfung
 
-„Schonend laden“, „Normal laden“ und „Schnell laden“ verwenden unterschiedliche Stromregeln. „Kapazitätstest“ lädt, entlädt und lädt erneut. „Lagerspannung“ bringt unterstützte Akkus auf die eingestellte Zielspannung.
+„Schonend laden“, „Normal laden“ und „Schnell laden“ verwenden unterschiedliche Stromregeln. „Kapazitätstest“ lädt, entlädt und lädt erneut. „Lagerspannung“ bringt unterstützte Akkus auf die eingestellte Zielspannung. Direkt sichtbar sind die drei Ladeprogramme und der Kapazitätstest. „Lagerspannung“, „Entladen“, „Zyklus“ und „Break-in“ liegen zunächst hinter „•••“. Tippe darauf, um sie einzublenden. Reihenfolge und Auswahl stellst du je Akkuchemie unter „Programme & Regeln → Programmwahl“ ein. Ein vorgeschlagenes Programm ist markiert.
 
 Lies vor dem Start jede Schachtzeile. Bei „Wird nicht gestartet“ steht der Grund direkt daneben. „Starten“ kann für andere Schächte weiterhin aktiv sein. Bei einer unpassenden Spannung prüfe zuerst Nummer, Zuordnung und Akku. Die Spannungsprüfung kann die Chemie nicht eindeutig erkennen.
 
@@ -132,7 +132,7 @@ Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an d
 
 Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Einen einzelnen Vorgang kannst du auch in der Schachtdetailansicht stoppen. Prüfe anschließend den Schachtstatus am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
 
-Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start.
+Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -173,7 +173,7 @@ Suche und Filter berücksichtigen auch geschlossene Gruppen. Passende Gruppen ö
 
 „Kapazitätsvorschlag“ unter der Akkunummer zeigt den vorgeschlagenen Wert für die Stromberechnung. Öffne den Akku, um den Vorschlag anzunehmen oder abzulehnen. Die Nennkapazität für die Gesundheitsbewertung bleibt gleich.
 
-Die Sortierung gilt innerhalb jedes Akkutyps. Tippe auf „Gesamtliste“, um alle Akkus zusammen zu sortieren. Mit „Nach Akkutyp gruppieren“ kehrst du zu den Gruppen zurück. Öffne einen Akku für die Details. Du beginnst oben bei der Akkunummer. Beim Speichern bleibt die Ansicht an deiner Stelle. Die Bestätigung erscheint unter den Tabs. Mit „Zurück“ gelangst du an die bisherige Stelle in der Liste.
+Die Sortierung gilt innerhalb jedes Akkutyps. Tippe auf „Gesamtliste“, um alle Akkus zusammen zu sortieren. Mit „Nach Akkutyp gruppieren“ kehrst du zu den Gruppen zurück. Öffne einen Akku für die Details. Unter der Akkunummer erscheint gegebenenfalls ein Änderungsvorschlag. Danach folgen Verlauf, Gesundheitseinschätzung und Einstellwerte. Beide Kapazitätsfelder findest du unter „Einstellwerte“. Beim Speichern bleibt die Ansicht an deiner Stelle. Die Bestätigung erscheint unter den Tabs. Mit „Zurück“ gelangst du an die bisherige Stelle in der Liste.
 
 Unter „Sortieren nach“ stehen acht Kriterien zur Wahl. Die Liste beginnt mit der Akkunummer in aufsteigender Reihenfolge. Die Pfeiltaste neben dem Auswahlfeld kehrt die Reihenfolge um. Home Assistant merkt sich beides für dein Benutzerkonto. Auf einem anderen Gerät siehst du die Auswahl beim nächsten Öffnen des Tabs.
 
@@ -191,7 +191,7 @@ Die Nennkapazität laut Hersteller bleibt der Bezug für die Gesundheit. Die Kap
 
 Liegt der letzte Test unter 90 % der Berechnungskapazität, bietet die Detailansicht eine Anpassung an. Beispiel mit 2000 mAh und einem Testergebnis von 1740 mAh. Die Schwelle liegt bei 1800 mAh. Der Vorschlag wird auf 1750 mAh gerundet. Bei genau 1800 mAh erscheint er nicht.
 
-Wähle „Anpassen“, prüfe die Vorschau und speichere. „Nein“ merkt sich deine Entscheidung sofort für diesen Akku und diesen Test. Beide Kapazitätswerte bleiben unverändert. Nach einem neuen Test kann die Meldung wieder erscheinen. Manuell festgelegte Ströme bleiben erhalten.
+Wähle „Anpassen“, prüfe die Vorschau und speichere. „Nein“ merkt sich deine Entscheidung sofort für diesen Akku und diesen Test. Beide Kapazitätswerte bleiben unverändert. Nach einem neuen Test kann die Meldung wieder erscheinen. Die Programme des Akkutyps rechnen danach mit der neuen Kapazität.
 
 Nach einer Verbindungsunterbrechung gleicht das Panel die Akkudetails erneut ab. Hast du dasselbe Feld inzwischen auf zwei Geräten unterschiedlich geändert, bleibt „Speichern“ gesperrt. Kopiere deine Eingaben, öffne den Akku erneut und prüfe die aktuellen Werte.
 
@@ -221,7 +221,7 @@ Neue Tests speichern die eingestellten Ströme, Spannungsgrenzen, Pausen und die
 
 ### Verlauf, Zyklen und Energie
 
-Die Übersicht zeigt die Zyklenzahl und die nächste Fälligkeit. Öffne einen Akku und tippe im Verlauf auf einen Messpunkt. Mit den Pfeilen wechselst du zwischen den Zeitpunkten. Über die beiden Schaltflächen blendest du die Messreihen einzeln ein und aus.
+Die Übersicht zeigt die Zyklenzahl und die nächste Fälligkeit. Öffne einen Akku und tippe im Verlauf auf einen Messpunkt. Mit den Pfeilen wechselst du zwischen den Zeitpunkten. Über die beiden Schaltflächen blendest du die Messreihen einzeln ein und aus. Ein Ladevorgang zählt als Zyklus, wenn er mindestens 20 % der Nennkapazität nachlädt. Bei Zyklus, Break-in und Kapazitätstest zählt jede Ladung nach einer Entladung. Entladen zählt nicht.
 
 Links liest du die Kapazität in mAh ab. Die gestrichelte Linie zeigt die Nennkapazität. Geschätzte Testergebnisse sind gekennzeichnet. Die orangefarbenen Kreise zeigen den Innenwiderstand in mΩ auf der rechten Skala. Nach drei gültigen Messungen desselben Akkus erscheint der erste Median. Dafür zählt jeweils der mittlere der letzten drei Werte.
 
@@ -234,7 +234,7 @@ Unter „Letzter beendeter Vorgang“ siehst du das Ergebnis für diesen Akku. E
 
 ## Akkutypen
 
-Kürzel, Ladertyp und Grenzwerte
+Kürzel, Akkuchemie, Grenzwerte und eigene Programme
 
 <a name="s019"></a>
 
@@ -242,7 +242,7 @@ Kürzel, Ladertyp und Grenzwerte
 
 Wähle „Typ hinzufügen“. Vergib eine lesbare Bezeichnung und ein eindeutiges Kürzel mit höchstens zwölf Buchstaben oder Ziffern. Ein gemischtes Kürzel muss mit einem Buchstaben beginnen. Rein numerische Kürzel sind möglich.
 
-Ordne den passenden Ladertyp zu. Für Eneloop und LADDA ist „NiMH (Eneloop-Typ)“ vorgesehen, für herkömmliche NiMH-Akkus „NiMH“. Fehlt eine Option, prüfe die aktivierten Akkuchemien.
+Ordne die passende Akkuchemie zu. Für Eneloop und LADDA ist „NiMH (Eneloop-Typ)“ vorgesehen, für herkömmliche NiMH-Akkus „NiMH“. Fehlt eine Option, prüfe die aktivierten Akkuchemien.
 
 ![Mit oder ohne Nummer laden](assets/anleitung-code.svg)
 
@@ -258,24 +258,40 @@ Die Kapazität in mAh dient als Startwert für neu angelegte Akkus. Der maximale
 
 ### Verwendete Typen ändern
 
-Die Spalte „Akkus“ zeigt, wie viele Akkus den Typ verwenden. Solange mindestens einer zugeordnet ist, kannst du die Bezeichnung ändern. Kürzel, Ladertyp und Löschen sind gesperrt.
+Die Spalte „Akkus“ zeigt, wie viele Akkus den Typ verwenden. Solange mindestens einer zugeordnet ist, kannst du die Bezeichnung ändern. Kürzel, Akkuchemie und Löschen sind gesperrt.
 
 Prüfe Änderungen an Stromgrenze und Testende vor dem nächsten Start. „Verwerfen“ nimmt ungespeicherte Eingaben zurück.
+
+<a name="s052"></a>
+
+### Programme eines Akkutyps
+
+Tippe in der Liste der Akkutypen auf „Programme“. Für jede Funktion wählst du „Standardprogramm“, „Eigenes Programm“ oder, sobald es ein eigenes Programm gibt, „Nicht anbieten“.
+
+Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms. Gib ihm einen Namen und trage die Werte aus dem Datenblatt ein. Ströme stehen in C. Daneben zeigt das Panel, wie viel mA das bei der Kapazität des Typs sind. Bei Lithium-Akkus sendet ein eigenes Programm den eingetragenen Ladeschluss-Strom genau so an den Lader, höchstens aber die Hälfte des Ladestroms. Vorausgefüllt ist, was das Standardprogramm bei der Kapazität des Typs senden würde.
+
+Sobald ein Typ ein eigenes Programm hat, bietet er nur noch seine eigenen und die übernommenen Standardprogramme an. Das Panel nennt die Programme, die dann wegfallen, und bietet „Übrige Standardprogramme übernehmen“ an. Ist der Typ schon bei Akkus im Einsatz, fragt es vor dem Speichern nach. Ohne Kapazitätstest entfallen für diese Akkus Testvorschlag und Test-Erinnerung.
+
+Mit „Als Vorlage für“ nimmst du ein Programm als Grundlage für eine andere Funktion. „Kopieren nach Akkutyp“ überträgt es auf einen anderen Typ derselben Akkuchemie. Ist dort schon etwas festgelegt, fragt das Panel vorher.
+
+Jeder Akku des Typs bekommt diese Programme. Die Ströme rechnet die Integration mit der Kapazität des einzelnen Akkus um. In den Akkudetails zeigt „Programme für diesen Akku“ die Werte, die beim Start gesendet werden. Max. Ladestrom und Testende des Typs bleiben Obergrenze und Untergrenze. Ohne Akkunummer gelten immer die Standardprogramme der Akkuchemie. Fehlt Break-in, nennt der Programmbereich den Grund.
 
 <a name="kapitel-5"></a>
 <a name="c05"></a>
 
-## Profile & Regeln
+## Programme & Regeln
 
-Ströme, Zeitlimit, Prioritäten und Innenwiderstand
+Standardprogramme, Programmwahl, Zeitlimit und Innenwiderstand
 
 <a name="s022"></a>
 
 ### Welche Einstellung gilt?
 
-Öffne unter „Profile & Regeln“ die Chemie des Akkus. Speichern ändert die Vorgaben für neue und bestehende Akkus. Für das Testende hat ein Wert am Akkutyp Vorrang vor der Chemie.
+Öffne unter „Programme & Regeln“ die Akkuchemie. Dort stehen die Standardprogramme. Speichern ändert sie für alle Akkus ohne eigenes Programm. Eigene Programme eines Akkutyps bleiben unverändert.
 
-Unter „Akkus → Werte je Aktion“ kannst du einzelne Ströme und Spannungen je Programm festlegen. Diese Werte bleiben bei geänderter Kapazität erhalten. Lösche den Eintrag und speichere, um wieder den berechneten Wert zu verwenden. Die zulässigen Grenzen gelten auch bei manueller Eingabe.
+Das Testende eines Akkutyps ist eine feste Grenze. Kein Programm entlädt einen Akku dieses Typs tiefer.
+
+Bis Version 1.5 gab es feste Werte je Akku. Sie werden nicht mehr verwendet. Nach dem Update meldet Home Assistant einmal, wie viele Akkus betroffen sind. Die Werte stehen unter „Akkutypen → Frühere Werte je Akku“, bis du die Liste löschst. Wer danach wieder Version 1.5 installiert, verliert diese Liste und die eigenen Programme. Den Rückweg bietet nur das Home-Assistant-Backup von vor dem Update.
 
 <a name="s023"></a>
 
@@ -285,7 +301,7 @@ Multipliziere die Berechnungskapazität in mAh mit der C-Rate. Die Integration r
 
 Beispiel mit NiMH und 2000 mAh. Die Vorgaben 0,5 C, 0,75 C und 1 C ergeben 1000, 1500 und 2000 mA. Bei einer Typgrenze von 1500 mA liefern „Normal“ und „Schnell“ denselben Strom.
 
-Für Li-Ion 4,2 V sind 0,3 C, 0,5 C und 1 C voreingestellt. Prüfe bei abweichenden Werten zuerst die aktive Chemie und die individuellen Vorgaben.
+Für Li-Ion 4,2 V sind 0,3 C, 0,5 C und 1 C voreingestellt. Prüfe bei abweichenden Werten zuerst die aktive Chemie und die eigenen Programme des Akkutyps.
 
 ![Ladestrom aus der C-Rate berechnen](assets/anleitung-rates.svg)
 
@@ -297,7 +313,7 @@ Für Li-Ion 4,2 V sind 0,3 C, 0,5 C und 1 C voreingestellt. Prüfe bei abweichen
 
 Bei Li-Ion 4,2 V nimmt die Integration als Abschaltstrom den größeren Wert aus der eingestellten Untergrenze und einem Zehntel des Ladestroms, höchstens den halben Ladestrom. Bei 1500 mA und 100 mA Untergrenze ergibt das 150 mA.
 
-„Lagerspannung“ hat eine eigene Zielspannung. Für Li-Ion 4,2 V sind 3800 mV voreingestellt. Die Aktion erscheint nur für dafür vorgesehene Chemien.
+„Lagerspannung“ hat eine eigene Zielspannung. Für Li-Ion 4,2 V sind 3800 mV voreingestellt. Das Programm erscheint nur für dafür vorgesehene Chemien.
 
 <a name="s025"></a>
 
@@ -305,7 +321,7 @@ Bei Li-Ion 4,2 V nimmt die Integration als Abschaltstrom den größeren Wert aus
 
 Beim Test lädt der MC3000, entlädt und lädt erneut. Die Entladephase liefert die Testkapazität. Für NiMH nutzt die Integration „Refresh“, für Li-Ion „Cycle“ mit einem Durchlauf.
 
-Die Testregel bestimmt den Entladestrom. Bei 2000 mAh und 0,2 C sind das 400 mA. Die Ladephasen nutzen ohne manuelle Änderung den schonenden Ladestrom. Die eingestellte Pause gilt zweimal, nach dem ersten Laden und nach dem Entladen. Bei 60 Minuten pro Pause kommen zwei Stunden hinzu.
+Die Testregel bestimmt den Entladestrom. Bei 2000 mAh und 0,2 C sind das 400 mA. Die Ladephasen nutzen den schonenden Ladestrom, ein eigenes Programm kann ihn ändern. Die eingestellte Pause gilt zweimal, nach dem ersten Laden und nach dem Entladen. Bei 60 Minuten pro Pause kommen zwei Stunden hinzu.
 
 ![Kapazitätstest und Pausen](assets/anleitung-test.svg)
 
@@ -325,7 +341,27 @@ Für eine Ladung rechnet die Integration mit Kapazität in mAh geteilt durch Str
 
 Die erwartete Dauer wird mit dem Zeitfaktor multipliziert. Dann kommen 30 Minuten hinzu. Das Ergebnis wird auf volle Minuten aufgerundet. Beispiel mit 2000 mAh, 1000 mA und Faktor 1,5. Aus 120 Minuten werden 210 Minuten Zeitlimit.
 
-Der Faktor ist von 1,1 bis 3,0 einstellbar. Übersteigt das Ergebnis 1440 Minuten, läuft ein Kapazitätstest ohne Zeitabschaltung. Bei anderen Programmen gelten höchstens 1440 Minuten. Temperatur- und Kapazitätsgrenzen bleiben aktiv.
+Der Faktor ist von 1,1 bis 3,0 einstellbar. Übersteigt das Ergebnis 1440 Minuten, laufen Kapazitätstest und Zyklus ohne Zeitabschaltung, wie es das Handbuch für lange Zyklen vorsieht. Break-in läuft immer ohne Zeitabschaltung. Bei anderen Programmen gelten höchstens 1440 Minuten. Temperatur- und Kapazitätsgrenzen bleiben aktiv.
+
+<a name="s051"></a>
+
+### Entladen, Zyklus und Break-in
+
+„Entladen“ entlädt einmal mit dem Teststrom bis zum Testende des Akkutyps, ohne eigenes Testende bis zum Entladeschluss der Akkuchemie. Danach ist der Akku leer. „Zuletzt geladen“ bleibt unverändert.
+
+„Zyklus“ lädt und entlädt im Wechsel. Unter „Programme & Regeln → Zyklus und Break-in“ wählst du Ablauf und Anzahl der Zyklen von 1 bis 99. Vorgabe ist Laden > Entladen > Laden mit 3 Zyklen. Der Lader setzt das Muster abwechselnd fort, aus 3 Zyklen werden sieben Schritte. Geladen wird mit dem schonenden Strom, entladen mit dem Teststrom. Zwischen den Schritten gilt die Pause des Kapazitätstests. Bei einem Eneloop AA dauert das rund 30 Stunden.
+
+„Break-in“ gibt es für NiMH und NiCd ab 500 mAh Nennkapazität, wenn der max. Ladestrom des Akkutyps mindestens 0,1 C erlaubt. Es folgt der Norm IEC 61951: entladen mit 0,2 C bis 1,0 V, 16 Stunden mit 0,1 C laden, eine Stunde Pause, wieder entladen mit 0,2 C. Die Ströme rechnet die Integration aus der Nennkapazität und lässt sie nicht ändern. In einem eigenen Programm des Akkutyps kannst du den Entladeschluss zwischen 0,9 und 1,1 V einstellen. 1,0 V entspricht der Norm. Der Ablauf dauert 28 Stunden und mehr und endet mit leerem Akku. Alternativ wählst du Laden > Entladen > Laden als Formierladung, die voll endet und 39 Stunden und mehr dauert.
+
+Zyklus und Break-in zeigen die entladene Menge im Verlauf. Als Kapazitätstest zählen sie nicht.
+
+<a name="s053"></a>
+
+### Programmwahl einstellen
+
+Im Feld jeder Akkuchemie unter „Programme & Regeln“ steht die „Programmwahl“. Mit ↑ und ↓ legst du die Reihenfolge in Karte und Panel fest. Ohne Haken bei „direkt anzeigen“ liegt ein Programm hinter „•••“ und bleibt wählbar. Mindestens eins bleibt direkt sichtbar.
+
+Ein vorgeschlagenes Programm bleibt an seinem Platz und ist farbig markiert. Liegt es hinter „•••“, steht es am Ende der sichtbaren Reihe. Ein eigenes Programm steht an der Stelle seiner Funktion.
 
 <a name="s028"></a>
 
@@ -519,7 +555,7 @@ Suche den Akku in der Liste. Prüfe Kürzel, Bindestrich und laufende Nummer. Ei
 
 ### Warum fehlt ein Programm oder bleibt „Starten“ gesperrt?
 
-Wähle zunächst nur einen Schacht. Bei mehreren Akkus zeigt die Karte die gemeinsamen Aktionen. Prüfe die aktive Chemie und lies den Grund in der Startvorschau. Bleibt die Spannung unplausibel, brich ab und prüfe die Zuordnung am Gerät.
+Wähle zunächst nur einen Schacht. Bei mehreren Akkus zeigt die Karte die gemeinsamen Programme. Prüfe die aktive Chemie und lies den Grund in der Startvorschau. Bleibt die Spannung unplausibel, brich ab und prüfe die Zuordnung am Gerät.
 
 <a name="s045"></a>
 
@@ -531,7 +567,7 @@ Wähle zunächst nur einen Schacht. Bei mehreren Akkus zeigt die Karte die gemei
 
 ### Warum weicht der Strom ab?
 
-Prüfe in dieser Reihenfolge den manuellen Wert für die gewählte Aktion, die Berechnungskapazität, die C-Rate und das Typmaximum. Berücksichtige die Rundung auf 50 mA und die Gerätegrenze. Vergleiche die Startvorschau mit dem Sollwert. Der gemessene Momentanstrom kann je nach Phase abweichen.
+Prüfe in dieser Reihenfolge das Programm des Akkutyps, die Berechnungskapazität, die C-Rate und das Typmaximum. Berücksichtige die Rundung auf 50 mA und die Gerätegrenze. Vergleiche die Startvorschau mit dem Sollwert. Der gemessene Momentanstrom kann je nach Phase abweichen.
 
 <a name="s047"></a>
 

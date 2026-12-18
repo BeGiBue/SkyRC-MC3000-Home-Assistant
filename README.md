@@ -13,7 +13,7 @@ Inoffizielle Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit
 
 <img src="docs/assets/screenshot-card.png" alt="Dashboard-Karte mit vier Schächten" width="420">
 
-**[Bedienungsanleitung öffnen](docs/Anleitung.md)** · Neun Kapitel mit Illustrationen. Im Panel kannst du die Anleitung auch ohne Internet durchsuchen.
+**[Bedienungsanleitung öffnen](docs/Anleitung.md)** · **[English user guide](docs/Anleitung.en.md)** · Neun Kapitel mit Illustrationen. Im Panel kannst du die Anleitung auch ohne Internet durchsuchen.
 
 ## Was es kann
 
@@ -62,7 +62,7 @@ Die Nummer auf dem Aufkleber beginnt mit dem Kürzel des Akkutyps, z. B. EneAA07
 | Lagerspannung | 3,80 V | – |
 | Kapazitätstest | laden, mit 0,2 C bis 3,00 V entladen, laden | dasselbe bis 1,00 V |
 
-Kein Strom liegt über dem Maximum des Akkutyps oder den 3 A des MC3000. Alle Werte lassen sich im Panel unter „Profile & Regeln“ und pro Akku ändern.
+Kein Strom liegt über dem Maximum des Akkutyps oder den 3 A des MC3000. Die Standardwerte lassen sich im Panel unter „Programme & Regeln“ ändern, eigene Programme je Akkutyp unter „Akkutypen“.
 
 ## Automationen
 

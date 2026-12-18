@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "beta/**"]
+    branches: [main]
   pull_request:
   workflow_call:
 
@@ -33,7 +33,9 @@ jobs:
         run: |
           node --check custom_components/skyrc_mc3000/frontend/mc3000-card.js
           node --check custom_components/skyrc_mc3000/frontend/mc3000-panel.js
-          node --check custom_components/skyrc_mc3000/frontend/mc3000-manual.js
+          for guide in custom_components/skyrc_mc3000/frontend/mc3000-manual*.js; do
+            node --check "$guide"
+          done
 
   hassfest:
     runs-on: ubuntu-latest

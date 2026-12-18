@@ -634,3 +634,314 @@ async def test_emergency_failed_relock(hass, setup, monkeypatch):
         await plug.emergency("unlock", SW, plug.emergency_revision)
     assert plug.locked and plug.view()["emergency_save_failed"]
     monkeypatch.undo()
+
+
+async def test_programs(hass, setup):
+    from custom_components.skyrc_mc3000 import protocol as pr
+    from custom_components.skyrc_mc3000 import rules as r
+
+    mgr = setup.runtime_data
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    aa = r.MODELS["AA"]
+    bi = r.compute_params(aa, 2000, "breakin")
+    assert bi.mode == pr.Mode.STORAGE and bi.charge_ma == 200 and bi.discharge_ma == 400
+    assert bi.capacity_mah == 2000 and bi.time_limit_min == 0 and bi.discharge_cut_mv == 1000
+    cy = r.compute_params(aa, 2000, "cycle", {**r.DEFAULT_RULES, "cycle_count": 5, "cycle_mode": 0})
+    assert cy.mode == pr.Mode.CYCLE and cy.cycle_count == 5 and cy.cycle_mode == 0
+    dis = r.compute_params(r.MODELS["18"], 3000, "discharge")
+    assert dis.mode == pr.Mode.DISCHARGE and dis.discharge_cut_mv == 3000
+    assert "breakin" not in r.actions_for(r.MODELS["18"])  # nickel cells only
+    assert r.cycle_steps(1, 3) == list("CDCDCDC")  # 3 x C>D>C: 7 routines
+    assert r.cycle_steps(0, 2) == list("CDCD") and r.cycle_steps(3, 1) == list("DCD")
+    keys = [a["key"] for a in next(m for m in mgr.state()["models"] if m["key"] == "AA")["actions"]]
+    assert keys[-3:] == ["discharge", "cycle", "breakin"]  # new programs come last
+
+
+def test_ends_empty():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    assert r.ends_empty("discharge", {}) and not r.ends_empty("charge", {})
+    assert r.ends_empty("breakin", {"cycle_mode": 1})  # D>C>D per norm
+    assert not r.ends_empty("breakin", {"cycle_mode": 0})
+    assert not r.ends_empty("cycle", {"cycle_mode": 1, "cycle_count": 3})
+    assert r.ends_empty("cycle", {"cycle_mode": 0, "cycle_count": 2})
+    assert r.DEFAULT_RULES["breakin_mode"] == 1
+
+
+def test_breakin_norm_and_counting():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    aa = r.MODELS["AA"]
+    bi = r.compute_params(aa, 1900, "breakin", None, {"charge_ma": 1900, "discharge_ma": 1500, "discharge_cut_mv": 900})
+    assert (bi.charge_ma, bi.discharge_ma, bi.discharge_cut_mv) == (190, 380, 900)  # currents per norm
+    assert r.capacity_for("breakin", 1700, 1900) == 1900 and r.capacity_for("charge", 1700, 1900) == 1700
+    assert "ohne Zeitlimit" in r.params_summary(bi, "breakin") and "28 h" in r.params_summary(bi, "breakin")
+    assert "breakin" not in r.actions_for(r.MODELS["18"])
+    assert tuple(r.CHEMISTRIES["ram"].actions) == ("charge", "fast")
+    # charge cycles: 20 % of the rated capacity
+    assert r.charge_cycles("charge", {}, 380, 1900) == 1 and r.charge_cycles("charge", {}, 379, 1900) == 0
+    assert r.charge_cycles("discharge", {}, 0, 1900) == 0
+    assert r.charge_cycles("cycle", {"cycle_mode": 1, "cycle_count": 3}, 1900, 1900) == 3
+    assert r.charge_cycles("breakin", {"cycle_mode": 1}, 190, 1900) == 1
+    assert r.charge_cycles("test", {}, 1900, 1900) == 1
+
+
+async def test_own_programs_f13(hass, setup):
+    from custom_components.skyrc_mc3000 import rules as r
+
+    mgr = setup.runtime_data
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    std = r.actions_for(r.MODELS["AA"])
+    assert r.programs_for(r.MODELS["AA"]) == std  # no own programs: all standards
+    types = mgr.types_view()
+    aa = next(t for t in types if t["key"] == "AA")
+    tpl = next(f for f in aa["functions"] if f["key"] == "charge")["template"]
+    aa["programs"] = {"charge": {"name": "Eneloop sanft", "values": {**tpl, "rate_c": 0.2}}, "test": {"std": True}}
+    mgr.save_types([{k: v for k, v in t.items() if k not in ("used", "functions", "chemistry")} for t in types])
+    m = r.MODELS["AA"]
+    assert r.programs_for(m) == ("charge", "test")  # only own + adopted (variant B)
+    assert r.programs_for(m, own=False) == std  # without a number: standards
+    model = next(x for x in mgr.state()["models"] if x["key"] == "AA")
+    assert [a["label"] for a in model["actions"]] == ["Eneloop sanft", "Kapazitätstest"]
+    assert len(model["std_actions"]) == len(std)
+    p = r.program_params(m, 1900, "charge")
+    assert p.charge_ma == 400  # 0.2 C of 1900 rounded to 50 mA
+    # changing the standard program leaves the own one alone
+    mgr.save_config({"ni_charge_c": 0.4}, None)
+    assert r.program_params(m, 1900, "charge").charge_ma == 400
+    assert r.program_params(m, 1900, "charge", mgr.data["rules"], own=False).charge_ma == 750
+    plans = mgr.plan([{"slot": 0, "cell": "AA01"}], "turbo")
+    assert not plans[0].ok and "nicht vorgesehen" in plans[0].reason
+    plans = mgr.plan([{"slot": 0, "model": "AA"}], "turbo")  # no number: standard programs
+    assert "nicht vorgesehen" not in plans[0].reason
+    plans = mgr.plan([{"slot": 0, "cell": "AA01"}], "charge")
+    assert plans[0].to_dict()["action_label"] == "Eneloop sanft"
+    with pytest.raises(ValueError, match="Namen"):
+        r.validate_programs(m, {"charge": {"name": "", "values": tpl}})
+    with pytest.raises(ValueError, match="zwischen"):
+        r.validate_programs(m, {"charge": {"name": "x", "values": {**tpl, "rate_c": 9}}})
+    with pytest.raises(ValueError, match="gibt es für diese Akkuchemie nicht"):
+        r.validate_programs(m, {"storage": {"std": True}})
+
+
+async def test_override_backup(hass, setup):
+    mgr = setup.runtime_data
+    mgr.save_cell("AA01", {})
+    mgr.data["cells"]["AA01"]["overrides"] = {"charge": {"charge_ma": 700}}
+    mgr._backup_overrides()
+    assert "overrides" not in mgr.data["cells"]["AA01"]
+    rows = mgr.override_backup_view()
+    assert rows == [{"code": "AA01", "model": "AA", "capacity_mah": mgr.data["cells"]["AA01"]["capacity_mah"],
+                     "action": "charge", "action_label": "Schonend laden", "values": {"charge_ma": 700}}]
+    mgr._backup_overrides()  # nothing new, backup kept
+    assert len(mgr.override_backup_view()) == 1
+    mgr.override_backup_clear()
+    assert mgr.override_backup_view() == []
+
+
+async def test_program_order_f14(hass, setup):
+    from custom_components.skyrc_mc3000 import rules as r
+
+    mgr = setup.runtime_data
+    aa = next(x for x in mgr.state()["models"] if x["key"] == "AA")
+    keys = [a["key"] for a in aa["actions"]]
+    assert keys[:4] == ["charge", "fast", "turbo", "test"]  # existing programs in front
+    assert {a["key"] for a in aa["actions"] if a["more"]} == {"discharge", "cycle", "breakin"}
+    mgr.save_config(None, {"program_order": {"ni": {"order": ["test", "charge"], "hidden": ["turbo"]}}})
+    aa = next(x for x in mgr.state()["models"] if x["key"] == "AA")
+    assert [a["key"] for a in aa["actions"]][:2] == ["test", "charge"]
+    assert [a["key"] for a in aa["actions"] if a["more"]] == ["turbo"]
+    with pytest.raises(ValueError, match="mindestens ein Programm"):
+        mgr.save_config(None, {"program_order": {"ni": {"hidden": list(r.CHEMISTRIES["ni"].actions)}}})
+    with pytest.raises(ValueError):
+        mgr.save_config(None, {"program_order": {"xx": {}}})
+
+
+async def test_review_fixes_f13(hass, setup):
+    from custom_components.skyrc_mc3000 import rules as r
+
+    mgr = setup.runtime_data
+    await _poll(hass, setup)
+    # the type's test end is a hard limit for own programs
+    types = mgr.types_view()
+    t18 = next(t for t in types if t["key"] == "18")
+    t18["test_cut_mv"] = 2750
+    mgr.save_types([{k: v for k, v in t.items() if k not in ("used", "functions", "chemistry")} for t in types])
+    m = r.MODELS["18"]
+    f = next(x for x in r.program_fields(m, "discharge") if x["key"] == "discharge_cut_mv")
+    assert f["min"] == 2750
+    with pytest.raises(ValueError, match="zwischen"):
+        r.validate_programs(m, {"discharge": {"name": "tief", "values": {"test_c": 0.2, "discharge_cut_mv": 2500}}})
+    # break-in: 0.9-1.1 V around the norm
+    aa = r.MODELS["AA"]
+    f = next(x for x in r.program_fields(aa, "breakin") if x["key"] == "discharge_cut_mv")
+    assert (f["min"], f["max"]) == (900, 1100)
+    assert r.program_template(aa, "breakin")["discharge_cut_mv"] == 1000
+    tpl = r.program_template(aa, "charge")
+    assert "datasheet" not in r.validate_programs(aa, {"charge": {"name": "x", "values": tpl, "datasheet": "https://x"}})["charge"]
+    # no capacity test offered: no test reminder or suggestion
+    mgr.save_cell("AA01", {})
+    types = mgr.types_view()
+    t = next(x for x in types if x["key"] == "AA")
+    t["programs"] = {"charge": {"name": "nur laden", "values": tpl}}
+    mgr.save_types([{k: v for k, v in x.items() if k not in ("used", "functions", "chemistry")} for x in types])
+    due = mgr.next_due(mgr.data["cells"]["AA01"])
+    assert due["test_ts"] is None and due["test_charges_left"] is None
+    assert mgr.cells_index()["AA01"]["suggest"] == "charge"
+    assert not [x for x in mgr.reminders() if x["kind"] == "test"]
+    # F14: duplicates are removed, bad lists refused in German
+    assert r.check_program_order({"ni": {"order": ["test", "test"], "hidden": []}})["ni"]["order"] == ["test"]
+    with pytest.raises(ValueError, match="ungültige Liste"):
+        r.check_program_order({"ni": {"order": "test"}})
+
+
+def test_template_uses_type_test_end():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    m = r.MODELS["18"]
+    std = r.program_params(m, 3000, "test", own=False).discharge_cut_mv
+    assert r.program_template(m, "test")["discharge_cut_mv"] == std
+
+
+def test_own_term_current_is_sent_as_entered():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    m = r._model_from({"key": "Sam30Q", "label": "Samsung 30Q", "chem": "liion", "mah": 3000, "max_ma": 3000,
+                       "test_cut_mv": 2600})
+    tpl = r.program_template(m, "turbo")
+    assert tpl["term_ma"] == 300  # what the standard sends at 3 A: one tenth
+    m = r._model_from({"key": "Sam30Q", "label": "Samsung 30Q", "chem": "liion", "mah": 3000, "max_ma": 3000,
+                       "test_cut_mv": 2600, "programs": {"turbo": {"name": "Schnell 30Q", "values": {**tpl, "term_ma": 100}}}})
+    assert r.program_params(m, 3000, "turbo").charge_term_ma == 100  # datasheet rapid cut-off
+    assert r.program_params(m, 3000, "turbo", own=False).charge_term_ma == 300  # standard unchanged
+
+
+async def test_breakin_limits_and_storage_hint(hass, setup):
+    import time
+
+    from custom_components.skyrc_mc3000 import rules as r
+
+    small = r._model_from({"key": "AAA3", "label": "AAA 300", "chem": "nimh", "mah": 300})
+    assert "breakin" not in r.programs_for(small) and "500 mAh" in r.breakin_possible(small)
+    low = r._model_from({"key": "AAx", "label": "AA low", "chem": "nimh", "mah": 2000, "max_ma": 150})
+    assert "breakin" not in r.programs_for(low)
+    # a type with a low current limit can be saved again (no break-in check)
+    mgr = setup.runtime_data
+    types = mgr.types_view()
+    t = next(x for x in types if x["key"] == "AA")
+    t["max_ma"] = 150
+    mgr.save_types([{k: v for k, v in x.items() if k not in ("used", "functions", "chemistry")} for x in types])
+    assert "breakin" not in r.programs_for(r.MODELS["AA"])
+    assert "breakin" not in [f["key"] for f in next(x for x in mgr.types_view() if x["key"] == "AA")["functions"]]
+    assert r.breakin_possible(r.MODELS["AAP"]) == ""  # normal Eneloop Pro type keeps break-in
+
+
+async def test_storage_hint_kept_after_discharge(hass, setup):
+    import time
+
+    from custom_components.skyrc_mc3000 import protocol as pr
+
+    mgr = setup.runtime_data
+    mgr.save_cell("1801", {})
+    later = mgr.data["care"].setdefault("later", {})
+    later["idle:1801"] = time.time() + 86400
+    st = pr.SlotStatus(1, 0, 3, 0, pr.STATUS_DONE if hasattr(pr, "STATUS_DONE") else 4, 3600, 3000, 0, 2500, 24, None, 0)
+    sess = {"action": "discharge", "cell": "1801", "model": "18", "params": {}, "started": time.time() - 3600}
+    mgr.data["sessions"][1] = sess
+    mgr._finish(1, sess, st, error=False)
+    assert "idle:1801" in mgr.data["care"]["later"]  # the cell was emptied, not charged
+
+
+def test_breakin_cell_nominal_does_not_block_saving():
+    from custom_components.skyrc_mc3000 import rules as r
+
+    m = r._model_from({"key": "AAx", "label": "AA", "chem": "nimh", "mah": 1900, "max_ma": 200})
+    assert "breakin" in r.programs_for(m)
+    assert "breakin" not in r.programs_for_cell(m, 2500)  # 250 mA > 200 mA limit
+    assert "breakin" in r.programs_for_cell(m, 1900)
+
+
+async def test_breakin_note_in_types_view(hass, setup):
+    mgr = setup.runtime_data
+    types = mgr.types_view()
+    t = next(x for x in types if x["key"] == "AA")
+    assert t["breakin_note"] == ""
+    t["mah"] = 400
+    mgr.save_types([{k: v for k, v in x.items() if k not in ("used", "functions", "chemistry", "breakin_note")} for x in types])
+    t = next(x for x in mgr.types_view() if x["key"] == "AA")
+    assert "500 mAh" in t["breakin_note"]
+    assert next(x for x in mgr.types_view() if x["key"] == "18")["breakin_note"] == ""  # Li: no break-in at all
+
+
+def test_discovery_needs_service_and_part_number_or_name():
+    from types import SimpleNamespace
+
+    from custom_components.skyrc_mc3000.config_flow import _is_mc3000
+
+    ffe0 = ["0000ffe0-0000-1000-8000-00805f9b34fb"]
+    # advertisement of a real MC3000 (name missing, id = last address bytes)
+    raw = bytes([0x5B, 0xCF, 0xE5, 0xE0]) + b"100083" + bytes([1, 0, 0, 0, 0, 1, 0x1B, 0x16, 0, 0xA1])
+    mc = SimpleNamespace(name="E0:E5:CF:5B:B6:F6", service_uuids=ffe0, manufacturer_data={46838: raw})
+    assert _is_mc3000(mc)
+    assert _is_mc3000(SimpleNamespace(name="Charger", service_uuids=ffe0, manufacturer_data={}))
+    # same name without the service, or the service alone, is something else
+    assert not _is_mc3000(SimpleNamespace(name="Charger", service_uuids=[], manufacturer_data={}))
+    assert not _is_mc3000(SimpleNamespace(name="SimpleBLEPeripheral", service_uuids=["0000fff0-0000-1000-8000-00805f9b34fb"], manufacturer_data={}))
+    assert not _is_mc3000(SimpleNamespace(name="HMSoft", service_uuids=ffe0, manufacturer_data={}))
+
+
+async def test_error_banner_synced_with_bell_and_push(hass, setup):
+    from homeassistant.components import persistent_notification as pn
+
+    mgr = setup.runtime_data
+    calls = []
+    hass.services.async_register("notify", "mobile_app_phone", lambda call: calls.append(call.data))
+    mgr.data["settings"]["notify_targets"] = ["notify.mobile_app_phone"]
+    bid = mgr._banner("error", "Schacht 1 (AA01): Akku entfernt.")
+    await hass.async_block_till_done()
+    nid = f"skyrc_mc3000_error_{bid}"
+    assert nid in pn._async_get_or_create_notifications(hass)
+    # confirm in the card: bell entry and push go away
+    mgr.dismiss_banner(bid)
+    await hass.async_block_till_done()
+    assert nid not in pn._async_get_or_create_notifications(hass)
+    assert {"message": "clear_notification", "data": {"tag": nid}} in calls
+    # dismiss at the bell: the banner goes away
+    bid = mgr._banner("error", "Schacht 2: Zeitlimit.")
+    await hass.async_block_till_done()
+    pn.async_dismiss(hass, f"skyrc_mc3000_error_{bid}")
+    await hass.async_block_till_done()
+    assert all(b["id"] != bid for b in mgr.data["errors"])
+    # Android: a swiped push confirms the banner
+    bid = mgr._banner("error", "Schacht 3: zu heiß.")
+    hass.bus.async_fire("mobile_app_notification_cleared", {"tag": f"skyrc_mc3000_error_{bid}"})
+    await hass.async_block_till_done()
+    assert all(b["id"] != bid for b in mgr.data["errors"])
+
+
+async def test_error_sync_survives_restart(hass, setup):
+    from homeassistant.components import persistent_notification as pn
+
+    mgr = setup.runtime_data
+    bid = mgr._banner("error", "Schacht 1: Akku entfernt.")
+    mgr._link_offer([{"action": "MC3000_OFF_x_1", "title": "Ladegerät ausschalten"}], bid)
+    assert mgr.data["error_seq"] == bid
+    nid = f"skyrc_mc3000_error_{bid}"
+    # restart: HA forgets the bell silently, the integration subscribes again
+    pn._async_get_or_create_notifications(hass).clear()
+    for unsub in mgr._error_unsubs:
+        unsub()
+    mgr._error_unsubs.clear()
+    mgr._start_error_sync()
+    await hass.async_block_till_done()
+    assert nid in pn._async_get_or_create_notifications(hass)
+    assert any(b["id"] == bid for b in mgr.data["errors"])
+    # the push button still confirms after the restart (stored with the banner)
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "MC3000_OFF_x_1"})
+    await hass.async_block_till_done()
+    assert all(b["id"] != bid for b in mgr.data["errors"])
+    assert nid not in pn._async_get_or_create_notifications(hass)
+    # numbers are not reused once all errors are confirmed
+    assert mgr._banner("error", "Schacht 2: Zeitlimit.") > bid

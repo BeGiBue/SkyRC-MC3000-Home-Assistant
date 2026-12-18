@@ -21,7 +21,7 @@ def route(request):
         <style>body{margin:0; color-scheme:light dark}</style>
         <script type="module" src="mc3000-card.js"></script>
         <script type="module" src="mc3000-panel.js"></script>""")
-    if name in ("mc3000-card.js", "mc3000-panel.js", "mc3000-manual.js"):
+    if name in ("mc3000-card.js", "mc3000-panel.js", "mc3000-manual.js", "mc3000-manual.en.js"):
         return request.fulfill(path=ROOT / name, content_type="text/javascript")
     request.abort()
 
@@ -103,6 +103,17 @@ def check(page, panel, width, four_slots=False):
     page.evaluate("state.plug.switch=null;emit()")
     assert not button.is_visible()
     page.evaluate("state.plug.switch='switch.lader';emit()")
+    def language(code):
+        page.evaluate("language=>document.querySelector('mc3000-card').hass=Object.assign(hass,{language})", code)
+    language("en-GB")
+    assert button.inner_text() == "E-STOP"
+    hit("emergency")
+    assert confirm.inner_text() == "Turn off now"
+    language("fr")
+    assert not confirm.is_visible()
+    assert not page.evaluate("commands.some(m => m.confirmed)")
+    fits()
+    assert button.inner_text() == "NOT-AUS"
     if width == 480:
         print("TouchKio card (px)", page.locator("mc3000-card").bounding_box(), flush=True)
         assert page.evaluate("!commands.some(m => m.type.endsWith('/logs'))")
@@ -126,6 +137,11 @@ def check(page, panel, width, four_slots=False):
     hit("act")
     page.get_by_text("Achtung Testhinweis").wait_for()
     fits()
+    language("en-US")
+    assert page.locator('[data-a="start"]').inner_text() == "Start"
+    page.get_by_text("Achtung Testhinweis").wait_for()
+    fits()
+    language("de")
     hit("start")
     page.get_by_text("Schacht 1 läuft.").wait_for()
     assert page.evaluate("commands.filter(m=>m.type.endsWith('/start')).length") == 1
@@ -166,6 +182,10 @@ def check(page, panel, width, four_slots=False):
     assert page.locator('[data-a="pad"]').is_disabled()
     hit("stop-selected")
     page.get_by_text("Schacht 2 (AA02) wirklich stoppen?").wait_for()
+    language("en")
+    page.get_by_text("Stop slot 2 (AA02)?").wait_for()
+    assert page.locator('[data-a="stop-confirm"]').inner_text() == "Confirm stop"
+    language("de")
     hit("home")
     hit("sel", '[data-slot="1"]')
     hit("selall")
@@ -277,12 +297,10 @@ def check(page, panel, width, four_slots=False):
       await panel._load(true);
       panel._ws = original;
       cell.capacity_mah = 1700;
-      cell.overrides = {charge:{charge_ma:730}};
     }""")
     assert page.locator('[data-e="note"]').input_value() == "Bleibt erhalten"
     page.evaluate("lifecycle.dispatchEvent(new Event('ready'))")
     page.wait_for_function("panel._edit.capacity_mah === 1700")
-    assert page.evaluate("panel._edit.overrides.charge.charge_ma") == 730
     page.evaluate("async () => { cell.note='Desktop'; await panel._load(true); }")
     assert page.locator('[data-a="save"]').is_disabled()
     assert page.get_by_role("alert").count()
@@ -294,13 +312,26 @@ def check(page, panel, width, four_slots=False):
     page.locator("#query").wait_for()
     assert page.locator("#book .sfold").count() == 9
     assert page.locator("#book details details").count() >= 50
-    page.locator("#query").fill("Messwerte und Diagramme")
+    page.get_by_role("searchbox", name="Search the guide").fill("Readings and charts")
+    page.locator("#book figure button:visible").first.click()
+    page.locator("#zoom[open] svg").wait_for()
+    page.locator("#zoom button").click()
+    page.locator("#query").fill("internal resistance")
+    page.locator("#s017:visible").wait_for()
+    assert page.evaluate("!performance.getEntriesByType('resource').some(e=>e.name.includes('mc3000-manual.js'))")
+    page.evaluate("panel.hass={...hass,language:'de-DE'}")
+    page.get_by_role("searchbox", name="Anleitung durchsuchen").fill("Messwerte und Diagramme")
     page.locator("#book figure button:visible").first.click()
     page.locator("#zoom[open] svg").wait_for()
     page.locator("#zoom button").click()
     page.locator("#query").fill("Innenwiderstand")
     page.locator("#book details details:visible").first.wait_for()
     assert page.evaluate("commands.length") == 0
+    page.evaluate("panel.hass={...hass,language:'en-GB'}")
+    page.get_by_role("searchbox", name="Search the guide").wait_for()
+    page.evaluate("panel.hass={...hass,language:'fr'}")
+    page.get_by_role("searchbox", name="Anleitung durchsuchen").wait_for()
+    page.evaluate("panel.hass=hass")
     tab("cells")
     assert page.evaluate("commands.some(m=>m.compact) && !commands.some(m=>m.details)")
     detail_scroll(page)
@@ -400,6 +431,9 @@ def detail_scroll(page):
         target.click()
         page.locator('[data-a="apply-suggest"]').wait_for()
         assert page.evaluate("panel.scrollTop == 0"), page.evaluate("panel.scrollTop")
+        order = ['[data-a="apply-suggest"]', '#health-plot', '[data-e="nominal_mah"]', '[data-e="capacity_mah"]']
+        positions = [page.locator(selector).bounding_box()["y"] for selector in order]
+        assert positions == sorted(positions)
         assert page.locator('[data-a="apply-suggest"]').bounding_box()["y"] < page.viewport_size["height"]
         page.evaluate("""() => {
           window.origWS = panel._ws;
@@ -575,12 +609,17 @@ def plot_check(page):
     page.evaluate("""() => {
       panel._edit.resistance = {values:[42,100,44,47],dates:[]};
       const cell=panel._edit.cell=structuredClone(panel._edit.cell);
+      cell.suggest_capacity=null;
       cell.advice={level:"unknown",chemistry:"ni",nominal:1900,limit:75,percent:96.3,ir_count:4,
         required:2,rise_pct:50,type_pct:50,peer_limit:60,peer_median:40,hits:1};
       cell.last_test=cell.tests[0];
       cell.tests[0].conditions={charge_ma:950};
       panel._render();
     }""")
+    positions = [page.locator(css).bounding_box()["y"] for css in
+                 ("#health-plot", "#advice", '[data-e="nominal_mah"]', '[data-e="capacity_mah"]')]
+    assert positions == sorted(positions)
+    assert not page.locator('[data-a="apply-suggest"]').count()
     assert "4 ohne Datum" in plot.inner_text()
     assert "Laden 950 mA" in plot.inner_text()
     assert "Typgrenze 60 mΩ" in plot.inner_text()

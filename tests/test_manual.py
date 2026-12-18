@@ -33,7 +33,8 @@ def test_manual_second_language():
     en["art"]["curve"]["alt"] = "Mock chart"
     rendered = generate(sources)
     md = rendered[DOCS / "Anleitung.en.md"]
-    panel = rendered[COMPONENT / "frontend/mc3000-manual.js"]
+    panel = rendered[COMPONENT / "frontend/mc3000-manual.en.js"]
+    assert "Mock manual" not in rendered[COMPONENT / "frontend/mc3000-manual.js"]
     assert "Mock voltage" in rendered[DOCS / "assets/anleitung-curve.en.svg"]
     for name in ("Mock manual", "Mock section", "Mock chart"):
         assert name in md and name in panel
@@ -42,3 +43,13 @@ def test_manual_second_language():
     en["sections"]["s001"][3] = "unknown"
     with pytest.raises(ValueError):
         generate(sources)
+
+
+def test_english_matches_german_structure():
+    sources = load()
+    de, en = sources["de"], sources["en"]
+    for key, (chapter, title, paragraphs, image) in de["sections"].items():
+        translated = en["sections"][key]
+        assert translated[0] == chapter and translated[3] == image
+        assert translated[1] != title and len(translated[2]) == len(paragraphs)
+    assert "English user guide" in (ROOT / "README.md").read_text()

@@ -56,6 +56,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_notify_services,
         ws_push_test,
         ws_types_save,
+        ws_override_backup_clear,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -370,6 +371,7 @@ def ws_cell_delete(hass, connection, msg):
         ENTRY: str,
         vol.Required("model"): str,
         vol.Required("capacity_mah"): int,
+        vol.Optional("nominal_mah"): int,
         vol.Optional("overrides", default={}): dict,
     }
 )
@@ -377,7 +379,7 @@ def ws_cell_delete(hass, connection, msg):
 @callback
 def ws_cell_preview(hass, connection, msg):
     try:
-        res = _mgr(hass, msg).preview(msg["model"], msg["capacity_mah"], msg["overrides"])
+        res = _mgr(hass, msg).preview(msg["model"], msg["capacity_mah"], msg["overrides"], msg.get("nominal_mah"))
     except (ValueError, KeyError) as err:
         _err(connection, msg, err)
         return
@@ -402,9 +404,17 @@ def ws_config_get(hass, connection, msg):
         result["types"] = mgr.types_view()
     if view in (None, "types"):
         result.update(chem_labels=CHEM_LABEL,
-                      chem_groups={k: v[0] for k, v in CHEM_BY_NAME.items()})
+                      chem_groups={k: v[0] for k, v in CHEM_BY_NAME.items()},
+                      override_backup=mgr.override_backup_view())
     if view in (None, "settings", "rules"):
         result["chemistries"] = chemistries_view()
+    if view in (None, "rules"):
+        from .rules import CHEMISTRIES, program_order
+
+        result["program_order"] = {}
+        for key in CHEMISTRIES:
+            order, hidden = program_order(key, mgr.data["settings"])
+            result["program_order"][key] = {"order": order, "hidden": sorted(hidden)}
     if view in (None, "settings"):
         result["settings"] = dict(result["settings"], care_defaults=care.DEFAULTS, care_labels=CHEM_LABEL)
     connection.send_result(msg["id"], result)
@@ -421,6 +431,16 @@ def ws_types_save(hass, connection, msg):
     except (ValueError, TypeError, KeyError) as err:
         _err(connection, msg, err)
         return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/override_backup_clear", ENTRY: str, vol.Required("confirmed"): True}
+)
+@websocket_api.require_admin
+@callback
+def ws_override_backup_clear(hass, connection, msg):
+    _mgr(hass, msg).override_backup_clear()
     connection.send_result(msg["id"])
 
 

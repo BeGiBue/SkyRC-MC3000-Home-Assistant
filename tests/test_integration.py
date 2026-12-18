@@ -74,9 +74,14 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     await ws.send_json({"id": 3, "type": f"{DOMAIN}/cell_series", "model": "18", "count": 2, "nominal_mah": 3000})
     assert (await ws.receive_json())["success"]
 
-    # per-cell override
-    await ws.send_json({"id": 4, "type": f"{DOMAIN}/cell_save", "code": "1802", "capacity_mah": 2600,
-                        "overrides": {"charge": {"charge_ma": 700}}})
+    # own program of the type (F13): 0.27 C of 2600 mAh -> 700 mA
+    types = mgr.types_view()
+    t18 = next(t for t in types if t["key"] == "18")
+    tpl = next(f for f in t18["functions"] if f["key"] == "charge")["template"]
+    t18["programs"] = {"charge": {"name": "Schonend nach Datenblatt", "values": {**tpl, "rate_c": 0.27}},
+                       "test": {"std": True}}
+    mgr.save_types([{k: v for k, v in t.items() if k not in ("used", "functions", "chemistry")} for t in types])
+    await ws.send_json({"id": 4, "type": f"{DOMAIN}/cell_save", "code": "1802", "capacity_mah": 2600})
     res = await ws.receive_json()
     assert res["success"], res
 
@@ -93,7 +98,7 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     r0, r1 = res["result"]["results"]
     assert r0["ok"] and r1["ok"], res
     assert fake.written[0].charge_ma == 1250 and fake.written[0].chem == p.Chem.ENELOOP
-    assert fake.written[1].charge_ma == 700  # manual override kept
+    assert fake.written[1].charge_ma == 700  # own program of the type
     assert sorted(fake.started) == [0, 1]
 
     # same cell twice while running -> refused
@@ -684,7 +689,7 @@ async def test_view_specific_data(hass, setup, hass_ws_client):
     assert set((await request(3, "logs", slot=1))["slots"]) == {"1"}
     assert set(await request(4, "config_get", view="cells")) == {"settings", "types"}
     assert set(await request(5, "config_get", view="settings")) == {"settings", "chemistries", "device_texts"}
-    assert set(await request(6, "config_get", view="rules")) == {"settings", "chemistries", "rules"}
+    assert set(await request(6, "config_get", view="rules")) == {"settings", "chemistries", "rules", "program_order"}
 
 
 async def test_live_messages_skip_unchanged_data(hass, setup, hass_ws_client):

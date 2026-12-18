@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.6.0
+
+- Vor dem Update ein Home-Assistant-Backup erstellen: Feste Werte je Akku werden umgestellt, eine Rückkehr auf 1.5 verwirft eigene Programme und die Liste der früheren Werte
+- Neue Programme: Entladen, Zyklus (1–99 Zyklen, Ablauf wählbar) und Break-in nach IEC 61951 für NiMH und NiCd
+- Break-in ab 500 mAh und wenn der max. Ladestrom 0,1 C erlaubt, sonst nennt der Programmbereich den Grund
+- Eigene Programme je Akkutyp, Standardprogramme gezielt übernehmen, kopieren
+- Eigene Programme: Ladeschluss-Strom wird genau wie eingetragen gesendet
+- Programmwahl je Akkuchemie sortierbar, direkt nur die drei Ladeprogramme und der Kapazitätstest, weitere hinter „•••“
+- Tab „Profile & Regeln“ heißt „Programme & Regeln“
+- Feste Werte je Akku entfallen, die bisherigen Werte bleiben als Liste unter „Akkutypen“, einmalige Meldung nach dem Update
+- Testende des Akkutyps ist feste Untergrenze für alle Programme
+- Ohne Kapazitätstest im Akkutyp entfallen Testvorschlag und Test-Erinnerung
+- Ladezyklen zählen ab 20 % der Nennkapazität
+- Hinweis „Lagerzustand prüfen“ bleibt nach dem Entladen bestehen
+- Start-Aktion in Home Assistant kennt die neuen Programme
+- Fehlermeldungen auch unter Benachrichtigungen in Home Assistant, Bestätigen gleicht Karte, Home Assistant und Handy ab
+- Ladersteuerung auf schmalen Anzeigen (TouchKio, Handy) kompakter
+- Bluetooth-Erkennung nur noch für Geräte mit dem Dienst des MC3000 und seiner Artikelnummer oder seinem Namen
+- Akkudetails: Verlauf vor Gesundheitsbewertung und Einstellwerten
+- Rückfragen im Panel ohne Browserfenster
+- Karte, Bestätigungen und Anleitung auf Englisch
+
 ## 1.5.0
 
 - Vor dem Update ein Home-Assistant-Backup erstellen: Akkudaten werden einmalig umgestellt und vorher gesichert

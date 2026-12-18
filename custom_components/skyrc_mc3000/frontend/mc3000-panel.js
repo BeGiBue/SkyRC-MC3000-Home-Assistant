@@ -5,6 +5,7 @@ const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const date = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString("de-DE", { month: "2-digit", year: "numeric" }) : "–");
 const dt = (ts) => (ts ? new Date(ts * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "–");
+const num_de = (n) => Number(n).toLocaleString("de-DE", { maximumFractionDigits: 2 });
 
 const FIELD_LABEL = {
   charge_ma: "Ladestrom (mA)",
@@ -14,7 +15,15 @@ const FIELD_LABEL = {
   keep_mv: "Lagerspannung (mV)",
 };
 const RESULT_DE = { done: "fertig", error: "Fehler", aborted: "abgebrochen", stopped: "gestoppt" };
-const ACTION_DE = { charge: "Schonend laden", fast: "Normal laden", turbo: "Schnell laden", storage: "Lagerspannung", test: "Kapazitätstest" };
+const ACTION_DE = {
+  charge: "Schonend laden", fast: "Normal laden", turbo: "Schnell laden", storage: "Lagerspannung", test: "Kapazitätstest",
+  discharge: "Entladen", cycle: "Zyklus", breakin: "Break-in",
+};
+// rules that are a choice, not a number
+const RULE_CHOICES = {
+  cycle_mode: { 0: "C>D (laden, entladen)", 1: "C>D>C (laden, entladen, laden)", 2: "D>C (entladen, laden)", 3: "D>C>D (entladen, laden, entladen)" },
+  breakin_mode: { 1: "D>C>D (nach Norm IEC 61951, endet leer)", 0: "C>D>C (Formierladung, endet voll)" },
+};
 const codeOf = (key, n) => `${key}${/\d$/.test(key) ? "-" : ""}${String(n).padStart(2, "0")}`;
 // Rules that apply to every chemistry; the per-chemistry ones come from the
 // backend (config_get "chemistries").
@@ -23,6 +32,10 @@ const RULE_LABELS = [
     ["temp_cut_c", "Temperaturabschaltung (°C)"], ["capacity_cut_factor", "Kapazitätsgrenze (× Kapazität)"],
     ["time_limit_factor", "Zeitlimit (× erwartete Dauer, plus 30 min)"],
     ["test_rest_min", "Pause im Kapazitätstest (min)"],
+  ]],
+  ["Zyklus und Break-in", [
+    ["cycle_count", "Zyklus: Anzahl Zyklen (1–99)"], ["cycle_mode", "Zyklus: Ablauf"],
+    ["breakin_mode", "Break-in (NiMH, NiCd): Ablauf"],
   ]],
   ["Innenwiderstand", [
     ["weak_ir_rise_pct", "Schwach bei Anstieg über (%)"],
@@ -184,6 +197,8 @@ details.sfold[open]>summary{margin-bottom:8px}
 .man{font-size:12px;color:var(--petrol-text);font-weight:500}
 .rem{padding:10px 0;border-bottom:1px solid var(--surface)}
 .chk{display:flex;gap:8px;align-items:center;padding:4px 0}
+ol.order{padding-left:22px;margin:6px 0}ol.order li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:2px 0}ol.order li>span{min-width:140px}ol.order .chk{margin-right:auto}
+ul.progs{padding-left:18px}.prog{border-top:1px solid var(--line, rgba(127,127,127,.25));padding-top:6px;margin-top:8px}
 code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;font-size:14px}
 @media(max-width:700px){.hide-s{display:none}}
 .fbar input[data-f="q"]{width:200px}
@@ -233,7 +248,7 @@ class MC3000Panel extends HTMLElement {
     this._picked = new Set();
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
-    // folds of "Profile & Regeln" stay open or closed over re-renders
+    // folds of "Programme & Regeln" stay open or closed over re-renders
     this.shadowRoot.addEventListener(
       "toggle",
       (e) => {
@@ -276,6 +291,12 @@ class MC3000Panel extends HTMLElement {
     this._hass = h;
     this._lastLanguage = this._language();
     if (language !== this._language() || changed) this._closeReset();
+    if (language !== this._language() && this._tab === "manual") {
+      this._manual = null;
+      if (!changed && this.isConnected) this._render();
+    }
+    const label = this.shadowRoot.querySelector('[data-a="tab"][data-k="manual"]');
+    if (label && language !== this._language()) label.textContent = this._englishGuide() ? "User guide" : "Anleitung";
     if (!changed && language !== this._language() && this._tab === "settings") this._load(true);
     if (this._card) this._card.hass = h;
     if (changed && this.isConnected) this._connect();
@@ -342,13 +363,14 @@ class MC3000Panel extends HTMLElement {
     if (reconnect && edit && this._edit === edit && !this._err) return this._openEditor(edit.cell.code, edit);
     this._syncBlocked = false;
     // Keep unsaved settings on reconnect, including selections keyed by service.
-    const inputs = () => this.shadowRoot.querySelectorAll("input[data-r],input[data-set],input[data-chem],input[data-n],input[data-u],input[data-b],input[data-care]");
+    const inputs = () => this.shadowRoot.querySelectorAll("input[data-r],select[data-r],input[data-set],input[data-chem],input[data-n],input[data-u],input[data-b],input[data-care]");
     const id = node => JSON.stringify([node.dataset, node.dataset.set && node.value]);
     const drafts = new Map();
     if (reconnect) {
       for (const node of inputs()) {
         const check = node.type === "checkbox";
-        if (check ? node.checked !== node.defaultChecked : node.value !== node.defaultValue)
+        const initial = node.tagName === "SELECT" ? [...node.options].find((o) => o.defaultSelected)?.value : node.defaultValue;
+        if (check ? node.checked !== node.defaultChecked : node.value !== initial)
           drafts.set(id(node), check ? node.checked : node.value);
       }
       if (!this._typesDirty) this._types = null;
@@ -383,13 +405,13 @@ class MC3000Panel extends HTMLElement {
       ["control", "Lader"],
       ["cells", "Akkus"],
       ["types", "Akkutypen"],
-      ["rules", "Profile & Regeln"],
+      ["rules", "Programme & Regeln"],
       ["rem", `Erinnerungen${this._remCount ? " (" + this._remCount + ")" : ""}`],
       ["settings", "Einstellungen"],
-      ["manual", "Anleitung"],
+      ["manual", this._englishGuide() ? "User guide" : "Anleitung"],
     ];
     let body = "";
-    if (this._tab === "manual") body = '<div id="manual">Anleitung lädt …</div>';
+    if (this._tab === "manual") body = `<div id="manual">${this._englishGuide() ? "Loading guide …" : "Anleitung lädt …"}</div>`;
     else if (this._err) body = `<div class="msg err">${esc(this._err)}</div>`;
     else if (this._loading) body = `<p class="muted">Lade …</p>`;
     else if (this._tab === "control" && !this._edit) body = `<div id="ctl"></div>`;
@@ -418,9 +440,12 @@ class MC3000Panel extends HTMLElement {
     this._mountPlugForm();
   }
 
+  _englishGuide() {
+    return this._language().toLowerCase().split("-")[0] === "en";
+  }
   async _showManual(slot) {
     try {
-      const url = new URL("./mc3000-manual.js", import.meta.url);
+      const url = new URL(this._englishGuide() ? "./mc3000-manual.en.js" : "./mc3000-manual.js", import.meta.url);
       url.search = new URL(import.meta.url).search;
       const { mountManual } = await import(url.href);
       if (slot !== this.shadowRoot.getElementById("manual")) return;
@@ -429,11 +454,11 @@ class MC3000Panel extends HTMLElement {
       } else {
         this._manual = document.createElement("section");
         slot.replaceChildren(this._manual);
-        mountManual(this._manual, this._hass?.language || "de");
+        mountManual(this._manual);
         this._upgradeCards();
       }
     } catch (error) {
-      slot.textContent = "Anleitung konnte nicht geladen werden. Lade die Seite neu.";
+      slot.textContent = this._englishGuide() ? "Could not load the guide. Reload the page." : "Anleitung konnte nicht geladen werden. Lade die Seite neu.";
       console.error("MC3000", error);
     }
   }
@@ -636,7 +661,7 @@ class MC3000Panel extends HTMLElement {
         const button = this.shadowRoot.querySelector('[data-a="tab"][data-k="rem"]');
         if (button) button.textContent = detail ? `Erinnerungen (${detail})` : "Erinnerungen";
       });
-      this._card.setConfig({ panel:true, title: "Ladegerät", ...(this._entry ? { entry_id: this._entry } : {}) });
+      this._card.setConfig({ panel:true, ...(this._entry ? { entry_id: this._entry } : {}) });
     }
     slot.appendChild(this._card);
     this._card.hass = this._hass;
@@ -657,10 +682,10 @@ class MC3000Panel extends HTMLElement {
     if (!this._types) this._types = JSON.parse(JSON.stringify(this._cfg.types));
     const chems = this._cfg.chem_labels || {};
     let h = `<div class="card"><h2>Akkutypen</h2>
-      <p class="muted">Das Kürzel steht auf dem Aufkleber vor der Nummer, z. B. EneAA07. Endet es auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Die Kapazität ist der Startwert für neue Akkus dieses Typs. Typen, zu denen es schon Akkus gibt, lassen sich umbenennen, aber nicht löschen und nicht im Kürzel oder Ladertyp ändern.</p>
+      <p class="muted">Das Kürzel steht auf dem Aufkleber vor der Nummer, z. B. EneAA07. Endet es auf eine Ziffer, kommt ein Bindestrich dazu: LaddaAA2450-07. Die Kapazität ist der Startwert für neue Akkus dieses Typs. Typen, zu denen es schon Akkus gibt, lassen sich umbenennen, aber nicht löschen und nicht im Kürzel oder Akkuchemie ändern.</p>
       <p class="muted">„NiMH (Eneloop-Typ)“ ist für Akkus mit geringer Selbstentladung wie Eneloop und LADDA, „NiMH“ für herkömmliche NiMH-Akkus.</p>
-      <p class="muted">Max. Ladestrom aus dem Datenblatt begrenzt alle Ladestufen (der MC3000 schafft höchstens 3000 mA). Testende ist die Spannung, bis zu der der Kapazitätstest entlädt. Leer lassen heißt: Wert aus „Profile &amp; Regeln“.</p>
-      <table class="stack"><tr><th>Kürzel</th><th>Bezeichnung</th><th>Ladertyp</th><th>Kapazität (mAh)</th><th>Max. Ladestrom (mA)</th><th>Testende (mV)</th><th>Akkus</th><th></th></tr>`;
+      <p class="muted">Max. Ladestrom aus dem Datenblatt begrenzt alle Ladestufen (der MC3000 schafft höchstens 3000 mA). Testende ist die Spannung, bis zu der der Kapazitätstest entlädt. Leer lassen heißt: Wert aus „Programme &amp; Regeln“.</p>
+      <table class="stack"><tr><th>Kürzel</th><th>Bezeichnung</th><th>Akkuchemie</th><th>Kapazität (mAh)</th><th>Max. Ladestrom (mA)</th><th>Testende (mV)</th><th>Akkus</th><th></th></tr>`;
     const groups = this._cfg.chem_groups || {};
     this._types.forEach((t, i) => {
       const used = t.used > 0;
@@ -670,7 +695,7 @@ class MC3000Panel extends HTMLElement {
       h += `<tr>
         <td data-label="Kürzel"><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
         <td data-label="Bezeichnung"><input data-t="${i}.label" value="${esc(t.label)}" style="width:150px"></td>
-        <td data-label="Ladertyp" class="full"><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
+        <td data-label="Akkuchemie" class="full"><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
           .filter(([k]) => k === t.chem || this._chemOn(groups[k]))
           .map(([k, l]) => `<option value="${k}" ${t.chem === k ? "selected" : ""}>${esc(l)}</option>`)
           .join("")}</select></td>
@@ -678,11 +703,91 @@ class MC3000Panel extends HTMLElement {
         <td data-label="Max. Ladestrom (mA)"><input type="number" data-t="${i}.max_ma" value="${t.max_ma ?? ""}" placeholder="3000" style="width:80px"></td>
         <td data-label="Testende (mV)"><input type="number" data-t="${i}.test_cut_mv" value="${t.test_cut_mv ?? ""}" placeholder="Regel" style="width:80px"></td>
         <td data-label="Akkus">${t.used || 0}${t.numbered === false ? ` <span class="muted">(nur ohne Nr.)</span>` : ""}</td>
-        <td class="act">${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
+        <td class="act"><button class="b" data-a="prog-open" data-i="${i}" aria-expanded="${this._progType === i}">Programme${this._ownCount(t) ? ` (${this._ownCount(t)} eigene)` : ""}</button>
+          ${used ? "" : `<button class="b d" data-a="type-del" data-i="${i}">Entfernen</button>`}</td></tr>`;
     });
     h += `</table><div class="bar" style="margin-top:12px"><button class="b" data-a="type-add">Typ hinzufügen</button>
-      <span style="flex:1"></span><button class="b" data-a="types-reset">Verwerfen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
+      <span style="flex:1"></span><button class="b" data-a="types-reset">Verwerfen</button><button class="b p" data-a="types-save">Speichern</button></div>${
+      this._progType == null || !this._types[this._progType] ? this._askBox() : ""}</div>`;
+    if (this._progType != null && this._types[this._progType]) h += this._programsCard(this._progType);
+    const backup = this._cfg.override_backup || [];
+    if (backup.length) {
+      h += `<div class="card"><h2>Frühere Werte je Akku</h2>
+        <p class="muted">Bis Version 1.5 gab es feste Werte je Akku. Sie werden nicht mehr verwendet. Übertrage sie bei Bedarf in die Programme des Akkutyps. Die Liste bleibt, bis du sie löschst.</p>
+        <table class="stack"><tr><th>Akku</th><th>Akkutyp</th><th>Kapazität (mAh)</th><th>Programm</th><th>Werte</th></tr>`;
+      for (const b of backup)
+        h += `<tr><td data-label="Akku">${esc(b.code)}</td><td data-label="Akkutyp">${esc(b.model)}</td><td data-label="Kapazität (mAh)">${esc(b.capacity_mah ?? "–")}</td>
+          <td data-label="Programm">${esc(b.action_label)}</td><td data-label="Werte">${Object.entries(b.values)
+            .map(([k, v]) => `${esc(FIELD_LABEL[k] || k)}: ${esc(v)}`).join(", ")}</td></tr>`;
+      h += `</table><div class="bar" style="margin-top:12px">${this._backupConfirm
+        ? `<span class="muted">Die Werte sind danach endgültig weg.</span><button class="b d" data-a="backup-clear-yes">Wirklich löschen</button><button class="b" data-a="backup-clear-no">Abbrechen</button>`
+        : `<button class="b d" data-a="backup-clear">Liste löschen</button>`}</div></div>`;
+    }
     return h;
+  }
+
+  // mA a C value means for the type's capacity, capped like the sent value
+  _progMa(t, key, v) {
+    const ma = Math.max(50, Math.round((Number(v) * Number(t.mah)) / 50) * 50);  // sent in 50 mA steps
+    const cap = key === "rate_c" ? Math.min(3000, Number(t.max_ma) || 3000) : 2000;
+    return ma > cap ? `${ma} mA, gesendet höchstens ${cap} mA` : `${ma} mA`;
+  }
+
+  _ownCount(t) {
+    return Object.values(t.programs || {}).filter((p) => p && p.values).length;
+  }
+
+  // F13: programs of one battery type (standard, own or not offered)
+  _programsCard(i) {
+    const t = this._types[i];
+    const fns = t.functions || [];
+    const progs = t.programs || {};
+    const own = this._ownCount(t) > 0;
+    const state = (k) => (progs[k]?.values ? "own" : progs[k]?.std || !own ? "std" : "off");
+    const choices = { cycle_mode: RULE_CHOICES.cycle_mode, breakin_mode: RULE_CHOICES.breakin_mode };
+    let h = `<div class="card" id="prog-card"><h2>Programme · ${esc(t.label || t.key)}</h2>
+      <p class="muted">Ohne eigenes Programm gelten alle Standardprogramme der Akkuchemie. Sobald es ein eigenes Programm gibt, bietet dieser Typ nur noch seine eigenen und die ausdrücklich übernommenen Standardprogramme an. Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms und ändert sich danach nur, wenn du es bearbeitest. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Max. Ladestrom des Typs bleibt die Obergrenze.</p>`;
+    if (fns.length === 0) h += `<p class="muted">Erst speichern, dann lassen sich Programme festlegen.</p>`;
+    if (t.breakin_note) h += `<p class="muted">Break-in wird für diesen Akkutyp nicht angeboten. ${esc(t.breakin_note)}.</p>`;
+    if (own) {
+      const off = fns.filter((f) => state(f.key) === "off");
+      if (off.length)
+        h += `<div role="alert" class="msg warn">Nicht angeboten${t.used ? ` für ${t.used} Akku${t.used === 1 ? "" : "s"}` : ""}: ${off.map((f) => esc(f.label)).join(", ")}.${
+          off.some((f) => f.key === "test") ? " Ohne Kapazitätstest entfallen auch Testvorschlag und Test-Erinnerung." : ""}
+          <button class="b" data-a="prog-adopt" data-i="${i}">Übrige Standardprogramme übernehmen</button></div>`;
+    }
+    const sameChem = this._types.map((x, j) => [x, j]).filter(([x, j]) => j !== i && x.chem === t.chem && x.key);
+    for (const f of fns) {
+      const st = state(f.key);
+      h += `<div class="prog"><h3>${esc(f.label)}</h3><label class="f">Angebot<select data-pm="${i}.${f.key}">
+        <option value="std" ${st === "std" ? "selected" : ""}>Standardprogramm</option>
+        <option value="own" ${st === "own" ? "selected" : ""}>Eigenes Programm</option>
+        ${own ? `<option value="off" ${st === "off" ? "selected" : ""}>Nicht anbieten</option>` : ""}</select></label>`;
+      if (st === "own") {
+        const p = progs[f.key];
+        h += `<div class="grid"><label class="f">Name<input maxlength="40" data-pn="${i}.${f.key}" value="${esc(p.name)}"></label>`;
+        for (const fd of f.fields) {
+          const v = p.values[fd.key] ?? "";
+          h += choices[fd.key]
+            ? `<label class="f">${esc(fd.label)}<select data-pf="${i}.${f.key}.${fd.key}">${Object.entries(choices[fd.key])
+                .map(([cv, ct]) => `<option value="${cv}" ${Number(v) === Number(cv) ? "selected" : ""}>${esc(ct)}</option>`).join("")}</select></label>`
+            : `<label class="f">${esc(fd.label)} <span class="muted">${num_de(fd.min)}–${num_de(fd.max)}${
+                fd.key.endsWith("_c") && Number(t.mah) > 0 && v !== "" ? ` · bei ${t.mah} mAh ${this._progMa(t, fd.key, v)}` : ""}</span><input type="number" step="any" data-pf="${i}.${f.key}.${fd.key}" value="${esc(v)}"></label>`;
+        }
+        if (f.key === "breakin") h += `<p class="muted">Ströme nach Norm IEC 61951 fest. Entladeschluss 1000 mV entspricht der Norm, einstellbar von 900 bis 1100 mV.</p>`;
+        h += `</div><div class="bar">`;
+        const targets = fns.filter((g) => g.key !== f.key);
+        if (targets.length)
+          h += `<label class="f">Als Vorlage für<select data-pcopy="${i}.${f.key}"><option value="">–</option>${targets
+            .map((g) => `<option value="${g.key}">${esc(g.label)}</option>`).join("")}</select></label>`;
+        if (sameChem.length)
+          h += `<label class="f">Kopieren nach Akkutyp<select data-ptype="${i}.${f.key}"><option value="">–</option>${sameChem
+            .map(([x, j]) => `<option value="${j}">${esc(x.label || x.key)}</option>`).join("")}</select></label>`;
+        h += `</div>`;
+      }
+      h += `</div>`;
+    }
+    return h + this._askBox() + `<div class="bar" style="margin-top:12px"><span style="flex:1"></span><button class="b" data-a="prog-open" data-i="${i}">Schließen</button><button class="b p" data-a="types-save">Speichern</button></div></div>`;
   }
 
   /* ------------------------------------------------------------- cells */
@@ -747,7 +852,7 @@ class MC3000Panel extends HTMLElement {
       retire:["#ca3636","Ausmustern empfohlen","Zwei niedrige Tests und wiederholt hoher Innenwiderstand sprechen für deutlichen Leistungsverlust. Nimm den Akku aus dem regulären Einsatz und gib ihn bei einer Batteriesammelstelle ab."],
       check:["#dd7617","Nachprüfung empfohlen",a.warning
         ? "Prüfe die Kontakte. Vergleiche den Innenwiderstand bei ähnlicher Temperatur und ähnlichem Ladezustand."
-        : "Bestätige den niedrigen Wert bei gleicher Temperatur und mit demselben Testprogramm, sofern die Zelle intakt ist."],
+        : "Bestätige den niedrigen Wert bei gleicher Temperatur und mit demselben Testprogramm, sofern der Akku intakt ist."],
       limited:["#d2ad12","Eingeschränkt verwendbar","Zwei vergleichbare Tests liegen unter der Grenze." + (a.comparable_ir ? " Für Geräte mit geringer Last kommt eine intakte Zelle noch infrage." : " Ohne Widerstandsvergleich lässt sich die Belastbarkeit nicht einschätzen.")],
       unknown:["#858990","Bewertung noch nicht möglich",ram ? "Für RAM gibt es keinen Kapazitätstest. Die Lademenge sagt nichts über die entnehmbare Kapazität aus." :
         !last ? "Ein direkt gemessener Kapazitätstest fehlt." : last.estimated ? "Eine Schätzung reicht für die Bewertung nicht aus." : "Für den Widerstandsvergleich fehlen Messwerte."],
@@ -1135,51 +1240,44 @@ class MC3000Panel extends HTMLElement {
     const pv = e.preview || {};
     let h = `<div class="bar"><button class="b" data-a="back">← Zurück</button></div>
       <div class="card"><h2>${esc(c.code)} · ${esc(c.model_label)}</h2>`;
-    const why = (c.weak_reasons || []).map((k) => WEAK_TEXT[k]?.(c)).filter(Boolean);
-    if (why.length) h += `<div class="msg warn">Schwach: ${esc(why.join("; "))}.</div>`;
-    if (e.conflict) h += '<div role="alert" class="msg warn">Dasselbe Feld wurde auf einem anderen Gerät geändert. Kopiere deine Eingaben und öffne den Akku erneut, bevor du speicherst.</div>';
     if (c.suggest_capacity && !e.dismissSuggest)
       h += `<div class="msg warn">Der letzte Test ergab ${c.last_test.mah} mAh. Ströme auf ${c.suggest_capacity} mAh anpassen?
         <button class="b" data-a="apply-suggest" style="margin-left:8px">Anpassen</button> <button class="b" data-a="no-suggest">Nein</button></div>`;
-    h += `<div class="grid">
-      <label class="f">Nennkapazität laut Hersteller (mAh)<input type="number" step="10" min="0" data-e="nominal_mah" value="${e.nominal_mah}"></label>
-      <label class="f">Kapazität für die Berechnung (mAh)<input type="number" data-e="capacity_mah" value="${e.capacity_mah}"></label>
-      <label class="f">Notiz<input data-e="note" value="${esc(e.note)}"></label>
-    </div>`;
-    h += `<h3>Werte je Aktion</h3><p class="muted">Leeres Feld: Wert aus der Regel. Eingetragener Wert: bleibt fest, auch wenn sich die Kapazität ändert.</p>`;
-    h += `<div id="preview-error" class="msg err" ${e.previewError ? "" : "hidden"}>${esc(e.previewError)}</div>`;
-    for (const [act, info] of Object.entries(pv)) {
-      h += `<h3>${esc(info.label)}</h3><div class="msg err" data-error="${esc(act)}" ${info.error ? "" : "hidden"}>${esc(info.error)}</div><div class="grid">`;
-      for (const [k, label] of Object.entries(FIELD_LABEL)) {
-        if (k === "keep_mv" && act !== "storage") continue;
-        if (k === "discharge_ma" && act !== "test") continue;
-        if (k === "discharge_cut_mv" && act !== "test") continue;
-        if (k === "charge_cut_mv" && act === "storage") continue;
-        const manual = e.overrides?.[act]?.[k];
-        h += `<label class="f">${label}<input type="number" data-o="${act}.${k}" value="${manual ?? ""}" placeholder="${info.rule[k]}">
-          <span class="${manual != null && manual !== "" ? "man" : "rule"}">${manual != null && manual !== "" ? "manuell" : "aus Regel: " + info.rule[k]}</span></label>`;
-      }
-      h += `</div>`;
-    }
-    h += `<div class="bar" style="margin-top:16px"><button class="b p" data-a="save" ${e.conflict ? "disabled" : ""}>Speichern</button>
-      <button class="b" data-a="back">Abbrechen</button><span style="flex:1"></span>
-      ${e.confirmDelete ? `<span class="muted">Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="del-yes">Wirklich löschen</button>` : `<button class="b d" data-a="del">Löschen</button>`}</div></div>`;
-
-    h += this._advice(c);
+    h += `</div>`;
     h += `<div class="card"><h2>Verlauf</h2>`;
     h += `<div id="health-plot">${this._healthPlot(e)}</div>`;
     h += `<h3>Letzter beendeter Vorgang</h3>`;
     const hist = (c.history || []).slice(-1);
     if (!hist.length) h += `<p class="muted">Noch kein Vorgang beendet.</p>`;
     else {
-      h += `<table class="stack"><tr><th>Datum</th><th>Aktion</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th><th class="hide-s">Energie</th></tr>`;
+      h += `<table class="stack"><tr><th>Datum</th><th>Programm</th><th>Ergebnis</th><th>Geladen</th><th class="hide-s">Entladen</th><th class="hide-s">IR</th><th class="hide-s">Energie</th></tr>`;
       for (const x of hist)
-        h += `<tr><td data-label="Datum">${dt(x.ts)}</td><td data-label="Aktion">${ACTION_DE[x.action] || x.action}</td><td data-label="Ergebnis">${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
+        h += `<tr><td data-label="Datum">${dt(x.ts)}</td><td data-label="Programm">${esc(x.label || ACTION_DE[x.action] || x.action)}</td><td data-label="Ergebnis">${RESULT_DE[x.result] || x.result}${x.error ? " (" + esc(x.error) + ")" : ""}${x.note ? `<div class="muted">${esc(x.note)}</div>` : ""}</td>
           <td data-label="Geladen">${x.charged_mah ?? "–"} mAh</td><td data-label="Entladen">${x.discharged_mah ? x.discharged_mah + " mAh" : "–"}</td><td data-label="Innenwiderstand">${x.ir ? x.ir + " mΩ" : "–"}</td>
           <td data-label="Energie">${x.energy_wh != null ? `${Math.round(x.energy_wh)} Wh${x.energy_shared ? ` <span class="muted" title="Andere Schächte liefen gleichzeitig">(mit anderen)</span>` : ""}` : "–"}</td></tr>`;
       h += `</table>`;
     }
-    return h + `</div>`;
+    h += `</div>`;
+    const why = (c.weak_reasons || []).map((k) => WEAK_TEXT[k]?.(c)).filter(Boolean);
+    if (why.length) h += `<div class="msg warn">Schwach: ${esc(why.join("; "))}.</div>`;
+    h += this._advice(c);
+    h += `<div class="card"><h2>Einstellwerte</h2>`;
+    if (e.conflict) h += '<div role="alert" class="msg warn">Dasselbe Feld wurde auf einem anderen Gerät geändert. Kopiere deine Eingaben und öffne den Akku erneut, bevor du speicherst.</div>';
+    h += `<div class="grid">
+      <label class="f">Nennkapazität laut Hersteller (mAh)<input type="number" step="10" min="0" data-e="nominal_mah" value="${e.nominal_mah}"></label>
+      <label class="f">Kapazität für die Berechnung (mAh)<input type="number" data-e="capacity_mah" value="${e.capacity_mah}"></label>
+      <label class="f">Notiz<input data-e="note" value="${esc(e.note)}"></label>
+    </div>`;
+    h += `<h3>Programme für diesen Akku</h3><p class="muted">Die Programme kommen vom Akkutyp (Tab „Akkutypen“ → Programme). Die Ströme rechnet die Integration mit der Kapazität dieses Akkus um, Break-in mit der Nennkapazität.</p>`;
+    h += `<div id="preview-error" class="msg err" ${e.previewError ? "" : "hidden"}>${esc(e.previewError)}</div><ul class="progs">`;
+    for (const [act, info] of Object.entries(pv))
+      h += `<li><b>${esc(info.label)}</b>${info.own ? ' <span class="muted">(eigenes Programm)</span>' : ""}: <span data-sum="${esc(act)}">${esc(info.error || info.summary)}</span></li>`;
+    h += `</ul>`;
+    h += `<div class="bar" style="margin-top:16px"><button class="b p" data-a="save" ${e.conflict ? "disabled" : ""}>Speichern</button>
+      <button class="b" data-a="back">Abbrechen</button><span style="flex:1"></span>
+      ${e.confirmDelete ? `<span class="muted">Tests und Verlauf gehen dabei verloren.</span><button class="b d" data-a="del-yes">Wirklich löschen</button>` : `<button class="b d" data-a="del">Löschen</button>`}</div></div>`;
+
+    return h;
   }
 
   async _openEditor(code, draft = null) {
@@ -1192,7 +1290,7 @@ class MC3000Panel extends HTMLElement {
       if (!cell || cell.code !== code) throw Error("Akkudaten fehlen. Bitte erneut öffnen.");
       const next = {
         nominal_mah: cell.nominal_mah, capacity_mah: cell.capacity_mah,
-        note: cell.note || "", overrides: JSON.parse(JSON.stringify(cell.overrides || {})),
+        note: cell.note || "",
         cell, resistance: {values, dates}, conflict: !!draft?.conflict
       };
       if (draft) {
@@ -1206,10 +1304,6 @@ class MC3000Panel extends HTMLElement {
         };
         for (const field of ["nominal_mah","capacity_mah","note"])
           merge(draft.cell, draft, next, field);
-        for (const [action, fields] of Object.entries(draft.overrides)) {
-          for (const field of Object.keys(fields))
-            merge(draft.cell.overrides?.[action] || {}, fields, next.overrides[action] ||= {}, field);
-        }
       }
       this._syncBlocked = false;
       this._edit = next;
@@ -1226,15 +1320,6 @@ class MC3000Panel extends HTMLElement {
       else this._flash("err", err.message);
     }
   }
-  _cleanOverrides() {
-    const out = {};
-    for (const [a, f] of Object.entries(this._edit.overrides || {})) {
-      const v = {};
-      for (const [k, val] of Object.entries(f)) if (val !== "" && val != null) v[k] = Number(val);
-      if (Object.keys(v).length) out[a] = v;
-    }
-    return out;
-  }
   async _refreshPreview(full = true) {
     const e = this._edit;
     const request = e.request = Symbol();
@@ -1242,7 +1327,7 @@ class MC3000Panel extends HTMLElement {
       const preview = await this._ws("cell_preview", {
         model: e.cell.model,
         capacity_mah: Number(e.capacity_mah) || 1,
-        overrides: this._cleanOverrides(),
+        ...(Number(e.nominal_mah) > 0 ? { nominal_mah: Number(e.nominal_mah) } : {}),
       });
       if (e !== this._edit || e.request !== request) return;
       e.preview = preview;
@@ -1258,14 +1343,9 @@ class MC3000Panel extends HTMLElement {
       node.hidden = !message;
     };
     updateError(root.querySelector("#preview-error"), e.previewError);
-    root.querySelectorAll("[data-error]").forEach(node =>
-      updateError(node, e.preview?.[node.dataset.error]?.error));
-    root.querySelectorAll("[data-o]").forEach(input => {
-      const [action, field] = input.dataset.o.split(".");
-      input.placeholder = e.preview?.[action]?.rule?.[field] ?? "";
-      const label = input.nextElementSibling;
-      label.className = input.value ? "man" : "rule";
-      label.textContent = input.value ? "manuell" : "aus Regel: " + input.placeholder;
+    root.querySelectorAll("[data-sum]").forEach(node => {
+      const info = e.preview?.[node.dataset.sum];
+      node.textContent = info ? (info.error || info.summary) : "";
     });
   }
 
@@ -1273,7 +1353,8 @@ class MC3000Panel extends HTMLElement {
   _rulesTab() {
     const r = this._cfg.rules;
     let h = `<div class="card"><h2>Regeln für neue und bestehende Akkus</h2>
-      <p class="muted">Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Werte, die du bei einem Akku von Hand eingetragen hast, bleiben davon unberührt.</p>`;
+      <p class="muted">Hier stehen die Standardprogramme je Akkuchemie. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Eigene Programme der Akkutypen bleiben von Änderungen unberührt.</p>`;
+    if (!this._order) this._order = JSON.parse(JSON.stringify(this._cfg.program_order || {}));
     const field = (k, l) => `<label class="f">${esc(l)}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
     // one fold per switched-on chemistry; with only one it starts open
     const on = (this._cfg.chemistries || []).filter((c) => this._chemOn(c.key));
@@ -1286,7 +1367,7 @@ class MC3000Panel extends HTMLElement {
       h += `<details class="fold" data-fold="${esc(k)}" ${this._openChem.has(k) ? "open" : ""}><summary><b>${esc(c.label)}</b><span class="muted">${esc(brief)}</span></summary><div class="grid">`;
       for (const f of c.fields) h += field(f.key, f.label);
       h += field(c.weak_key, "Schwach unter (% der Nennkapazität)");
-      h += `</div></details>`;
+      h += `</div>${this._orderList(c)}</details>`;
     }
     // hidden chemistries keep their values when saving
     for (const c of (this._cfg.chemistries || []).filter((x) => !this._chemOn(x.key)))
@@ -1294,10 +1375,29 @@ class MC3000Panel extends HTMLElement {
     for (const [title, fields] of RULE_LABELS) {
       h += `<h3>${title}</h3><div class="grid">`;
       for (const [k, l] of fields)
-        h += `<label class="f">${l}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
+        h += RULE_CHOICES[k]
+          ? `<label class="f">${l}<select data-r="${k}">${Object.entries(RULE_CHOICES[k])
+              .map(([v, t]) => `<option value="${v}" ${Number(r[k]) === Number(v) ? "selected" : ""}>${esc(t)}</option>`)
+              .join("")}</select></label>`
+          : `<label class="f">${l}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
       h += `</div>`;
     }
     return h + `<div class="bar" style="margin-top:16px"><button class="b p" data-a="rules-save">Speichern</button></div></div>`;
+  }
+
+  // F14: order of the program choice and which programs sit behind "•••"
+  _orderList(c) {
+    const o = this._order[c.key];
+    if (!o) return "";
+    const label = (k) => (c.actions.find((a) => a.key === k) || {}).label || ACTION_DE[k] || k;
+    let h = `<h3>Programmwahl</h3><p class="muted">Reihenfolge in Karte und Panel. Nicht direkt angezeigte Programme liegen hinter „•••“ und bleiben wählbar. Mindestens eins bleibt direkt sichtbar.</p><ol class="order">`;
+    o.order.forEach((k, n) => {
+      h += `<li><span>${esc(label(k))}</span>
+        <label class="chk"><input type="checkbox" data-ord="${c.key}.${k}" ${o.hidden.includes(k) ? "" : "checked"}>direkt anzeigen</label>
+        <button class="b" data-a="ord-move" data-k="${c.key}.${k}.-1" aria-label="${esc(label(k))} nach oben" ${n === 0 ? "disabled" : ""}>↑</button>
+        <button class="b" data-a="ord-move" data-k="${c.key}.${k}.1" aria-label="${esc(label(k))} nach unten" ${n === o.order.length - 1 ? "disabled" : ""}>↓</button></li>`;
+    });
+    return h + `</ol>`;
   }
 
   /* --------------------------------------------------------- reminders */
@@ -1504,7 +1604,7 @@ class MC3000Panel extends HTMLElement {
       .map((c) => `<label class="chk"><input type="checkbox" data-chem="${esc(c.key)}" ${this._chemOn(c.key) ? "checked" : ""}>${esc(c.label)}</label>`)
       .join("");
     return `<div class="card"><h2>Akkuchemien</h2>
-      <p class="muted">Nur eingeschaltete Chemien erscheinen unter „Profile &amp; Regeln“, in der Programmwahl und beim Anlegen von Akkus und Akkutypen. Vorhandene Akkus einer abgeschalteten Chemie bleiben in der Akkuliste, lassen sich aber nicht starten.</p>
+      <p class="muted">Nur eingeschaltete Chemien erscheinen unter „Programme &amp; Regeln“, in der Programmwahl und beim Anlegen von Akkus und Akkutypen. Vorhandene Akkus einer abgeschalteten Chemie bleiben in der Akkuliste, lassen sich aber nicht starten.</p>
       ${chemBoxes}
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">Speichern</button></div></div>
       <div class="card"><h2>Benachrichtigungen</h2>
@@ -1570,15 +1670,77 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
         if (t.dataset.s === "start") s.startTouched = true;
       }
       this.shadowRoot.querySelector("#range").textContent = this._seriesRange();
+    } else if (t.dataset.ord) {
+      if (e.type !== "change") return;
+      const [chem, key] = t.dataset.ord.split(".");
+      const o = this._order[chem];
+      o.hidden = t.checked ? o.hidden.filter((x) => x !== key) : [...new Set([...o.hidden, key])];
+      if (o.order.every((x) => o.hidden.includes(x))) {
+        o.hidden = o.hidden.filter((x) => x !== key);
+        t.checked = true;
+        this._flash("err", "Mindestens ein Programm muss direkt sichtbar bleiben.");
+      }
+    } else if (t.dataset.pm || t.dataset.pn || t.dataset.pf || t.dataset.pcopy || t.dataset.ptype) {
+      if (e.type !== "change" && !t.dataset.pn && !(t.dataset.pf && t.tagName === "INPUT")) return;
+      this._programInput(t);
     } else if (t.dataset.e) {
       this._edit[t.dataset.e] = t.type === "checkbox" ? t.checked : t.value;
       if (e.type === "change" && t.dataset.e === "capacity_mah") this._refreshPreview(false);
-    } else if (t.dataset.o) {
-      const [a, k] = t.dataset.o.split(".");
-      this._edit.overrides[a] = this._edit.overrides[a] || {};
-      this._edit.overrides[a][k] = t.value;
-      if (e.type === "change") this._refreshPreview(false);
     }
+  }
+
+  _programInput(t) {
+    this._typesDirty = true;
+    if (this._ask) { this._ask = null; this._render(); }  // a change voids an open question
+    const [i, fn, field] = (t.dataset.pm || t.dataset.pn || t.dataset.pf || t.dataset.pcopy || t.dataset.ptype).split(".");
+    const type = this._types[Number(i)];
+    const progs = (type.programs = type.programs || {});
+    const fnInfo = (k) => (type.functions || []).find((f) => f.key === k);
+    const ownOf = (k) => ({ name: fnInfo(k).label, values: { ...fnInfo(k).template } });
+    if (t.dataset.pm) {
+      if (t.value === "own") progs[fn] = progs[fn]?.values ? progs[fn] : ownOf(fn);
+      else if (t.value === "std") progs[fn] = { std: true };
+      else delete progs[fn];
+      // the first own program: keep all other standards offered unless removed later
+      return this._render();
+    }
+    if (t.dataset.pn) { progs[fn].name = t.value; return; }
+    if (t.dataset.pf) { progs[fn].values[field] = t.value; return; }
+    if (t.dataset.pcopy && t.value) {
+      const target = t.value;
+      const tpl = { ...fnInfo(target).template };
+      for (const k of Object.keys(tpl)) if (k in progs[fn].values) tpl[k] = progs[fn].values[k];
+      const apply = () => { progs[target] = { name: `${progs[fn].name} (${fnInfo(target).label})`.slice(0, 40), values: tpl }; };
+      if (progs[target])
+        return this._askFirst(`${fnInfo(target).label} hat schon ${progs[target].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`, "Ersetzen", apply);
+      apply();
+      return this._render();
+    }
+    if (t.dataset.ptype && t.value !== "") {
+      const other = this._types[Number(t.value)];
+      const op = (other.programs = other.programs || {});
+      const apply = () => {
+        op[fn] = { name: progs[fn].name, values: { ...progs[fn].values } };
+        setTimeout(() => this._flash("ok", `Nach ${other.label || other.key} kopiert. Mit „Speichern“ übernehmen.`));
+      };
+      if (op[fn])
+        return this._askFirst(`${other.label || other.key} hat für ${fnInfo(fn).label} schon ${op[fn].values ? "ein eigenes Programm" : "das Standardprogramm übernommen"}. Ersetzen?`, "Ersetzen", apply);
+      apply();
+      return this._render();
+    }
+  }
+
+  // two-step confirmation inside the panel instead of browser dialogs
+  _askFirst(text, yes, action) {
+    this._ask = { text, yes, action };
+    this._render();
+    this.shadowRoot.querySelector('[data-a="ask-yes"]')?.scrollIntoView({ block: "center" });
+  }
+
+  _askBox() {
+    if (!this._ask) return "";
+    return `<div role="alert" class="msg warn">${esc(this._ask.text)}
+      <div class="bar" style="margin-top:8px"><button class="b d" data-a="ask-yes">${esc(this._ask.yes)}</button><button class="b" data-a="ask-no">Abbrechen</button></div></div>`;
   }
 
   async _click(e) {
@@ -1628,6 +1790,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
           return;
         case "tab":
+          this._ask = null;
           this._bulkConfirm = false;
           this._typesDirty = this._plugDirty = false;
           this._tab = el.dataset.k;
@@ -1735,7 +1898,6 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
             nominal_mah: Number(ed.nominal_mah),
             capacity_mah: Number(ed.capacity_mah),
             note: ed.note,
-            overrides: this._cleanOverrides(),
           });
           const code = ed.cell.code;
           await this._load();
@@ -1763,6 +1925,47 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           this._types.push({ key: "", label: "", chem, mah: 2000, used: 0 });
           }
           return this._render();
+        case "ord-move": {
+          const [chem, key, dir] = el.dataset.k.split(".");
+          const list = this._order[chem].order;
+          const i = list.indexOf(key), j = i + Number(dir);
+          if (j < 0 || j >= list.length) return;
+          [list[i], list[j]] = [list[j], list[i]];
+          return this._render();
+        }
+        case "ask-yes": {
+          const a = this._ask;
+          this._ask = null;
+          await a.action();
+          return this._render();
+        }
+        case "ask-no":
+          this._ask = null;
+          return this._render();
+        case "prog-open": {
+          const i = Number(el.dataset.i);
+          this._progType = this._progType === i ? null : i;
+          this._render();
+          if (this._progType != null) this.shadowRoot.querySelector("#prog-card")?.scrollIntoView({ block: "start" });
+          return;
+        }
+        case "prog-adopt": {
+          const t = this._types[Number(el.dataset.i)];
+          for (const f of t.functions || []) if (!t.programs?.[f.key]) t.programs[f.key] = { std: true };
+          this._typesDirty = true;
+          return this._render();
+        }
+        case "backup-clear":
+          this._backupConfirm = true;
+          return this._render();
+        case "backup-clear-no":
+          this._backupConfirm = false;
+          return this._render();
+        case "backup-clear-yes":
+          await this._ws("override_backup_clear", { confirmed: true });
+          this._backupConfirm = false;
+          await this._load();
+          return this._flash("ok", "Frühere Werte gelöscht.");
         case "type-del":
           this._typesDirty = true;
           this._types.splice(Number(el.dataset.i), 1);
@@ -1773,17 +1976,34 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           return this._render();
         case "types-save": {
           const num = (v) => (v === "" || v == null ? null : Number(v));
-          const types = this._types.map(({ used, ...t }) => ({ ...t, mah: Number(t.mah), max_ma: num(t.max_ma), test_cut_mv: num(t.test_cut_mv) }));
-          await this._ws("types_save", { types });
-          this._typesDirty = false;
-          this._types = null;
-          await this._load();
-          return this._flash("ok", "Akkutypen gespeichert.");
+          const progNum = (p) => (p?.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([k, v]) => [k, num(v)])) } : p);
+          // built when actually saving, so edits made while a question is open count
+          const collect = () => this._types.map(({ used, functions, chemistry, breakin_note, ...t }) => ({
+            ...t, mah: Number(t.mah), max_ma: num(t.max_ma), test_cut_mv: num(t.test_cut_mv),
+            programs: Object.fromEntries(Object.entries(t.programs || {}).map(([k, p]) => [k, progNum(p)])),
+          }));
+          // F13: warn before a used type gets its first own program
+          const before = Object.fromEntries((this._cfg.types || []).map((t) => [t.key, this._ownCount(t)]));
+          const newly = this._types.filter((t) => t.used > 0 && this._ownCount(t) > 0 && !before[t.key]);
+          const warn = newly.map((t) => {
+            const off = (t.functions || []).filter((f) => !t.programs?.[f.key]).map((f) => f.label);
+            return off.length ? `${t.label || t.key}: ${t.used === 1 ? "1 Akku bekommt" : `${t.used} Akkus bekommen`} dann nur noch die gewählten Programme. Nicht mehr angeboten: ${off.join(", ")}.${off.includes(ACTION_DE.test) ? " Ohne Kapazitätstest entfallen Testvorschlag und Test-Erinnerung." : ""}` : "";
+          }).filter(Boolean);
+          const save = async () => {
+            await this._ws("types_save", { types: collect() });
+            this._typesDirty = false;
+            this._types = null;
+            await this._load();
+            this._flash("ok", "Akkutypen gespeichert.");
+          };
+          if (warn.length) return this._askFirst(`${warn.join(" ")} Trotzdem speichern?`, "Trotzdem speichern", save);
+          return save();
         }
         case "rules-save": {
           const rules = {};
           this.shadowRoot.querySelectorAll("[data-r]").forEach((i) => i.value.trim() !== "" && (rules[i.dataset.r] = Number(i.value)));
-          await this._ws("config_save", { rules });
+          await this._ws("config_save", { rules, settings: { program_order: this._order || {} } });
+          this._order = null;
           await this._load();
           return this._flash("ok", "Regeln gespeichert.");
         }

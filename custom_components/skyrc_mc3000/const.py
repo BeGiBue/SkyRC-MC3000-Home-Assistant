@@ -12,6 +12,9 @@ CONF_ENTITY_PREFIX = "entity_prefix"
 SERVICE_UUID = "0000ffe0-0000-1000-8000-00805f9b34fb"
 CHAR_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb"
 DEVICE_NAMES = ("SimpleBLEPeripheral", "Charger", "HitecCharger")
+# SkyRC part number of the MC3000 (SK-100083), sent in the manufacturer data
+# after the reversed device address
+PRODUCT_CODE = b"100083"
 
 SLOTS = (0, 1, 2, 3)  # zero-based internally, shown as 1..4
 
