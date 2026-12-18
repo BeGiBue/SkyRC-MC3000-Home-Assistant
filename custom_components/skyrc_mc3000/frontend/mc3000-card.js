@@ -359,6 +359,16 @@ dialog.cut.above{top:max(12px,env(safe-area-inset-top));bottom:auto}
 .s.done{border-color:var(--ink);background:var(--raised)}
 .s.err{border-color:var(--alarm)}
 .s .v{font-size:19px;font-weight:500}
+.dev:not(.wide) .s.idle{min-height:0}
+.dev:not(.wide) .s.idle :is(.bar,.c){display:none}
+.slots.slim .s{min-height:0;flex-direction:row;justify-content:center;align-items:baseline;gap:6px;padding:6px 4px}
+.slots.slim .s :is(.st,.bar,.c,strong){display:none}
+.slots.slim .s .v{font-size:15px}
+.slots.slim .s.err .m::after{content:" ⚠";color:var(--alarm)}
+.top.narrow .ttl{max-width:none}
+.top.narrow{margin-bottom:2px}
+.top.narrow .pb{margin-left:auto}
+.stl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:10px}
 .s .st{font-size:12px}.s .c{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar{height:5px;border-radius:999px;background:var(--raised);margin:4px 2px 2px}.bar i{display:block;height:5px;border-radius:999px;background:var(--petrol)}
 .h{font-size:12px;color:var(--muted);margin:14px 0 6px}
@@ -938,9 +948,9 @@ class MC3000Card extends HTMLElement {
     }
   }
 
-  _plugLine(st) {
+  _plugLine(st, split = false) {
     const pl = st.plug;
-    if (!pl) return "";
+    if (!pl) return split ? { text: "", btn: "" } : "";
     const num = (r) => `${r.value.toLocaleString(this._en ? "en-GB" : "de-DE", { maximumFractionDigits: r.value < 10 ? 2 : r.value < 100 ? 1 : 0 })} ${esc(r.unit)}`;
     const parts = [];
     if (pl.on !== false && pl.power) parts.push(num(pl.power));
@@ -950,7 +960,7 @@ class MC3000Card extends HTMLElement {
       btn = pl.on
         ? `<button class="pb" data-a="plug" data-on="0">${this._t("Ausschalten")}</button>`
         : `<button class="pb" data-a="plug" data-on="1">${this._t("Einschalten")}</button>`;
-    return `${parts.length ? ` · ${parts.join(" · ")}` : ""}${btn}`;
+    return split ? { text: parts.length ? ` · ${parts.join(" · ")}` : "", btn } : `${parts.length ? ` · ${parts.join(" · ")}` : ""}${btn}`;
   }
 
   _plugNotes(st) {
@@ -982,9 +992,16 @@ class MC3000Card extends HTMLElement {
   _main(st) {
     const v = this._view;
     const off = st.plug?.on === false;
-    let html = `<div class="top"><span class="ttl">${esc(this._config.title ?? this._t("Ladegerät"))}</span><span class="m">${
-      off ? this._t("ausgeschaltet") : st.connected ? this._t("verbunden") : this._t("nicht verbunden")
-    }${st.beep === false && !off ? this._t(" · Töne aus") : ""}${this._plugLine(st)}</span></div>`;
+    const conn = `${off ? this._t("ausgeschaltet") : st.connected ? this._t("verbunden") : this._t("nicht verbunden")}${
+      st.beep === false && !off ? this._t(" · Töne aus") : ""}`;
+    let html;
+    if (this._wide)
+      html = `<div class="top"><span class="ttl">${esc(this._config.title ?? this._t("Ladegerät"))}</span><span class="m">${conn}${this._plugLine(st)}</span></div>`;
+    else {
+      // narrow (TouchKio, phone): title and power button in one row, status in one line below
+      const pl = this._plugLine(st, true);
+      html = `<div class="top narrow"><span class="ttl">${esc(this._config.title ?? this._t("Ladegerät"))}</span>${pl.btn}</div><div class="m stl">${conn}${pl.text}</div>`;
+    }
     html += this._plugNotes(st);
     if (off)
       html += `<div class="offline">${this._t("Das Ladegerät ist an der Steckdose ausgeschaltet.")}</div>`;
@@ -1031,7 +1048,9 @@ class MC3000Card extends HTMLElement {
   }
 
   _slotRow() {
-    let h = `<div class="slots">`;
+    // while choosing a battery and program on a narrow card the slots shrink to a strip
+    const slim = !this._wide && ["pad", "types", "actions", "confirm"].includes(this._view?.name);
+    let h = `<div class="slots${slim ? " slim" : ""}">`;
     for (const s of this._slots()) {
       const st = s.status;
       const fam = this._famOf(s);
@@ -1067,7 +1086,8 @@ class MC3000Card extends HTMLElement {
           <span class="c">${st.ir_mohm ? st.ir_mohm + " mΩ · " : ""}${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")} h</span>`;
         if (s.session) more = `<span class="c">${esc(this._t(s.session.action_label))}</span>` + more;
       }
-      h += `<div class="s ${cls} ${focus}" ${border} role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
+      const idle = !s.session && !done && !err && !st?.is_working;
+      h += `<div class="s ${cls} ${focus}${idle ? " idle" : ""}" ${border} role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
         <span class="m">${s.slot + 1}</span>
         <span class="v">${st && st.occupied && !st.stale ? volt(st.voltage_mv, this._en) : "–"}</span>
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>

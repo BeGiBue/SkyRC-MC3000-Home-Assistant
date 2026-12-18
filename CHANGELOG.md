@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0b3
+
+- Programmbereich im Akkutyp nennt den Grund, wenn Break-in fehlt
+- Bluetooth-Erkennung nur noch für Geräte mit dem Dienst des MC3000 und seiner Artikelnummer oder seinem Namen
+- Fehlermeldungen auch unter Benachrichtigungen in Home Assistant, Bestätigen gleicht Karte, Home Assistant und Handy ab
+- Ladersteuerung auf schmalen Anzeigen (TouchKio, Handy) kompakter: flache Kacheln für Schächte ohne Vorgang, Schachtleiste während der Eingabe, Kopfzeile mit Ausschalten rechts
+
 ## 1.6.0b2
 
 - Eigene Programme: Ladeschluss-Strom wird genau wie eingetragen gesendet

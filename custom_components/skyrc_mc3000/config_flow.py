@@ -14,16 +14,24 @@ from homeassistant.components.bluetooth import (
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.helpers import device_registry as dr
 
-from .const import CONF_ADDRESS, CONF_ENTITY_PREFIX, DEVICE_NAMES, DOMAIN, NAME, SERVICE_UUID
+from .const import CONF_ADDRESS, CONF_ENTITY_PREFIX, DEVICE_NAMES, DOMAIN, NAME, PRODUCT_CODE, SERVICE_UUID
 
 MANUAL = "manual"
 ADDRESS_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 
 
 def _is_mc3000(info: BluetoothServiceInfoBleak) -> bool:
-    if info.name and any(n in info.name for n in DEVICE_NAMES):
+    """The charger's service plus its part number or one of its names.
+
+    The service UUID alone is common (simple BLE serial modules), the names
+    alone too ("Charger", the TI sample "SimpleBLEPeripheral"). The MC3000
+    sends its part number 100083 in the manufacturer data even when the
+    name is missing from the advertisement."""
+    if SERVICE_UUID not in [u.lower() for u in info.service_uuids]:
+        return False
+    if any(PRODUCT_CODE in bytes(data) for data in (info.manufacturer_data or {}).values()):
         return True
-    return SERVICE_UUID in [u.lower() for u in info.service_uuids]
+    return bool(info.name) and any(info.name.startswith(n) for n in DEVICE_NAMES)
 
 
 class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):

@@ -172,6 +172,8 @@ class MC3000Manager:
         self._stopping = False
         self._wake = asyncio.Event()
         self._banner_seq = 0
+        # error banners mirrored to the HA notifications and phone pushes
+        self._error_unsubs: list[Any] = []
         self.plug = Plug(hass, self)
         # full reads of all slots so far (the plug waits for a fresh one)
         self.poll_seq = 0
@@ -243,12 +245,14 @@ class MC3000Manager:
             "plug": stored.get("plug", {}),
             # error notices stay until confirmed in the card (also over restarts)
             "errors": stored.get("errors", []),
+            # last banner number, so a restart never reuses one (old pushes carry it)
+            "error_seq": stored.get("error_seq", 0),
             # former fixed values per battery (F13), kept unused until released
             **({"override_backup": stored["override_backup"]} if stored.get("override_backup") else {}),
         }
         settings = self.data["settings"]
         settings["care_intervals"] = care.intervals(settings)
-        self._banner_seq = max([b.get("id", 0) for b in self.data["errors"]] + [0])
+        self._banner_seq = max([b.get("id", 0) for b in self.data["errors"]] + [self.data["error_seq"]])
         # LiFePO4 was removed in 0.3.3 (it could not be told from Li-Ion by voltage)
         self.data["types"] = [t for t in self.data["types"] if t.get("chem") in r.CHEM_BY_NAME]
         for t in self.data["types"]:
@@ -321,6 +325,7 @@ class MC3000Manager:
             self._run(), f"{DOMAIN}_poll_{self.entry_id}"
         )
         self.care.start()
+        self._start_error_sync()
 
     async def async_stop(self) -> None:
         self._stopping = True
@@ -329,6 +334,9 @@ class MC3000Manager:
         self._notify_listeners()
         self._listeners.clear()
         self.plug.teardown()
+        for unsub in self._error_unsubs:
+            unsub()
+        self._error_unsubs.clear()
         self._wake.set()
         self.care.stop()
         self.device.clear()
@@ -406,9 +414,10 @@ class MC3000Manager:
         return self._start_lock
 
     def send_plain(
-        self, title: str, message: str, actions: list[dict[str, str]] | None = None, hint: str | None = None
+        self, title: str, message: str, actions: list[dict[str, str]] | None = None, hint: str | None = None,
+        tag: str | None = None,
     ) -> None:
-        self._send(title, message, self.data["settings"]["notify_targets"], actions, hint)
+        self._send(title, message, self.data["settings"]["notify_targets"], actions, hint, tag=tag)
 
     @callback
     def _check_lost(self) -> None:
@@ -426,17 +435,19 @@ class MC3000Manager:
             self._lost_sent = True
             slots = sorted(self.data["sessions"])
             mins = int((now - self._lost_since) // 60)
-            self._banner(
+            bid = self._banner(
                 "error",
                 f"Seit {mins} min keine Verbindung zum Ladegerät, {_slots_text(slots, 'lief', 'liefen')} noch. "
                 "Ist der Bluetooth-Proxy erreichbar?",
             )
             actions = self.plug.offer("lost")
+            self._link_offer(actions, bid)
             self.send_plain(
                 "Ladegerät nicht erreichbar",
                 f"Seit {mins} min · {_slots_text(slots, 'lief', 'liefen')} noch.",
                 actions,
                 "Ausschalten: lange drücken" if actions else None,
+                tag=self._error_tag(bid),
             )
 
     @callback
@@ -933,7 +944,7 @@ class MC3000Manager:
         if error:
             reason = p.ERROR_TEXT_DE.get(st.status_text, p.ERROR_TEXT_DE["error"])
             msg = f"Schacht {slot + 1} ({label}): {reason}."
-            self._banner("error", msg)
+            bid = self._banner("error", msg)
             self.hass.bus.async_fire(
                 EVENT_SLOT_ERROR,
                 {"entry_id": self.entry_id, "slot": slot + 1, "cell": code, "error": st.status_text},
@@ -951,7 +962,9 @@ class MC3000Manager:
                 else:
                     hint = "Ausschalten: lange drücken"
                 actions = self.plug.offer()
-            self._send(f"Schacht {slot + 1}: {reason}", body, self.data["settings"]["notify_targets"], actions, hint)
+                self._link_offer(actions, bid)
+            self._send(f"Schacht {slot + 1}: {reason}", body, self.data["settings"]["notify_targets"], actions, hint,
+                       tag=self._error_tag(bid))
             self._notify_listeners()
             return
 
@@ -992,25 +1005,110 @@ class MC3000Manager:
 
     # ------------------------------------------------------------ notifications
 
-    def _banner(self, kind: str, text: str) -> None:
+    def _banner(self, kind: str, text: str) -> int:
         self._banner_seq += 1
         b = {"id": self._banner_seq, "kind": kind, "text": text, "ts": time.time()}
         if kind == "error":
             errors = self.data["errors"]
             errors.append(b)
+            dropped = [old["id"] for old in errors[:-20]]
             del errors[:-20]
+            self.data["error_seq"] = self._banner_seq
             self._save()
+            for old_id in dropped:
+                self._clear_error_elsewhere(old_id)
+            self._mirror_error(b)
         else:
             self.banners.append(b)
             del self.banners[:-10]
+        return b["id"]
+
+    # Error banners also live in the HA notifications (bell) and as phone
+    # pushes. Confirming one place clears the others (decision 18.12.2026).
+    @staticmethod
+    def _error_tag(banner_id: int) -> str:
+        return f"{DOMAIN}_error_{banner_id}"
+
+    def _mirror_error(self, b: dict[str, Any]) -> None:
+        try:
+            from homeassistant.components import persistent_notification
+
+            persistent_notification.async_create(
+                self.hass, b["text"], title="SkyRC MC3000: Fehler", notification_id=self._error_tag(b["id"])
+            )
+        except Exception:  # noqa: BLE001 - the banner stays the source
+            _LOGGER.debug("error notification failed", exc_info=True)
+
+    def _clear_error_elsewhere(self, banner_id: int, skip: str | None = None) -> None:
+        tag = self._error_tag(banner_id)
+        if skip != "bell":
+            try:
+                from homeassistant.components import persistent_notification
+
+                persistent_notification.async_dismiss(self.hass, tag)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("dismiss failed", exc_info=True)
+        if skip != "push":
+            for target in self.data["settings"]["notify_targets"]:
+                svc = target.removeprefix("notify.")
+                if svc.startswith("mobile_app_") and self.hass.services.has_service("notify", svc):
+                    self.hass.async_create_task(self.hass.services.async_call(
+                        "notify", svc, {"message": "clear_notification", "data": {"tag": tag}}, blocking=False))
+
+    def _link_offer(self, actions: list[dict[str, str]] | None, banner_id: int) -> None:
+        """Remember the push buttons of an error, stored so they still work after a restart."""
+        for b in self.data["errors"]:
+            if b["id"] == banner_id and actions:
+                b["offers"] = [a["action"] for a in actions]
+                self._save()
+
+    def _start_error_sync(self) -> None:
+        prefix = f"{DOMAIN}_error_"
+
+        def _from_tag(tag: Any) -> int | None:
+            tag = str(tag or "")
+            return int(tag.removeprefix(prefix)) if tag.startswith(prefix) and tag.removeprefix(prefix).isdigit() else None
+
+        try:
+            from homeassistant.components import persistent_notification
+
+            @callback
+            def _bell(update_type: Any, notifications: dict[str, Any]) -> None:
+                if getattr(update_type, "value", update_type) != "removed":
+                    return
+                for nid in notifications:
+                    if (bid := _from_tag(nid)) is not None:
+                        self.dismiss_banner(bid, source="bell")
+
+            self._error_unsubs.append(persistent_notification.async_register_callback(self.hass, _bell))
+        except Exception:  # noqa: BLE001 - older HA: no bell sync
+            _LOGGER.debug("bell sync unavailable", exc_info=True)
+
+        @callback
+        def _cleared(event: Any) -> None:  # Android reports swiped pushes
+            if (bid := _from_tag(event.data.get("tag"))) is not None:
+                self.dismiss_banner(bid, source="push")
+
+        @callback
+        def _action(event: Any) -> None:  # a button in the error push
+            action = str(event.data.get("action") or "")
+            for b in list(self.data["errors"]):
+                if action and action in b.get("offers", ()):
+                    self.dismiss_banner(b["id"], source="action")
+
+        for b in self.data["errors"]:
+            self._mirror_error(b)  # the bell is empty after a restart
+        self._error_unsubs.append(self.hass.bus.async_listen("mobile_app_notification_cleared", _cleared))
+        self._error_unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", _action))
 
     @callback
-    def dismiss_banner(self, banner_id: int) -> None:
+    def dismiss_banner(self, banner_id: int, source: str | None = None) -> None:
         self.banners = [b for b in self.banners if b["id"] != banner_id]
         before = len(self.data["errors"])
         self.data["errors"] = [b for b in self.data["errors"] if b["id"] != banner_id]
         if len(self.data["errors"]) != before:
             self._save()  # confirmed: no need to keep it
+            self._clear_error_elsewhere(banner_id, skip="bell" if source == "bell" else None)
         self._notify_listeners()
 
     def _auto_off_short(self) -> str:
@@ -1049,6 +1147,7 @@ class MC3000Manager:
         actions: list[dict[str, str]] | None = None,
         hint: str | None = None,
         *, urgent: bool = True,
+        tag: str | None = None,
     ) -> bool:
         queued = False
         url = self.data["settings"].get("notify_url") or "/mc3000"
@@ -1061,6 +1160,8 @@ class MC3000Manager:
             if svc.startswith("mobile_app_"):
                 # companion app: page to open on tap (iOS: url, Android: clickAction)
                 data: dict[str, Any] = {"url": url, "clickAction": url}
+                if tag:
+                    data["tag"] = tag  # lets the push be removed with its banner
                 if actions:
                     data["actions"] = actions
                     # errors come through focus modes; iOS shows buttons only on a long press
@@ -1694,6 +1795,8 @@ class MC3000Manager:
                 **t, "numbered": t.get("numbered", True), "used": used.get(t["key"], 0),
                 "chemistry": r.CHEM_BY_NAME[t["chem"]][0],
                 "programs": t.get("programs", {}),
+                # why break-in is missing for this type (panel hint only)
+                "breakin_note": r.breakin_possible(m) if m and r.ACTION_BREAKIN in r.actions_for(m) else "",
                 # what the panel needs to build own programs (F13)
                 "functions": [
                     {"key": a, "label": r.ACTION_LABEL[a], "fields": r.program_fields(m, a),

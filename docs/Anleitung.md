@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.6.0b2
+# SkyRC MC3000 · Bedienungsanleitung · 1.6.0b3
 
 [Zur Projektübersicht](../README.md)
 
@@ -72,7 +72,7 @@ Schächte, Programmwahl, Messwerte und Ladeende
 
 ### Schächte auswählen
 
-Unter „Für“ wählst du einen oder mehrere freie Schächte mit eingelegtem Akku. „Alle“ markiert die verfügbaren Schächte. Im Bild sind 1 und 3 ausgewählt. Die Nummern bezeichnen die Position im Lader, unabhängig von der Akkunummer.
+Unter „Für“ wählst du einen oder mehrere freie Schächte mit eingelegtem Akku. „Alle“ markiert die verfügbaren Schächte. Im Bild sind 1 und 3 ausgewählt. Die Nummern bezeichnen die Position im Lader, unabhängig von der Akkunummer. Auf schmalen Anzeigen wie Handy oder Wanddisplay zeigen Schächte ohne laufenden Vorgang nur Nummer, Spannung und Zustand. Fertige Schächte und Schächte mit Fehler behalten alle Angaben.
 
 Tippe auf einen belegten Schacht in der Übersicht, um seine Details zu lesen. Die Schachtauswahl für neue Vorgänge findest du separat unter „Für“.
 
@@ -82,7 +82,7 @@ Tippe auf einen belegten Schacht in der Übersicht, um seine Details zu lesen. D
 
 ### Mit oder ohne Nummer laden
 
-Bei „Akkunummern eingeben“ führt dich die Karte der Reihe nach durch die gewählten Schächte. Prüfe jeweils die angezeigte Schachtnummer, wähle das Kürzel und bestätige die Ziffern des Aufklebers.
+Bei „Akkunummern eingeben“ führt dich die Karte der Reihe nach durch die gewählten Schächte. Prüfe jeweils die angezeigte Schachtnummer, wähle das Kürzel und bestätige die Ziffern des Aufklebers. Auf schmalen Anzeigen werden die Schachtkacheln bis zum Start oder Abbruch zu einer Leiste mit Nummer und Spannung. So bleibt mehr Platz für Kürzel und Ziffern.
 
 Bei „Ohne Nummer laden“ wählst du den Akkutyp. Die Integration kann den Vorgang dann keinem einzelnen Akku zuordnen. In dessen Verlauf und Teststatistik erscheint er daher nicht.
 
@@ -132,7 +132,7 @@ Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an d
 
 Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Einen einzelnen Vorgang kannst du auch in der Schachtdetailansicht stoppen. Prüfe anschließend den Schachtstatus am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
 
-Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start.
+Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -274,7 +274,7 @@ Sobald ein Typ ein eigenes Programm hat, bietet er nur noch seine eigenen und di
 
 Mit „Als Vorlage für“ nimmst du ein Programm als Grundlage für eine andere Funktion. „Kopieren nach Akkutyp“ überträgt es auf einen anderen Typ derselben Akkuchemie. Ist dort schon etwas festgelegt, fragt das Panel vorher.
 
-Jeder Akku des Typs bekommt diese Programme. Die Ströme rechnet die Integration mit der Kapazität des einzelnen Akkus um. In den Akkudetails zeigt „Programme für diesen Akku“ die Werte, die beim Start gesendet werden. Max. Ladestrom und Testende des Typs bleiben Obergrenze und Untergrenze. Ohne Akkunummer gelten immer die Standardprogramme der Akkuchemie.
+Jeder Akku des Typs bekommt diese Programme. Die Ströme rechnet die Integration mit der Kapazität des einzelnen Akkus um. In den Akkudetails zeigt „Programme für diesen Akku“ die Werte, die beim Start gesendet werden. Max. Ladestrom und Testende des Typs bleiben Obergrenze und Untergrenze. Ohne Akkunummer gelten immer die Standardprogramme der Akkuchemie. Fehlt Break-in, nennt der Programmbereich den Grund.
 
 <a name="kapitel-5"></a>
 <a name="c05"></a>

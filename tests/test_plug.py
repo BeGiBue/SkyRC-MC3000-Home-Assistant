@@ -861,3 +861,87 @@ def test_breakin_cell_nominal_does_not_block_saving():
     assert "breakin" in r.programs_for(m)
     assert "breakin" not in r.programs_for_cell(m, 2500)  # 250 mA > 200 mA limit
     assert "breakin" in r.programs_for_cell(m, 1900)
+
+
+async def test_breakin_note_in_types_view(hass, setup):
+    mgr = setup.runtime_data
+    types = mgr.types_view()
+    t = next(x for x in types if x["key"] == "AA")
+    assert t["breakin_note"] == ""
+    t["mah"] = 400
+    mgr.save_types([{k: v for k, v in x.items() if k not in ("used", "functions", "chemistry", "breakin_note")} for x in types])
+    t = next(x for x in mgr.types_view() if x["key"] == "AA")
+    assert "500 mAh" in t["breakin_note"]
+    assert next(x for x in mgr.types_view() if x["key"] == "18")["breakin_note"] == ""  # Li: no break-in at all
+
+
+def test_discovery_needs_service_and_part_number_or_name():
+    from types import SimpleNamespace
+
+    from custom_components.skyrc_mc3000.config_flow import _is_mc3000
+
+    ffe0 = ["0000ffe0-0000-1000-8000-00805f9b34fb"]
+    # advertisement of a real MC3000 (name missing, id = last address bytes)
+    raw = bytes([0x5B, 0xCF, 0xE5, 0xE0]) + b"100083" + bytes([1, 0, 0, 0, 0, 1, 0x1B, 0x16, 0, 0xA1])
+    mc = SimpleNamespace(name="E0:E5:CF:5B:B6:F6", service_uuids=ffe0, manufacturer_data={46838: raw})
+    assert _is_mc3000(mc)
+    assert _is_mc3000(SimpleNamespace(name="Charger", service_uuids=ffe0, manufacturer_data={}))
+    # same name without the service, or the service alone, is something else
+    assert not _is_mc3000(SimpleNamespace(name="Charger", service_uuids=[], manufacturer_data={}))
+    assert not _is_mc3000(SimpleNamespace(name="SimpleBLEPeripheral", service_uuids=["0000fff0-0000-1000-8000-00805f9b34fb"], manufacturer_data={}))
+    assert not _is_mc3000(SimpleNamespace(name="HMSoft", service_uuids=ffe0, manufacturer_data={}))
+
+
+async def test_error_banner_synced_with_bell_and_push(hass, setup):
+    from homeassistant.components import persistent_notification as pn
+
+    mgr = setup.runtime_data
+    calls = []
+    hass.services.async_register("notify", "mobile_app_phone", lambda call: calls.append(call.data))
+    mgr.data["settings"]["notify_targets"] = ["notify.mobile_app_phone"]
+    bid = mgr._banner("error", "Schacht 1 (AA01): Akku entfernt.")
+    await hass.async_block_till_done()
+    nid = f"skyrc_mc3000_error_{bid}"
+    assert nid in pn._async_get_or_create_notifications(hass)
+    # confirm in the card: bell entry and push go away
+    mgr.dismiss_banner(bid)
+    await hass.async_block_till_done()
+    assert nid not in pn._async_get_or_create_notifications(hass)
+    assert {"message": "clear_notification", "data": {"tag": nid}} in calls
+    # dismiss at the bell: the banner goes away
+    bid = mgr._banner("error", "Schacht 2: Zeitlimit.")
+    await hass.async_block_till_done()
+    pn.async_dismiss(hass, f"skyrc_mc3000_error_{bid}")
+    await hass.async_block_till_done()
+    assert all(b["id"] != bid for b in mgr.data["errors"])
+    # Android: a swiped push confirms the banner
+    bid = mgr._banner("error", "Schacht 3: zu heiß.")
+    hass.bus.async_fire("mobile_app_notification_cleared", {"tag": f"skyrc_mc3000_error_{bid}"})
+    await hass.async_block_till_done()
+    assert all(b["id"] != bid for b in mgr.data["errors"])
+
+
+async def test_error_sync_survives_restart(hass, setup):
+    from homeassistant.components import persistent_notification as pn
+
+    mgr = setup.runtime_data
+    bid = mgr._banner("error", "Schacht 1: Akku entfernt.")
+    mgr._link_offer([{"action": "MC3000_OFF_x_1", "title": "Ladegerät ausschalten"}], bid)
+    assert mgr.data["error_seq"] == bid
+    nid = f"skyrc_mc3000_error_{bid}"
+    # restart: HA forgets the bell silently, the integration subscribes again
+    pn._async_get_or_create_notifications(hass).clear()
+    for unsub in mgr._error_unsubs:
+        unsub()
+    mgr._error_unsubs.clear()
+    mgr._start_error_sync()
+    await hass.async_block_till_done()
+    assert nid in pn._async_get_or_create_notifications(hass)
+    assert any(b["id"] == bid for b in mgr.data["errors"])
+    # the push button still confirms after the restart (stored with the banner)
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "MC3000_OFF_x_1"})
+    await hass.async_block_till_done()
+    assert all(b["id"] != bid for b in mgr.data["errors"])
+    assert nid not in pn._async_get_or_create_notifications(hass)
+    # numbers are not reused once all errors are confirmed
+    assert mgr._banner("error", "Schacht 2: Zeitlimit.") > bid

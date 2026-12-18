@@ -748,6 +748,7 @@ class MC3000Panel extends HTMLElement {
     let h = `<div class="card" id="prog-card"><h2>Programme · ${esc(t.label || t.key)}</h2>
       <p class="muted">Ohne eigenes Programm gelten alle Standardprogramme der Akkuchemie. Sobald es ein eigenes Programm gibt, bietet dieser Typ nur noch seine eigenen und die ausdrücklich übernommenen Standardprogramme an. Ein eigenes Programm übernimmt beim Anlegen die Werte des Standardprogramms und ändert sich danach nur, wenn du es bearbeitest. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Max. Ladestrom des Typs bleibt die Obergrenze.</p>`;
     if (fns.length === 0) h += `<p class="muted">Erst speichern, dann lassen sich Programme festlegen.</p>`;
+    if (t.breakin_note) h += `<p class="muted">Break-in wird für diesen Akkutyp nicht angeboten. ${esc(t.breakin_note)}.</p>`;
     if (own) {
       const off = fns.filter((f) => state(f.key) === "off");
       if (off.length)
@@ -1977,7 +1978,7 @@ reset_after: 15   # nur auf dem TouchKio</pre></div>`;
           const num = (v) => (v === "" || v == null ? null : Number(v));
           const progNum = (p) => (p?.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([k, v]) => [k, num(v)])) } : p);
           // built when actually saving, so edits made while a question is open count
-          const collect = () => this._types.map(({ used, functions, chemistry, ...t }) => ({
+          const collect = () => this._types.map(({ used, functions, chemistry, breakin_note, ...t }) => ({
             ...t, mah: Number(t.mah), max_ma: num(t.max_ma), test_cut_mv: num(t.test_cut_mv),
             programs: Object.fromEntries(Object.entries(t.programs || {}).map(([k, p]) => [k, progNum(p)])),
           }));

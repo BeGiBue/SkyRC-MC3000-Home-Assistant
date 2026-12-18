@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 1.6.0b2
+# SkyRC MC3000 · User guide · 1.6.0b3
 
 [Back to the project](../README.md)
 
@@ -72,7 +72,7 @@ Slots, programs, readings and finish times
 
 ### Select slots
 
-Under “For”, select one or more idle slots containing batteries. “All” selects all available slots. The illustration shows slots 1 and 3 selected. These numbers indicate positions on the charger and are independent of battery IDs.
+Under “For”, select one or more idle slots containing batteries. “All” selects all available slots. The illustration shows slots 1 and 3 selected. These numbers indicate positions on the charger and are independent of battery IDs. On narrow screens such as a phone or wall display, slots without an active run show only number, voltage and state. Finished slots and slots with an error keep all details.
 
 Tap an occupied slot in the overview to see its details. Use the separate controls under “For” to select slots for a new operation.
 
@@ -82,7 +82,7 @@ Tap an occupied slot in the overview to see its details. Use the separate contro
 
 ### Charge with or without a battery ID
 
-“Enter battery IDs” takes you through the selected slots in order. Check each slot number, choose the prefix and confirm the digits on the battery label.
+“Enter battery IDs” takes you through the selected slots in order. Check each slot number, choose the prefix and confirm the digits on the battery label. On narrow screens the slot tiles shrink to a strip with number and voltage until you start or cancel. This leaves more room for the prefix and digits.
 
 With “Charge without ID”, select the battery type. The integration cannot associate this operation with an individual battery, so it leaves it out of that battery’s history and test statistics.
 
@@ -132,7 +132,7 @@ The starting charge of a NiMH cell is unknown. The latest time (“by”) is bas
 
 In the card or the “Lader” tab, select the number of a running or paused slot to enter stop mode. Select more slots or tap “All”. If only running slots are available, you can select “All” directly.
 
-Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. You can also stop one slot from its details. Check the slot status on the charger afterwards. In the start preview, “Cancel” only discards the planned action. Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again.
+Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. You can also stop one slot from its details. Check the slot status on the charger afterwards. In the start preview, “Cancel” only discards the planned action. Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again. Error alerts also appear under Notifications in Home Assistant and as a phone notification. Acknowledging one place clears the others. Swiping away a phone notification acknowledges the alert only on Android, because the iPhone does not report it. Tapping “Ladegerät ausschalten” in the notification acknowledges it on the iPhone too. Notifications sent through a group of notify services and notifications from before this update are not removed when you acknowledge.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -274,7 +274,7 @@ As soon as a type has an own program, it offers only its own programs and the ad
 
 “Als Vorlage für” uses a program as the starting point for another function. “Kopieren nach Akkutyp” copies it to another type of the same chemistry. If something is already set there, the panel asks first.
 
-Every battery of the type gets these programs. The integration converts the currents using each battery’s capacity. In the battery details, “Programme für diesen Akku” shows the values sent at start. The type’s maximum charge current and discharge cutoff remain the upper and lower limits. Without a battery ID, the chemistry’s standard programs always apply.
+Every battery of the type gets these programs. The integration converts the currents using each battery’s capacity. In the battery details, “Programme für diesen Akku” shows the values sent at start. The type’s maximum charge current and discharge cutoff remain the upper and lower limits. Without a battery ID, the chemistry’s standard programs always apply. If break-in is missing, the programs section gives the reason.
 
 <a name="kapitel-5"></a>
 <a name="c05"></a>
