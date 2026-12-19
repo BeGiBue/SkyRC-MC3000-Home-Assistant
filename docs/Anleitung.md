@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.7.0
+# SkyRC MC3000 · Bedienungsanleitung · 1.7.1
 
 [Zur Projektübersicht](../README.md)
 
@@ -132,7 +132,7 @@ Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an d
 
 Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Einen einzelnen Vorgang kannst du auch in der Schachtdetailansicht stoppen. Prüfe anschließend den Schachtstatus am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
 
-Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst. Fertigmeldungen erscheinen nicht unter Benachrichtigungen. Schließt du ihren Banner in der Karte oder im Panel mit „×“, verschwindet die Nachricht auch auf den Handys. Fällt der Banner von selbst weg, etwa nach einem Neustart von Home Assistant oder wenn mehr als zehn Meldungen anstehen, bleibt die Handy-Nachricht stehen. Auch hier gilt: Nachrichten an Gruppen und von vor diesem Update verschwinden nicht.
+Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst. Fertigmeldungen erscheinen unter Benachrichtigungen nur, wenn du im Panel unter „Einstellungen“ bei den Benachrichtigungen den Dienst „persistent_notification“ als Empfänger einträgst. Schließt du ihren Banner in der Karte oder im Panel mit „×“, verschwindet die Meldung auch dort und auf den Handys. Löschst du sie unter Benachrichtigungen oder wischst sie auf Android weg, schließt sich auch der Banner. Fällt der Banner von selbst weg, etwa nach einem Neustart von Home Assistant oder wenn mehr als zehn Meldungen anstehen, bleibt die Nachricht auf den Handys stehen. Unter Benachrichtigungen bleibt sie bis zum nächsten Neustart. Auch hier gilt: Nachrichten an Gruppen und von vor diesem Update verschwinden nicht.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -291,7 +291,7 @@ Standardprogramme, Programmwahl, Zeitlimit und Innenwiderstand
 
 Das Testende eines Akkutyps ist eine feste Grenze. Kein Programm entlädt einen Akku dieses Typs tiefer.
 
-Bis Version 1.5 gab es feste Werte je Akku. Sie werden nicht mehr verwendet. Nach dem Update meldet Home Assistant einmal, wie viele Akkus betroffen sind. Die Werte stehen unter „Akkutypen → Frühere Werte je Akku“, bis du die Liste löschst. Wer danach wieder Version 1.5 installiert, verliert diese Liste und die eigenen Programme. Den Rückweg bietet nur das Home-Assistant-Backup von vor dem Update.
+Bis Version 1.5 gab es feste Werte je Akku. Sie werden nicht mehr verwendet. Nach dem Update meldet Home Assistant einmal, wie viele Akkus betroffen sind. Die Werte stehen unter „Akkutypen → Frühere Werte je Akku“, bis du die Liste löschst. Dann verschwindet auch die Meldung in Home Assistant. Wer danach wieder Version 1.5 installiert, verliert diese Liste und die eigenen Programme. Den Rückweg bietet nur das Home-Assistant-Backup von vor dem Update.
 
 <a name="s023"></a>
 
@@ -422,7 +422,7 @@ Im Tab „Erinnerungen“ kannst du die gemeinsame Pause starten, um weitere sie
 
 Direkt unter einem einzelnen Hinweis verschieben „Morgen erinnern“ und „In 7 Tagen erinnern“ nur diesen Hinweis. Eine gemeinsame Pause hat Vorrang. Ein späterer Einzeltermin bleibt erhalten.
 
-„Löschen“ entfernt einen einzelnen Hinweis, bis sein Anlass neu entsteht. Bei Lagerung und Kapazitätstest beginnt die Frist ab heute neu, als wäre geprüft worden. Ein schwacher Akku meldet sich erst wieder, wenn sich seine Bewertung ändert.
+„Löschen“ entfernt einen einzelnen Hinweis, bis sein Anlass neu entsteht. Bei Lagerung und Kapazitätstest beginnt die Frist ab heute neu, als wäre geprüft worden. Ein schwacher Akku meldet sich erst wieder, wenn sich seine Bewertung ändert. Sind alle Hinweise einer Pflege-Nachricht gelöscht oder erledigt, etwa weil der Akku getestet, geladen oder entfernt wurde, verschwindet sie meist innerhalb einer Minute auch auf den Handys und unter Benachrichtigungen. Löschst du dort nur die Nachricht, bleiben die Hinweise im Tab „Erinnerungen“ offen.
 
 <a name="kapitel-7"></a>
 <a name="c07"></a>

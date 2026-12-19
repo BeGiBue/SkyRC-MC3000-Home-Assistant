@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 1.7.0
+# SkyRC MC3000 · User guide · 1.7.1
 
 [Back to the project](../README.md)
 
@@ -132,7 +132,7 @@ The starting charge of a NiMH cell is unknown. The latest time (“by”) is bas
 
 In the card or the “Charger” tab, select the number of a running or paused slot to enter stop mode. Select more slots or tap “All”. If only running slots are available, you can select “All” directly.
 
-Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. You can also stop one slot from its details. Check the slot status on the charger afterwards. In the start preview, “Cancel” only discards the planned action. Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again. Error alerts also appear under Notifications in Home Assistant and as a phone notification. Acknowledging one place clears the others. Swiping away a phone notification acknowledges the alert only on Android, because the iPhone does not report it. Tapping “Turn off charger” in the notification acknowledges it on the iPhone too. Notifications sent through a group of notify services and notifications from before this update are not removed when you acknowledge. Completion alerts do not appear under Notifications. If you close their banner in the card or panel with “×”, the phone notification disappears too. If the banner goes away on its own, for example after a Home Assistant restart or when more than ten alerts are waiting, the phone notification stays. Here too, notifications sent through a group and from before this update are not removed.
+Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. You can also stop one slot from its details. Check the slot status on the charger afterwards. In the start preview, “Cancel” only discards the planned action. Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again. Error alerts also appear under Notifications in Home Assistant and as a phone notification. Acknowledging one place clears the others. Swiping away a phone notification acknowledges the alert only on Android, because the iPhone does not report it. Tapping “Turn off charger” in the notification acknowledges it on the iPhone too. Notifications sent through a group of notify services and notifications from before this update are not removed when you acknowledge. Completion alerts appear under Notifications only if you add the “persistent_notification” service as a recipient in the panel under “Settings”. If you close their banner in the card or panel with “×”, the alert disappears there and on the phones too. If you delete it under Notifications or swipe it away on Android, the banner closes as well. If the banner goes away on its own, for example after a Home Assistant restart or when more than ten alerts are waiting, the alert stays on the phones. Under Notifications it stays until the next restart. Here too, notifications sent through a group and from before this update are not removed.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -291,7 +291,7 @@ Under “Programs & rules”, open the battery chemistry. This is where the stan
 
 The discharge cutoff of a battery type is a fixed limit. No program discharges a battery of that type any deeper.
 
-Up to version 1.5 you could set fixed values for each battery. They are no longer used. After the update, Home Assistant reports once how many batteries are affected. The values are listed under “Battery types → Former values per battery” until you delete the list. Installing version 1.5 again afterwards loses this list and your own programs. The only way back is the Home Assistant backup from before the update.
+Up to version 1.5 you could set fixed values for each battery. They are no longer used. After the update, Home Assistant reports once how many batteries are affected. The values are listed under “Battery types → Former values per battery” until you delete the list. The notice in Home Assistant then disappears too. Installing version 1.5 again afterwards loses this list and your own programs. The only way back is the Home Assistant backup from before the update.
 
 <a name="s023"></a>
 
@@ -422,7 +422,7 @@ Under “Reminders”, start the shared pause, extend it by another seven days o
 
 Below an individual reminder, “Remind me tomorrow” and “Remind me in 7 days” postpone only that item. A shared pause takes precedence. A later individual reminder date is preserved.
 
-“Delete” removes a single notice until its cause arises again. For storage and capacity test reminders, the interval restarts today as if checked. A weak battery reappears only when its rating changes.
+“Delete” removes a single notice until its cause arises again. For storage and capacity test reminders, the interval restarts today as if checked. A weak battery reappears only when its rating changes. Once every notice of a care message is deleted or resolved, for example because the battery was tested, charged or removed, the message disappears on the phones and under Notifications usually within a minute. If you delete only the message there, the notices stay open in the “Reminders” tab.
 
 <a name="kapitel-7"></a>
 <a name="c07"></a>

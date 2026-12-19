@@ -93,6 +93,9 @@ async def test_pause_all_restart_and_expiry(hass, setup):
     mgr.delete_cells(["AA01"])
     mgr.care.dispatch(now+timedelta(days=7))
     await hass.async_block_till_done()
+    # deleting AA01 removed the old summary from the phone (decision 19.12.2026)
+    assert first[1].data["message"] == "clear_notification"
+    first = [c for c in first if c.data["message"] != "clear_notification"]
     assert len(first)==len(second)==2
     assert "AA02" in first[-1].data["message"] and "AA01" not in first[-1].data["message"]
     assert not mgr.care.panel()["pause"]
@@ -226,3 +229,61 @@ async def test_push_preview(hass, setup, hass_ws_client, group, label):
     assert before == mgr.data
     await ws.send_json(dict(id=2, type=f"{DOMAIN}/push_test", group=group, targets=[]))
     assert not (await ws.receive_json())["success"]
+
+
+async def test_deleted_reminders_remove_summary(hass, setup):
+    """Once every reminder of a summary is deleted, phones and bell lose it too (19.12.2026)."""
+    from homeassistant.components import persistent_notification as pn
+    from homeassistant.setup import async_setup_component
+    await async_setup_component(hass, "notify", {})
+    mgr = setup.runtime_data
+    phone = async_mock_service(hass, "notify", "mobile_app_test")
+    mgr.save_config(None, {"reminder_targets": ["mobile_app_test", "persistent_notification"]})
+    mgr.create_series("AA", 2, 1, 1900)
+    for c in mgr.data["cells"].values():
+        c["created"] = 1
+    mgr.care.dispatch(care.dt_util.now())
+    await hass.async_block_till_done()
+    tag = phone[0].data["data"]["tag"]
+    assert tag.startswith(f"{DOMAIN}_care_") and tag in pn._async_get_or_create_notifications(hass)
+    keys = [x["key"] for x in mgr.reminders()]
+    mgr.care.done(keys[0])
+    await hass.async_block_till_done()
+    assert len(phone) == 1 and tag in pn._async_get_or_create_notifications(hass)  # one still open
+    mgr.care.done(keys[1])
+    await hass.async_block_till_done()
+    assert phone[-1].data == {"message": "clear_notification", "data": {"tag": tag}}
+    assert tag not in pn._async_get_or_create_notifications(hass)
+    assert mgr.care.state["pushes"] == []
+
+
+
+async def test_damaged_push_list_does_not_block_delete(hass, setup):
+    mgr = setup.runtime_data
+    mgr.create_series("AA", 1, 1, 1900)
+    mgr.data["cells"]["AA01"]["created"] = 1
+    mgr.care.state["pushes"] = [None, {"tag": "x"}, {"tag": "y", "keys": 5}, {"tag": "z", "keys": [[1], None]}]
+    mgr.care.done(mgr.reminders()[0]["key"])
+    assert mgr.care.state["pushes"] == []
+    mgr.care.state["pushes"] = "kaputt"
+    mgr.care._clear_done_pushes()
+    assert mgr.care.state["pushes"] == []
+
+
+
+async def test_summary_goes_when_notices_resolve_themselves(hass, setup):
+    """A notice that went away on its own also removes the summary (19.12.2026)."""
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    mgr = setup.runtime_data
+    phone = async_mock_service(hass, "notify", "mobile_app_test")
+    mgr.save_config(None, {"reminder_targets": ["mobile_app_test"]})
+    mgr.create_series("AA", 1, 1, 1900)
+    mgr.data["cells"]["AA01"]["created"] = 1
+    mgr.care.dispatch(care.dt_util.now())
+    await hass.async_block_till_done()
+    tag = phone[0].data["data"]["tag"]
+    mgr.delete_cells(["AA01"])
+    async_fire_time_changed(hass, care.dt_util.utcnow() + timedelta(seconds=31))
+    await hass.async_block_till_done()
+    assert phone[-1].data == {"message": "clear_notification", "data": {"tag": tag}}
+    assert mgr.care.state["pushes"] == []

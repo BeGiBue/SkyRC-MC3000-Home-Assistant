@@ -7,11 +7,11 @@ from uuid import uuid4
 
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
 from homeassistant.core import callback
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
 from . import rules
-from .const import EVENT_REMINDER
+from .const import DOMAIN, EVENT_REMINDER
 
 DEFAULTS = {
     "eneloop": {"test": 365, "charges": 20},
@@ -84,6 +84,7 @@ class Care:
         self.mgr = manager
         self.hass = manager.hass
         self.cancel = None
+        self.later_check = None
         self.listeners = []
 
     @property
@@ -101,7 +102,23 @@ class Care:
         ]
         self.schedule()
 
+    def changed(self):
+        """Something changed: look at the sent summaries within 30 s (at most twice a minute)."""
+        if self.later_check or self.mgr.closed or not self.state.get("pushes"):
+            return
+
+        @callback
+        def _check(_now):
+            self.later_check = None
+            if not self.mgr.closed and self._clear_done_pushes():
+                self.mgr.save()
+
+        self.later_check = async_call_later(self.hass, 30, _check)
+
     def stop(self):
+        if self.later_check:
+            self.later_check()
+            self.later_check = None
         for unsubscribe in self.listeners:
             unsubscribe()
         self.listeners.clear()
@@ -172,8 +189,28 @@ class Care:
             raise ValueError("Dieser Hinweis ist nicht mehr offen.")
         self.mgr.reminder_done(key)
         self.state.get("later", {}).pop(key, None)
+        self._clear_done_pushes()
         self.state["revision"] = uuid4().hex
         self.mgr.save()
+
+    def _clear_done_pushes(self):
+        """Remove the summary on phones and at the bell once all of its reminders are deleted."""
+        open_keys = {x["key"] for x in self.mgr.reminders()}
+        busy = set(self.mgr.active_cells())  # a battery in use keeps its notice
+        keep = []
+        pushes = self.state.get("pushes")
+        for push in pushes if isinstance(pushes, list) else []:
+            if not isinstance(push, dict) or not isinstance(push.get("tag"), str):
+                continue
+            keys = [k for k in push.get("keys") or [] if isinstance(k, str)] if isinstance(push.get("keys"), list) else []
+            if any(k in open_keys or k.partition(":")[2] in busy for k in keys):
+                keep.append(push)
+            else:
+                self.mgr._dismiss_bell(push["tag"])
+                self.mgr._clear_push(push["tag"], "reminder_targets")
+        changed = keep != pushes
+        self.state["pushes"] = keep
+        return changed
 
     @callback
     def action(self, event):
@@ -193,6 +230,7 @@ class Care:
             return
         state["processed"] = stamp
         state.pop("token", None)
+        self._clear_done_pushes()  # notices that went away on their own
         self.mgr.save()
         if state.get("pause", "") > stamp:
             return
@@ -221,8 +259,15 @@ class Care:
         actions = [{"action": f"MC3000_CARE_{token}_{days}", "title": title}
                    for days, title in ((1, "Morgen erinnern"), (7, "7 Tage pausieren"))]
         targets = self.mgr.data["settings"]["reminder_targets"]
-        if self.mgr._send("Akkupflege", summary(due, self.mgr.t), list(dict.fromkeys(targets)), actions, urgent=False):
+        tag = f"{DOMAIN}_care_{token}"
+        if self.mgr._send("Akkupflege", summary(due, self.mgr.t), list(dict.fromkeys(targets)), actions,
+                          urgent=False, tag=tag):
             state["token"] = token
+            # remembered until every reminder in it is deleted; then the message goes too
+            pushes = state.get("pushes") if isinstance(state.get("pushes"), list) else []
+            state["pushes"] = pushes
+            pushes.append({"tag": tag, "keys": [item["key"] for item in due]})
+            del pushes[:-20]
             for item in due:
                 sent[item["key"]] = now.timestamp()
         else:

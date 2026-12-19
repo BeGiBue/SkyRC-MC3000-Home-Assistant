@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1
+
+- Im Panel gelöschte Meldungen verschwinden auch an der Glocke
+- Fertigmeldung an der Glocke oder auf Android gelöscht: Banner in der Karte schließt sich
+- Fehlermeldungen an der Glocke nicht mehr doppelt
+- Pflege-Nachricht verschwindet an Glocke und Handys, wenn alle ihre Hinweise gelöscht oder erledigt sind
+
 ## 1.7.0
 
 - Gelöschte Fertigmeldung verschwindet auch auf den Handys

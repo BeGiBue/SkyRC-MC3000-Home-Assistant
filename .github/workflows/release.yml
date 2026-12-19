@@ -31,7 +31,7 @@ jobs:
       new: ${{ steps.v.outputs.new }}
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,7 +76,7 @@ jobs:
     if: needs.version.outputs.new == 'true' && needs.checks.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build zip
         run: |
           cd custom_components/skyrc_mc3000

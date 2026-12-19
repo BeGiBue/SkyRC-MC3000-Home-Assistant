@@ -320,6 +320,7 @@ class MC3000Manager:
 
     def override_backup_clear(self) -> None:
         self.data.pop("override_backup", None)
+        self._dismiss_bell(f"{DOMAIN}_override_backup")  # the note at the bell is done with the list
         self._save()
         self._notify_listeners()
 
@@ -546,6 +547,8 @@ class MC3000Manager:
 
     @callback
     def _notify_listeners(self) -> None:
+        if (care_ := getattr(self, "care", None)) is not None:
+            care_.changed()
         for cb in list(self._listeners):
             try:
                 cb()
@@ -1052,8 +1055,16 @@ class MC3000Manager:
     def _done_tag(banner_id: int) -> str:
         return f"{DOMAIN}_done_{banner_id}"
 
-    def _clear_push(self, tag: str) -> None:
-        for target in self.data["settings"]["notify_targets"]:
+    def _dismiss_bell(self, tag: str) -> None:
+        try:
+            from homeassistant.components import persistent_notification
+
+            persistent_notification.async_dismiss(self.hass, tag)
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("dismiss failed", exc_info=True)
+
+    def _clear_push(self, tag: str, group: str = "notify_targets") -> None:
+        for target in self.data["settings"][group]:
             svc = target.removeprefix("notify.")
             if svc.startswith("mobile_app_") and self.hass.services.has_service("notify", svc):
                 self.hass.async_create_task(self.hass.services.async_call(
@@ -1077,12 +1088,7 @@ class MC3000Manager:
     def _clear_error_elsewhere(self, banner_id: int, skip: str | None = None) -> None:
         tag = self._error_tag(banner_id)
         if skip != "bell":
-            try:
-                from homeassistant.components import persistent_notification
-
-                persistent_notification.async_dismiss(self.hass, tag)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("dismiss failed", exc_info=True)
+            self._dismiss_bell(tag)
         if skip != "push":
             self._clear_push(tag)
 
@@ -1096,7 +1102,7 @@ class MC3000Manager:
     def _start_error_sync(self) -> None:
         prefix = f"{DOMAIN}_error_"
 
-        def _from_tag(tag: Any) -> int | None:
+        def _from_tag(tag: Any, prefix: str = prefix) -> int | None:
             tag = str(tag or "")
             return int(tag.removeprefix(prefix)) if tag.startswith(prefix) and tag.removeprefix(prefix).isdigit() else None
 
@@ -1108,7 +1114,10 @@ class MC3000Manager:
                 if getattr(update_type, "value", update_type) != "removed":
                     return
                 for nid in notifications:
-                    if (bid := _from_tag(nid)) is not None:
+                    bid = _from_tag(nid)
+                    if bid is None:  # done messages reach the bell via a notify target
+                        bid = _from_tag(nid, f"{DOMAIN}_done_")
+                    if bid is not None:
                         self.dismiss_banner(bid, source="bell")
 
             self._error_unsubs.append(persistent_notification.async_register_callback(self.hass, _bell))
@@ -1117,7 +1126,11 @@ class MC3000Manager:
 
         @callback
         def _cleared(event: Any) -> None:  # Android reports swiped pushes
-            if (bid := _from_tag(event.data.get("tag"))) is not None:
+            tag = event.data.get("tag")
+            bid = _from_tag(tag)
+            if bid is None:
+                bid = _from_tag(tag, f"{DOMAIN}_done_")
+            if bid is not None:
                 self.dismiss_banner(bid, source="push")
 
         @callback
@@ -1134,9 +1147,15 @@ class MC3000Manager:
 
     @callback
     def dismiss_banner(self, banner_id: int, source: str | None = None) -> None:
-        if any(b["id"] == banner_id and b["kind"] == "done" for b in self.banners):
-            self._clear_push(self._done_tag(banner_id))  # deleted in card or panel: gone on the phones too
+        done = any(b["id"] == banner_id and b["kind"] == "done" for b in self.banners)
+        # removed first: the bell reports our own dismiss right away
         self.banners = [b for b in self.banners if b["id"] != banner_id]
+        if done:
+            # deleted in card, panel or at the bell: gone everywhere else too (decisions 18./19.12.2026)
+            tag = self._done_tag(banner_id)
+            if source != "bell":
+                self._dismiss_bell(tag)
+            self._clear_push(tag)  # also other phones after a swipe on Android
         before = len(self.data["errors"])
         self.data["errors"] = [b for b in self.data["errors"] if b["id"] != banner_id]
         if len(self.data["errors"]) != before:
@@ -1209,6 +1228,11 @@ class MC3000Manager:
                         sep = " " if message.endswith(".") else " · "
                         call["message"] = f"{message}{sep}{hint}"
                 call["data"] = data
+            elif svc == "persistent_notification" and tag:
+                if tag.startswith(f"{DOMAIN}_error_"):
+                    continue  # errors are at the bell already, with their full text
+                # same id at the bell, so deleting it in one place deletes it everywhere
+                call["data"] = {"notification_id": tag}
             self.hass.async_create_task(
                 self.hass.services.async_call("notify", svc, call, blocking=False)
             )

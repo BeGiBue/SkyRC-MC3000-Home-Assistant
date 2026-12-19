@@ -1055,3 +1055,55 @@ def test_damaged_statistics_start_again():
     assert _stats({"since": "gestern", "counts": {"charge": 2, "x": "viel"}})["counts"] == {"charge": 2}
     assert isinstance(_stats({"since": "gestern", "counts": {}})["since"], int)
     assert _stats("kaputt")["counts"] == {}
+
+
+async def test_done_banner_synced_with_bell(hass, setup):
+    """Done messages sent to the bell are deleted in both directions (19.12.2026)."""
+    from homeassistant.components import persistent_notification as pn
+    from homeassistant.setup import async_setup_component
+    await async_setup_component(hass, "notify", {})
+    mgr = setup.runtime_data
+    mgr.data["settings"]["notify_targets"] = ["notify.persistent_notification"]
+    await _poll(hass, setup)
+    mgr.save_cell("AA01", {})
+    await _charge_done(hass, setup)
+    await hass.async_block_till_done()
+    done = [b for b in mgr.banners if b["kind"] == "done"][-1]
+    tag = f"skyrc_mc3000_done_{done['id']}"
+    assert tag in pn._async_get_or_create_notifications(hass)
+    phone = []
+    hass.services.async_register("notify", "mobile_app_phone", lambda call: phone.append(call.data))
+    mgr.data["settings"]["notify_targets"].append("notify.mobile_app_phone")
+    mgr.dismiss_banner(done["id"])  # card or panel
+    await hass.async_block_till_done()
+    assert tag not in pn._async_get_or_create_notifications(hass)
+    assert phone == [{"message": "clear_notification", "data": {"tag": tag}}]  # exactly once
+    # errors keep their full entry at the bell
+    eid = mgr._banner("error", "Schacht 1 (AA01): Überhitzt.")
+    mgr._send("Schacht 1: Überhitzt", "AA01", mgr.data["settings"]["notify_targets"], tag=mgr._error_tag(eid))
+    await hass.async_block_till_done()
+    entry = pn._async_get_or_create_notifications(hass)[mgr._error_tag(eid)]
+    assert entry["title"] == "SkyRC MC3000: Fehler" and "Überhitzt." in entry["message"]
+    # the other way: delete at the bell, the banner goes
+    bid = mgr._banner("done", "Schacht 1 (AA01) ist fertig.")
+    mgr._send("Akku fertig", "x", mgr.data["settings"]["notify_targets"], tag=mgr._done_tag(bid))
+    await hass.async_block_till_done()
+    pn.async_dismiss(hass, mgr._done_tag(bid))
+    await hass.async_block_till_done()
+    assert not any(b["id"] == bid for b in mgr.banners)
+    # Android reports a swiped push
+    bid = mgr._banner("done", "Schacht 1 (AA01) ist fertig.")
+    hass.bus.async_fire("mobile_app_notification_cleared", {"tag": mgr._done_tag(bid)})
+    await hass.async_block_till_done()
+    assert not any(b["id"] == bid for b in mgr.banners)
+
+
+async def test_backup_note_leaves_bell_with_list(hass, setup):
+    from homeassistant.components import persistent_notification as pn
+    mgr = setup.runtime_data
+    nid = "skyrc_mc3000_override_backup"
+    pn.async_create(hass, "x", notification_id=nid)
+    mgr.data["override_backup"] = {"ts": 1, "cells": {}}
+    mgr.override_backup_clear()
+    await hass.async_block_till_done()
+    assert nid not in pn._async_get_or_create_notifications(hass)
