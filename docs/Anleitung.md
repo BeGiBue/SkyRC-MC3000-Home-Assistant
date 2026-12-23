@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.7.1
+# SkyRC MC3000 · Bedienungsanleitung · 1.7.2
 
 [Zur Projektübersicht](../README.md)
 
@@ -20,6 +20,18 @@
 ## Erste Schritte
 
 Vom Einrichten bis zum ersten Start
+
+<a name="s054"></a>
+
+### Sicher laden
+
+Lege nur wiederaufladbare Akkus ein. Normale Batterien können beim Laden auslaufen oder platzen. Lade auf einer nicht brennbaren Unterlage und bleib in der Nähe. Lade keine Akkus mit Beulen, Rost, ausgelaufener Flüssigkeit oder beschädigter Hülle. Wird ein Akku ungewöhnlich heiß, riecht oder bläht sich auf, trenne den Strom, solange das gefahrlos möglich ist.
+
+Prüfe vor jedem Start, ob Akkunummer und Aufdruck zusammenpassen. Mit der falschen Akkuchemie kann ein Akku überladen werden und in Brand geraten. Die Spannung allein unterscheidet die Chemien nicht sicher.
+
+Tiefentladene Lithium-Akkus startet die Integration nicht. Unter ihrer Mindestspannung können sie innen beschädigt sein und beim Laden gefährlich werden. Gib solche Akkus im Zweifel bei einer Batteriesammelstelle ab.
+
+Die Integration prüft Grenzwerte und überwacht den Vorgang über Bluetooth. Fällt Home Assistant oder die Verbindung aus, arbeitet nur noch die Abschaltung des Ladegeräts selbst. Zeigt die Karte keine Verbindung, prüfe den Zustand am Gerät.
 
 <a name="s001"></a>
 
@@ -130,7 +142,7 @@ Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an d
 
 ### Stoppen und Meldungen bestätigen
 
-Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Einen einzelnen Vorgang kannst du auch in der Schachtdetailansicht stoppen. Prüfe anschließend den Schachtstatus am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
+Sind auf dem Handy die Details eines Schachts geöffnet, schließe sie zuerst. Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Prüfe anschließend den Schachtstatus am Gerät. Ist das Ladegerät gerade nicht erreichbar, merkt sich die Integration den Stopp und wiederholt ihn, sobald die Verbindung wieder steht. Das gilt nur für Vorgänge, die du in Home Assistant gestartet hast. Starte in dieser Zeit nichts direkt am Ladegerät, der Stopp würde auch das beenden. Muss es sofort sein, stoppe am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
 
 Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst. Fertigmeldungen erscheinen unter Benachrichtigungen nur, wenn du im Panel unter „Einstellungen“ bei den Benachrichtigungen den Dienst „persistent_notification“ als Empfänger einträgst. Schließt du ihren Banner in der Karte oder im Panel mit „×“, verschwindet die Meldung auch dort und auf den Handys. Löschst du sie unter Benachrichtigungen oder wischst sie auf Android weg, schließt sich auch der Banner. Fällt der Banner von selbst weg, etwa nach einem Neustart von Home Assistant oder wenn mehr als zehn Meldungen anstehen, bleibt die Nachricht auf den Handys stehen. Unter Benachrichtigungen bleibt sie bis zum nächsten Neustart. Auch hier gilt: Nachrichten an Gruppen und von vor diesem Update verschwinden nicht.
 
@@ -221,7 +233,7 @@ Neue Tests speichern die eingestellten Ströme, Spannungsgrenzen, Pausen und die
 
 ### Verlauf, Zyklen und Energie
 
-Die Übersicht zeigt die Zyklenzahl und die nächste Fälligkeit. Öffne einen Akku und tippe im Verlauf auf einen Messpunkt. Mit den Pfeilen wechselst du zwischen den Zeitpunkten. Über die beiden Schaltflächen blendest du die Messreihen einzeln ein und aus. Ein Ladevorgang zählt als Zyklus, wenn er mindestens 20 % der Nennkapazität nachlädt. Bei Zyklus, Break-in und Kapazitätstest zählt jede Ladung nach einer Entladung. Entladen zählt nicht.
+Die Übersicht zeigt die Zyklenzahl und die nächste Fälligkeit. Öffne einen Akku und tippe im Verlauf auf einen Messpunkt. Mit den Pfeilen wechselst du zwischen den Zeitpunkten. Über die beiden Schaltflächen blendest du die Messreihen einzeln ein und aus. Ein Ladevorgang zählt als Zyklus, wenn er mindestens 20 % der Nennkapazität nachlädt. Bei Zyklus, Break-in und Kapazitätstest zählt jede Ladung nach einer Entladung. Entladen zählt nicht, auch nicht auf Lagerspannung. Für die Fälligkeit des Kapazitätstests gilt dieselbe Grenze von 20 %.
 
 Links liest du die Kapazität in mAh ab. Die gestrichelte Linie zeigt die Nennkapazität. Geschätzte Testergebnisse sind gekennzeichnet. Die orangefarbenen Kreise zeigen den Innenwiderstand in mΩ auf der rechten Skala. Nach drei gültigen Messungen desselben Akkus erscheint der erste Median. Dafür zählt jeweils der mittlere der letzten drei Werte.
 
@@ -347,7 +359,7 @@ Der Faktor ist von 1,1 bis 3,0 einstellbar. Übersteigt das Ergebnis 1440 Minute
 
 ### Entladen, Zyklus und Break-in
 
-„Entladen“ entlädt einmal mit dem Teststrom bis zum Testende des Akkutyps, ohne eigenes Testende bis zum Entladeschluss der Akkuchemie. Danach ist der Akku leer. „Zuletzt geladen“ bleibt unverändert.
+„Entladen“ entlädt einmal mit dem Teststrom bis zum Testende des Akkutyps, ohne eigenes Testende bis zum Entladeschluss der Akkuchemie. Danach ist der Akku leer. Das zählt nicht als Ladung. Lade Lithium-Akkus danach bald wieder, mindestens auf Lagerspannung. Leer gelagert können sie tiefentladen und dauerhaft Schaden nehmen.
 
 „Zyklus“ lädt und entlädt im Wechsel. Unter „Programme & Regeln → Zyklus und Break-in“ wählst du Ablauf und Anzahl der Zyklen von 1 bis 99. Vorgabe ist Laden > Entladen > Laden mit 3 Zyklen. Der Lader setzt das Muster abwechselnd fort, aus 3 Zyklen werden sieben Schritte. Geladen wird mit dem schonenden Strom, entladen mit dem Teststrom. Zwischen den Schritten gilt die Pause des Kapazitätstests. Bei einem Eneloop AA dauert das rund 30 Stunden.
 
@@ -390,7 +402,7 @@ Fälligkeiten, offene Hinweise und Wiederholung
 
 ### Wann wird ein Test fällig?
 
-Öffne „Einstellungen → Benachrichtigungen“ und klappe unter „Pflege planen“ die Akkuchemie auf. Für Eneloop gilt ein Test nach 20 Ladungen oder 365 Tagen, je nachdem, was zuerst eintritt. Für klassische NiMH und NiCd sind es 10 Ladungen oder 365 Tage.
+Öffne „Einstellungen → Benachrichtigungen“ und klappe unter „Pflege planen“ die Akkuchemie auf. Für Eneloop gilt ein Test nach 20 Ladungen oder 365 Tagen, je nachdem, was zuerst eintritt. Für klassische NiMH und NiCd sind es 10 Ladungen oder 365 Tage. Es zählen nur Ladungen ab 20 % der Nennkapazität.
 
 Für NiZn, Li-Ion, LiHV, LiFePO₄ und Na-Ion sind 365 Tage voreingestellt, für LTO 730 Tage. Für RAM gibt es keinen Kapazitätstest. Die Frist beginnt mit dem letzten Test oder dem Anlegen des Akkus. Sind beide Fristen erreicht, erscheint nur ein Testhinweis.
 

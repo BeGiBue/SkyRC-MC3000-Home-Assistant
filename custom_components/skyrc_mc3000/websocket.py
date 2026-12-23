@@ -97,13 +97,13 @@ def ws_subscribe(hass, connection, msg):
 
 
 REQS = vol.Required("requests")
-REQ_SCHEMA = [
+REQ_SCHEMA = vol.All([
     {
         vol.Required("slot"): vol.All(int, vol.Range(min=0, max=3)),
         vol.Optional("cell"): vol.Any(None, str),
         vol.Optional("model"): vol.Any(None, str),
     }
-]
+], vol.Length(max=4))
 
 
 @websocket_api.websocket_command(

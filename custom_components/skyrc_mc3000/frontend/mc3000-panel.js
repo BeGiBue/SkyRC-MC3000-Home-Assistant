@@ -884,7 +884,7 @@ class MC3000Panel extends HTMLElement {
 
   _capacityText(c) {
     const pct = percent(c);
-    return pct.toLocaleString("de-DE",{maximumFractionDigits:1})+" %";
+    return pct.toLocaleString(LOC(),{maximumFractionDigits:1})+" %";
   }
 
   _status(c) {
@@ -1175,7 +1175,7 @@ class MC3000Panel extends HTMLElement {
         <label class="f">${esc(T("Nennkapazität (mAh)"))}<input type="number" step="10" min="0" data-s="nominal" value="${s.nominal ?? m.mah}"></label>
         <label class="f">${esc(T("Notiz (optional)"))}<input data-s="note" value="${esc(s.note || "")}" placeholder="${esc(T("z. B. gekauft 2023"))}"></label>
       </div>
-      <p class="muted">${T("Legt {range} an. Ströme werden aus der Kapazität berechnet und lassen sich danach je Akku ändern.").split("{range}").map(esc).join(`<span id="range">${esc(this._seriesRange())}</span>`)}</p>
+      <p class="muted">${T("Legt {range} an. Ströme werden aus der Kapazität berechnet und lassen sich danach im Akkutyp ändern.").split("{range}").map(esc).join(`<span id="range">${esc(this._seriesRange())}</span>`)}</p>
       <div class="bar"><button class="b p" data-a="series-save">${esc(T("Anlegen"))}</button><button class="b" data-a="series-cancel">${esc(T("Abbrechen"))}</button></div></div>`;
   }
 
@@ -1393,13 +1393,13 @@ class MC3000Panel extends HTMLElement {
     const root = this.shadowRoot;
     if (full || !root.querySelector("#preview-error")) return this._render();
     const updateError = (node, message) => {
-      node.textContent = message || "";
+      node.textContent = message ? M(message) : "";
       node.hidden = !message;
     };
     updateError(root.querySelector("#preview-error"), e.previewError);
     root.querySelectorAll("[data-sum]").forEach(node => {
       const info = e.preview?.[node.dataset.sum];
-      node.textContent = info ? (info.error || info.summary) : "";
+      node.textContent = info ? M(info.error || info.summary) : "";
     });
   }
 
@@ -1704,7 +1704,7 @@ class MC3000Panel extends HTMLElement {
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">${esc(T("Speichern"))}</button></div></div>
       ${this._unlabeledCard()}
       <div class="card"><h2>${esc(T("Messdaten"))}</h2>
-      <p class="muted">${esc(T("Gespeichert werden je Akku die Verläufe der letzten zwei Kapazitätstests und Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden."))}</p>
+      <p class="muted">${esc(T("Gespeichert werden je Akku die Verläufe der letzten fünf Kapazitätstests und zehn Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden."))}</p>
       <button class="b" data-a="curves-export">${esc(T("Messdaten herunterladen (JSON)"))}</button></div>
       <div class="card"><h2>${esc(T("Dashboard-Karte"))}</h2>
       <p class="muted">${esc(T("Im Dashboard „Karte hinzufügen“ und „SkyRC MC3000“ wählen. Titel und „Zurück zur Übersicht nach“ stellst du im Karteneditor ein, z. B. 15 Sekunden für das Küchen-Display. In YAML:"))}</p>

@@ -179,12 +179,10 @@ def _register_services(hass: HomeAssistant) -> None:
         for s in call.data["slots"]:
             try:
                 await mgr.stop(s - 1)
-            except HomeAssistantError:
-                failed.append(str(s))
+            except HomeAssistantError as err:
+                failed.append(str(err))
         if failed:
-            raise HomeAssistantError(
-                f"Schacht {', '.join(failed)} hat das Stoppen nicht bestätigt. Die Integration versucht es weiter."
-            )
+            raise HomeAssistantError(" ".join(failed))
 
     from homeassistant.core import SupportsResponse
 
@@ -194,7 +192,7 @@ def _register_services(hass: HomeAssistant) -> None:
         start,
         schema=vol.Schema(
             {
-                vol.Required("slots"): [slot],
+                vol.Required("slots"): vol.All([slot], vol.Length(min=1, max=4)),
                 vol.Required("action"): vol.In(["charge", "fast", "turbo", "storage", "test", "discharge", "cycle", "breakin"]),
                 vol.Optional("cells"): [cv.string],
                 vol.Optional("model"): cv.string,
@@ -207,5 +205,5 @@ def _register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         "stop",
         stop,
-        schema=vol.Schema({vol.Required("slots"): [slot], vol.Optional("entry_id"): cv.string}),
+        schema=vol.Schema({vol.Required("slots"): vol.All([slot], vol.Length(min=1, max=4)), vol.Optional("entry_id"): cv.string}),
     )

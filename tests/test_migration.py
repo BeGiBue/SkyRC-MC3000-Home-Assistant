@@ -95,7 +95,7 @@ async def test_switch_and_restore(hass, hass_storage, tmp_path, monkeypatch, fai
     cell = {"model": "AA", "capacity_mah": 2000, "ir": [52], "tests": [
         {"ts": 100, "estimated": True, "mah": 1800}], "cv_tail_min": [20],
         "history": [{"result": "done", "ir": 52, "ts": 100}, {"result": "error", "ts": 101}]}
-    old = {"cells": {"AA01": cell}, "sessions": {"0": {"model": "AA", "max_dis": 200}}}
+    old = {"cells": {"AA01": cell}, "sessions": {"0": {"model": "AA", "action": "test", "max_dis": 200}}}
     logs = {"AA01": {"tests": [{"ts": 100, "log": [[10, 1400, 100, 8, 1]]}]}}
     for store, payload in ((manager._store, old), (manager._curves_store, logs)):
         await store.async_save(payload)

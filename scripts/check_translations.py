@@ -26,7 +26,8 @@ INTEGRATION = ROOT / "custom_components" / "skyrc_mc3000"
 LANG_DIR = INTEGRATION / "frontend" / "lang"
 NAME = re.compile(r"\{(\w+)\}")
 # same rule as mc3000-i18n.js and i18n.py: translations are data, never markup
-UNSAFE = re.compile(r"""[<"'`]|javascript:""", re.IGNORECASE)
+UNSAFE = re.compile(r"""[<"'`]|javascript:|\]\(""", re.IGNORECASE)
+COMMAND = re.compile(r"\s*(?:clear_notification|clear_badge|delete_alert|remove_channel|request_location_update|command_\w+|update_\w+|tts)\s*", re.IGNORECASE)
 
 # _t("Text"), _t("Text", {...}, "Kontext") in JavaScript; t("Text") in Python
 JS_CALL = re.compile(r"""(?:\b_t|(?<![\w.])T|\bL\.t)\(\s*(["'])((?:\\.|(?!\1).)*)\1(?:\s*,\s*[^,()]*(?:\([^()]*\))?[^,()]*\s*,\s*(["'])(\w+)\3)?""")
@@ -86,6 +87,8 @@ def load() -> tuple[dict, dict[str, dict[str, str]], list[str]]:
                 errors.append(f"{code}: leere Übersetzung für „{key}“")
             elif UNSAFE.search(value):
                 errors.append(f"{code}: unzulässige Zeichen (< \" ' ` oder javascript:) in „{key}“, typografische Zeichen „“ ’ verwenden")
+            elif COMMAND.fullmatch(value):
+                errors.append(f"{code}: „{key}“ ist als Befehl an die Handy-App übersetzt")
             elif sorted(NAME.findall(key)) != sorted(NAME.findall(value)):
                 errors.append(f"{code}: Platzhalter passen nicht bei „{key}“")
             elif re.search(r"\}\s*\{", key) or len(NAME.findall(key)) > 8:

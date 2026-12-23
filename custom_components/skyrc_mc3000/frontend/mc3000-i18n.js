@@ -68,9 +68,16 @@ const MIN_FIXED = 6;
 // quotes („“ ’) and ">" as in C>D>C are fine: they cannot create markup.
 const UNSAFE = /[<"'`]|javascript:/i;
 const MAX_NAMES = 8;
+// texts the companion app treats as an order instead of a message
+const COMMAND = /^\s*(?:clear_notification|clear_badge|delete_alert|remove_channel|request_location_update|command_\w+|update_\w+|tts)\s*$/i;
+// Work limit for one message. Real ones need a small part of it; a file full of
+// vague templates runs into it and the message simply stays German.
+const MAX_TRIES = 20000;
+const MAX_MS = 500;
+class TooMuch extends Error {}
 export function safeEntry(key, value) {
   if (typeof key !== "string" || typeof value !== "string" || !value || key.length > 2000 || value.length > 2000) return false;
-  if (UNSAFE.test(value)) return false;
+  if (UNSAFE.test(value) || value.includes("](") || COMMAND.test(value)) return false;
   const names = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
   if (names(key) !== names(value)) return false;
   // "{a}{b}" or "{a} {b}" cannot be matched reliably and could make matching slow
@@ -142,6 +149,21 @@ export class Translator {
    * so nobody reads half a sentence in each language. */
   msg(text) {
     if (this.base || typeof text !== "string" || !text) return text;
+    this._tries = MAX_TRIES;
+    this._until = Date.now() + MAX_MS;
+    this._seen = new Map();
+    try {
+      return this._translate(text);
+    } catch (e) {
+      if (!(e instanceof TooMuch)) throw e;
+      console.warn("MC3000: Übersetzung abgebrochen, zu viele ungenaue Vorlagen in der Sprachdatei");
+      return text;
+    } finally {
+      this._seen = null;
+    }
+  }
+
+  _translate(text) {
     // several lines: each one on its own, all must succeed
     if (text.includes("\n")) {
       const lines = text.split("\n").map((l) => (l.trim() ? this._msgLine(l) : l));
@@ -157,16 +179,24 @@ export class Translator {
 
   // translated text, or null if some part has no translation
   _msg(text, depth, whole) {
+    const key = `${depth}|${whole}|${text}`;
+    if (!this._seen.has(key)) this._seen.set(key, this._find(text, depth, whole));
+    return this._seen.get(key);
+  }
+
+  _find(text, depth, whole) {
     const hit = this.map.get(text);
     if (hit !== undefined) return hit;
     if (depth > 4) return null;
     for (const tpl of this.templates) {
       if (whole && tpl.free && tpl.len < MIN_FIXED) continue;
+      if (--this._tries < 0 || Date.now() > this._until) throw new TooMuch();
       const m = tpl.re.exec(text);
       if (!m) continue;
       const args = {};
       let ok = true;
       tpl.names.forEach((n, i) => {
+        if (!ok) return;
         // {action} and {program} are program names: "Entladen" -> "Discharge", not the phase
         const prog = (n === "action" || n === "program") && this.map.get(`Programm|${m[i + 1]}`);
         const a = prog || this._arg(m[i + 1], depth + 1, SLOT[n]);
@@ -196,7 +226,7 @@ export class Translator {
     const one = this._msg(value, depth, false);
     if (one !== null) return one;
     if (value.includes(", ")) {
-      const parts = value.split(", ").map((p) => this._msg(p, depth, false));
+      const parts = value.split(", ").map((p) => this._msg(p, depth, false) ?? (this._looksGerman(p) ? null : num(p)));
       if (parts.every((p) => p !== null)) return parts.join(", ");
     }
     // German text without a translation: give up; names, codes and numbers stay
@@ -206,6 +236,8 @@ export class Translator {
 
   // "3 laufen noch" is German, "eneloop pro" or "AA01" is a name
   _looksGerman(value) {
+    // "AA01. Gestoppt" is a name plus another sentence
+    if (splitSentences(value).slice(1).some(([s]) => this.map.has(s))) return true;
     return value.split(/[\s,.;:()]+/).some((w) => /^[a-zäöüß]{3,}$/.test(w) && this.words.has(w));
   }
 

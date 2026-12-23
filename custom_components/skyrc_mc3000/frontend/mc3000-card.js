@@ -24,7 +24,6 @@ const clock = (ts, L) => {
   const t = d.toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit", hour12: false });
   return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString(L.locale, { weekday: "short" }).replace(".", "")} ${t}`;
 };
-const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
 const PHASES = {
   1: ["Laden", "var(--petrol)"],
   2: ["Entladen", "var(--amber)"],
@@ -153,31 +152,49 @@ function slotChart(o) {
   }
   g += line(col, Yr, rcolor, col === 3 ? 1.2 : 1.6);
   g += line(1, Yv, "var(--c-volt)", 2);
-  const meta = { L:o.L, rows, t0, t1, L, PW, TOP, PH, W, H, Yv, Yr, col, rcolor };
+  const meta = { tr: o.L, rows, t0, t1, L, PW, TOP, PH, W, H, Yv, Yr, col, rcolor };
   const html = `<svg data-chart="${o.id}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.label)}">${g}<g class="hov"></g></svg>`;
   return { html, meta };
 }
 // crosshair and values at one point in time
-function hoverMarkup(m, t) {
+function hoverMarkup(m, t, base) {
   let best = m.rows[0];
   for (const r of m.rows) if (Math.abs(r[0] - t) < Math.abs(best[0] - t)) best = r;
   const x = m.L + ((best[0] - m.t0) / (m.t1 - m.t0)) * m.PW;
   const lines = [
-    ["var(--c-volt)", `${m.L.t("Spannung")} ${volt(best[1], m.L)}`],
-    ["var(--c-amount)", `${m.L.t("Menge")} ${best[3]} mAh`],
-    ["var(--c-current)", `${m.L.t("Strom")} ${amp(best[2], m.L)}`],
+    ["var(--c-volt)", `${m.tr.t("Spannung")} ${volt(best[1], m.tr)}`],
+    ["var(--c-amount)", `${m.tr.t("Menge")} ${best[3]} mAh`],
+    ["var(--c-current)", `${m.tr.t("Strom")} ${amp(best[2], m.tr)}`],
   ];
   const bw = 150, bh = 22 + lines.length * 15;
   const bx = x + 10 + bw > m.L + m.PW ? x - 10 - bw : x + 10;
   let h = `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${m.TOP}" y2="${m.TOP + m.PH}" style="stroke:var(--ink);stroke-opacity:.6"/>`;
   h += `<circle cx="${x.toFixed(1)}" cy="${m.Yv(best[1]).toFixed(1)}" r="3.5" style="fill:var(--c-volt);stroke:var(--surface);stroke-width:1.5"/>`;
   h += `<circle cx="${x.toFixed(1)}" cy="${m.Yr(best[m.col]).toFixed(1)}" r="3.5" style="fill:${m.rcolor};stroke:var(--surface);stroke-width:1.5"/>`;
+  // solid base first, so the curves do not run through the numbers
+  h += `<rect x="${bx.toFixed(1)}" y="${m.TOP + 4}" width="${bw}" height="${bh}" rx="6" style="fill:${base}"/>`;
   h += `<rect x="${bx.toFixed(1)}" y="${m.TOP + 4}" width="${bw}" height="${bh}" rx="6" style="fill:var(--raised);stroke:var(--line)"/>`;
-  h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 20}" class="tx" style="fill:var(--muted)">${hhmm(best[0])} · ${m.L.t(PHASES[best[4]]?.[0] || "–")}</text>`;
+  h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 20}" class="tx" style="fill:var(--muted)">${hhmm(best[0])} · ${m.tr.t(PHASES[best[4]]?.[0] || "–")}</text>`;
   lines.forEach(([c, txt], k) => {
     h += `<text x="${(bx + 10).toFixed(1)}" y="${m.TOP + 36 + k * 15}" class="tx"><tspan style="fill:${c}">●</tspan> ${txt}</text>`;
   });
   return h;
+}
+// Text on top of other content must be readable on every theme: see-through
+// card colours (glass themes) get a solid base that fits the text colour.
+function solidColor(el) {
+  const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+  const rgba = (color) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "#808080";
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    return ctx.getImageData(0, 0, 1, 1).data;
+  };
+  const style = getComputedStyle(el);
+  if (rgba(style.backgroundColor)[3] === 255) return style.backgroundColor;
+  const [r, g, b] = rgba(style.color);
+  return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? "#1c1c1e" : "#ffffff";
 }
 const amp = (ma, L) => (ma == null ? "–" : L.fixed(ma / 1000, 2) + " A");
 // family colours from the theme (info, warning); always shown with a label
@@ -189,7 +206,7 @@ const STATUS_DE = { standby: "Bereit", charging: "Lädt", discharging: "Entlädt
 const CSS = `
 /* All colours come from the Home Assistant theme. */
 :host{display:block;height:100%}
-.dev{--surface:var(--ha-card-background,var(--card-background-color,#ffffff));--ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);
+.dev,dialog.cut{--surface:var(--ha-card-background,var(--card-background-color,#ffffff));--ink:var(--primary-text-color,#212121);--muted:var(--secondary-text-color,#727272);
   --raised:color-mix(in srgb,var(--ink) 6%,transparent);--line:color-mix(in srgb,var(--ink) 38%,transparent);
   --petrol:var(--primary-color,#03a9f4);--on-petrol:var(--text-primary-color,#ffffff);--petrol-text:var(--primary-color,#03a9f4);
   --water-text:var(--info-color,#039be5);--amber:var(--warning-color,#ffa600);--alarm:var(--error-color,#db4437);
@@ -659,12 +676,28 @@ class MC3000Card extends HTMLElement {
     });
   }
 
+  // Show the next step. A display error must never keep a command from being sent.
+  _showSafe(show) {
+    try {
+      show();
+    } catch (e) {
+      console.error("MC3000:", e);
+    }
+  }
+
   _drawHover() {
     this.shadowRoot?.querySelectorAll("svg[data-chart] g.hov").forEach((g) => (g.innerHTML = ""));
     const h = this._hov;
     const m = h && this._meta?.[h.id];
     const g = m && this.shadowRoot.querySelector(`svg[data-chart="${h.id}"] g.hov`);
-    if (g) g.innerHTML = hoverMarkup(m, h.t);
+    if (!g) return;
+    try {
+      g.innerHTML = hoverMarkup(m, h.t, solidColor(this._root));
+    } catch (e) {
+      // values at the pointer are an extra: never let them block the card
+      this._hov = null;
+      console.error("MC3000:", e);
+    }
   }
 
   // rows of one slot with absolute times: own samples, else the charger's voltage curve
@@ -780,7 +813,7 @@ class MC3000Card extends HTMLElement {
       try {
         const sent = this._ws("emergency", {action:unlock ? "unlock" : "cut",
           switch:pl.switch, revision:pl.emergency_revision, confirmed:true});
-        this._render();
+        this._showSafe(() => this._render());
         await sent;
       } catch (err) {
         this._emergencyError = err.message || this._t("Keine Antwort. Steckdose vor Ort prüfen.");
@@ -791,6 +824,7 @@ class MC3000Card extends HTMLElement {
     };
     window.addEventListener("resize", close);
     this.shadowRoot.appendChild(dialog);
+    dialog.style.background = solidColor(dialog);
     dialog.showModal();
     if (!separated()) {
       close();
@@ -802,7 +836,7 @@ class MC3000Card extends HTMLElement {
   _plugLine(st, split = false) {
     const pl = st.plug;
     if (!pl) return split ? { text: "", btn: "" } : "";
-    const num = (r) => `${r.value.toLocaleString(this._L.locale, { maximumFractionDigits: r.value < 10 ? 2 : r.value < 100 ? 1 : 0 })} ${esc(r.unit)}`;
+    const num = (r) => (typeof r.value !== "number") ? "–" : `${r.value.toLocaleString(this._L.locale, { maximumFractionDigits: r.value < 10 ? 2 : r.value < 100 ? 1 : 0 })} ${esc(r.unit)}`;
     const parts = [];
     if (pl.on !== false && pl.power) parts.push(num(pl.power));
     if (pl.energy) parts.push(num(pl.energy));
@@ -995,14 +1029,14 @@ class MC3000Card extends HTMLElement {
     }
     if (running.length) {
       if (!stopMode) h += `<p class="m">${this._t("Zum Stoppen laufende Schächte auswählen.")}</p>`;
-      h += `<button class="btn ghost" style="margin-top:10px;border-color:var(--alarm);color:var(--alarm)" data-a="stop-selected" ${stopping && this._state.connected ? "" : "disabled"}>${this._t("Stopp")}</button>`;
+      h += `<button class="btn ghost" style="margin-top:10px;border-color:var(--alarm);color:var(--alarm)" data-a="stop-selected" ${stopping ? "" : "disabled"}>${this._t("Stopp")}</button>`;
     }
     return h;
   }
 
   _stopConfirmation() {
     const v = this._view;
-    if (!this._state.connected || JSON.stringify(v.targets) !== JSON.stringify(this._stopTargets())) v.invalid = true;
+    if (JSON.stringify(v.targets) !== JSON.stringify(this._stopTargets())) v.invalid = true;
     const names = v.targets.map(t => String(t.slot + 1) + (t.cell ? " (" + esc(t.cell) + ")" : ""));
     return `<p class="h">${esc(this._t(names.length === 1 ? "Schacht {slots} wirklich stoppen?" : "Schächte {slots} wirklich stoppen?", { slots: names.join(", ") }))}</p>
       ${v.invalid ? `<p class="bad">${this._t("Verbindung oder Vorgang geändert. Bitte neu auswählen.")}</p>` : ""}
@@ -1155,11 +1189,6 @@ class MC3000Card extends HTMLElement {
     ];
     for (const [k, val] of rows) h += `<div class="row"><span class="m">${this._t(k)}</span><span>${esc(val)}</span></div>`;
     if (!infoOnly) h += this._charts(dv);
-    if (st.is_working || s.session) {
-      h += dv.confirmStop
-        ? `<div class="g" style="grid-template-columns:1fr 1fr;margin-top:14px"><button class="btn" style="background:var(--alarm);color:var(--on-petrol)" data-a="stopyes">${this._t("Wirklich stoppen")}</button><button class="btn ghost" data-a="stopno">${this._t("Nein")}</button></div>`
-        : `<button class="btn ghost" style="margin-top:14px;border-color:var(--alarm);color:var(--alarm)" data-a="stop">${this._t("Stoppen")}</button>`;
-    }
     return h + `</div>`;
   }
 
@@ -1228,23 +1257,24 @@ class MC3000Card extends HTMLElement {
       }
       case "stop-selected": {
         const targets = this._stopTargets();
-        if (!targets.length || !this._state.connected) return;
+        // also without a connection: the integration keeps the order and repeats it
+        if (!targets.length) return;
         return this._go({ name: "stop-confirm", targets });
       }
       case "stop-confirm": {
-        if (v.name !== "stop-confirm" || v.invalid || v.busy || !this._state.connected) return;
+        if (v.name !== "stop-confirm" || v.invalid || v.busy) return;
         if (JSON.stringify(v.targets) !== JSON.stringify(this._stopTargets())) return this._render();
         v.busy = true;
         this._stopSel = [];
         const pending = {name:"msg", lines:[]};
         this._stoppingSelected = true;
-        this._go(pending);
+        this._showSafe(() => this._go(pending));
         clearTimeout(this._timer);
         const lines = [];
         for (const target of v.targets) {
           const {slot, started, cell} = target;
           const current = this._runningSlots().find(s => s.slot === slot);
-          if (!this._state.connected || !current || current.session?.started !== started || current.session?.cell !== cell) {
+          if (!current || current.session?.started !== started || current.session?.cell !== cell) {
             lines.push({ok:false, text:`Schacht ${slot+1}: Zustand geändert. Bitte am Gerät prüfen.`});
             continue;
           }
@@ -1252,7 +1282,8 @@ class MC3000Card extends HTMLElement {
             await this._ws("stop", {slot});
             lines.push({ok:true, text:`Schacht ${slot+1} gestoppt.`});
           } catch (err) {
-            lines.push({ok:false, text:`Schacht ${slot+1}: ${err.message || err}`});
+            const text = String(err.message || err);
+            lines.push({ok:false, text:text.startsWith(`Schacht ${slot+1} `) ? text : `Schacht ${slot+1}: ${text}`});
           }
         }
         this._stoppingSelected = false;
@@ -1335,7 +1366,7 @@ class MC3000Card extends HTMLElement {
         v.busy = true;
         this._starting = v;
         clearTimeout(this._timer);
-        this._render();
+        this._showSafe(() => this._render());
         try {
           const res = await this._ws("start", { requests: v.requests, action: v.action });
           if (this._view !== v) return;
@@ -1351,6 +1382,7 @@ class MC3000Card extends HTMLElement {
         } finally {
           if (this._starting === v) this._starting = null;
         }
+        return;
       }
       case "detail": {
         const slot = Number(el.dataset.slot);
@@ -1362,22 +1394,6 @@ class MC3000Card extends HTMLElement {
       case "right":
         this._right = el.dataset.k;
         return this._render();
-      case "stop":
-        (this._wide ? this._fv : v).confirmStop = true;
-        return this._render();
-      case "stopno":
-        (this._wide ? this._fv : v).confirmStop = false;
-        return this._render();
-      case "stopyes": {
-        const dv = this._wide ? this._fv : v;
-        dv.confirmStop = false;
-        try {
-          await this._ws("stop", { slot: dv.slot });
-        } catch (err) {
-          return this._go({ name: "msg", lines: [{ ok: false, text: err.message }] });
-        }
-        return this._go({ name: "home" });
-      }
     }
   }
 }

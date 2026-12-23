@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -24,12 +25,19 @@ _NAME = re.compile(r"\{(\w+)\}")
 # ignored (same rule as mc3000-i18n.js).
 _UNSAFE = re.compile(r"""[<"'`]|javascript:""", re.IGNORECASE)
 MAX_NAMES = 8
+# Texts the companion app treats as an order instead of a message, and links
+# in the notification list: a translation must be neither.
+_COMMAND = re.compile(r"\s*(?:clear_notification|clear_badge|delete_alert|remove_channel|request_location_update|command_\w+|update_\w+|tts)\s*", re.IGNORECASE)
+
+
+def is_command(text: str) -> bool:
+    return bool(_COMMAND.fullmatch(text))
 
 
 def safe_entry(key: Any, value: Any) -> bool:
     if not isinstance(key, str) or not isinstance(value, str) or not value or len(key) > 2000 or len(value) > 2000:
         return False
-    if _UNSAFE.search(value):
+    if _UNSAFE.search(value) or "](" in value or is_command(value):
         return False
     if sorted(_NAME.findall(key)) != sorted(_NAME.findall(value)):
         return False
@@ -45,6 +53,14 @@ _SLOT = {
 }
 _MAX_FREE = 3
 _MIN_FIXED = 6
+# Work limit for one message. Real ones need a small part of it; a file full of
+# vague templates runs into it and the message simply stays German.
+_MAX_TRIES = 20000
+_MAX_SECONDS = 0.5
+
+
+class _TooMuch(Exception):
+    """A message needs more work than any real one."""
 _GERMAN_WORDS = set("und oder noch nicht ist sind wird werden laufen läuft lief liefen laden lädt bitte mit für bei von zu auf aus nach bis der die das den dem des ein eine einen kein keine schon wurde wurden hat haben kann muss soll gibt seit über unter jetzt nur auch".split())
 _SENTENCE = re.compile(r"[.!?]+(\s+)")
 
@@ -81,11 +97,24 @@ class Translator:
         """Finished German text (a stored message): translated completely or not at all."""
         if not self._entries or not text:
             return text
-        lines = [self._msg(line, 0, True) if line.strip() and len(line) <= 500 else (line if not line.strip() else None)
-                 for line in text.split("\n")]
+        self._tries, self._until, self._seen = _MAX_TRIES, time.monotonic() + _MAX_SECONDS, {}
+        try:
+            lines = [self._msg(line, 0, True) if line.strip() and len(line) <= 500 else (line if not line.strip() else None)
+                     for line in text.split("\n")]
+        except _TooMuch:
+            _LOGGER.warning("Übersetzung abgebrochen, zu viele ungenaue Vorlagen in der Sprachdatei")
+            return text
+        finally:
+            self._seen = {}
         return text if any(line is None for line in lines) else "\n".join(lines)
 
     def _msg(self, text: str, depth: int, whole: bool) -> str | None:
+        key = (text, depth, whole)
+        if key not in self._seen:
+            self._seen[key] = self._find(text, depth, whole)
+        return self._seen[key]
+
+    def _find(self, text: str, depth: int, whole: bool) -> str | None:
         if text in self._entries:
             return self._entries[text]
         if depth > 4:
@@ -93,6 +122,9 @@ class Translator:
         for rx, names, value, fixed, free in self._templates:
             if whole and free and fixed < _MIN_FIXED:
                 continue
+            self._tries -= 1
+            if self._tries < 0 or time.monotonic() > self._until:
+                raise _TooMuch
             m = rx.fullmatch(text)
             if not m:
                 continue
@@ -122,19 +154,28 @@ class Translator:
         return None
 
     def _arg(self, value: str, depth: int, typed: bool) -> str | None:
-        num = re.sub(r"(\d),(\d)", rf"\g<1>{self._decimal}\g<2>", value)
         if typed:
-            return num
+            return re.sub(r"(\d),(\d)", rf"\g<1>{self._decimal}\g<2>", value)
         one = self._msg(value, depth, False)
         if one is not None:
             return one
         if ", " in value:
-            parts = [self._msg(p, depth, False) for p in value.split(", ")]
+            parts = [self._part(p, depth) for p in value.split(", ")]
             if all(p is not None for p in parts):
                 return ", ".join(parts)
+        return self._keep(value)
+
+    def _part(self, value: str, depth: int) -> str | None:
+        out = self._msg(value, depth, False)
+        return self._keep(value) if out is None else out
+
+    def _keep(self, value: str) -> str | None:
+        """Names, codes and numbers stay; German text without a translation gives None."""
+        if any(x in self._entries for x in _SENTENCE.sub("\0", value).split("\0")[1:]):
+            return None  # "AA01. Gestoppt" is a name plus another sentence
         if any(re.fullmatch(r"[a-zäöüß]{3,}", w) and w in self._words for w in re.split(r"[\s,.;:()]+", value)):
-            return None  # German text without a translation; names, codes and numbers stay
-        return num
+            return None
+        return re.sub(r"(\d),(\d)", rf"\g<1>{self._decimal}\g<2>", value)
 
     @property
     def is_base(self) -> bool:

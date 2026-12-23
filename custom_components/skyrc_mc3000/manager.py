@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from . import care, device, health, i18n, nimh
+from . import care, clean, device, health, i18n, nimh
 from . import protocol as p
 from . import rules as r
 from .client import ChargerNotConnected, MC3000Client
@@ -63,6 +63,12 @@ START_TIMEOUT_S = 120
 LOST_NOTIFY_S = 120
 # wait before reading a slot back after STOP
 STOP_CHECK_S = 0.5
+# reads without an answer in a row until the link counts as lost and is rebuilt
+SILENT_LIMIT = 3
+# readings with a low current until a check made up after a restart is settled
+LATE_READS = 10
+# advice at the start, same wording as in the battery details
+LEVEL_WARNING = {"check": "Nachprüfung empfohlen", "limited": "Eingeschränkt verwendbar", "retire": "Ausmustern empfohlen"}
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "notify_targets": [],  # e.g. ["mobile_app_iphone_peter", "mobile_app_iphone_anna"]
@@ -169,6 +175,10 @@ class MC3000Manager:
         self._cancelled: set[int] = set()
         self._health_cache: dict[str, dict[str, dict[str, Any]]] = {}
         self.closed = False
+        self._flushed = False  # after the last write on unload nothing may follow
+        self._hurry = False
+        self._silent = 0  # reads in a row the charger did not answer
+        self._ended: dict[int, tuple[str, str]] = {}  # runs that ended while a start was still checked
         self.last_error: str | None = None
         self.last_connected_at: float | None = None
         self.last_reading_at: float | None = None
@@ -245,41 +255,58 @@ class MC3000Manager:
             "single_result": self._single_result,
             **({"curve_archive": state} if self._archive else {}),
             "cells": stored.get("cells", {}),
-            "rules": {**r.DEFAULT_RULES, **{k: v for k, v in stored.get("rules", {}).items() if k in r.DEFAULT_RULES}},
-            "settings": {**DEFAULT_SETTINGS, **stored.get("settings", {})},
-            "sessions": {int(k): v for k, v in stored.get("sessions", {}).items()},
+            "rules": clean.rules(stored.get("rules")),
+            "settings": clean.settings(stored.get("settings"), DEFAULT_SETTINGS),
+            "sessions": stored.get("sessions", {}),
             # finished runs without battery ID per program (decision 18.12.2026); the
             # old list of recent unlabeled charges ("unlabeled") is dropped
             "unlabeled_stats": _stats(stored.get("unlabeled_stats")),
-            "care": stored.get("care", {}),
-            "reminder_sent": stored.get("reminder_sent", {}),
+            "care": clean._dict(stored.get("care")),
+            "reminder_sent": clean._dict(stored.get("reminder_sent")),
             "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
             "flags": stored.get("flags", []),
-            "plug": stored.get("plug", {}),
+            "plug": clean._dict(stored.get("plug")),
             # error notices stay until confirmed in the card (also over restarts)
-            "errors": stored.get("errors", []),
+            "errors": clean.errors(stored.get("errors")),
             # last banner number, so a restart never reuses one (old pushes carry it)
-            "error_seq": stored.get("error_seq", 0),
+            "error_seq": stored["error_seq"] if type(stored.get("error_seq")) is int else 0,
+            # batteries and types that could not be used (see clean.py), kept as they were
+            **({"damaged": stored["damaged"]} if isinstance(stored.get("damaged"), dict) else {}),
             # former fixed values per battery (F13), kept unused until released
             **({"override_backup": stored["override_backup"]} if stored.get("override_backup") else {}),
         }
         settings = self.data["settings"]
         settings["care_intervals"] = care.intervals(settings)
         self._banner_seq = max([b.get("id", 0) for b in self.data["errors"]] + [self.data["error_seq"]])
-        # LiFePO4 was removed in 0.3.3 (it could not be told from Li-Ion by voltage)
-        self.data["types"] = [t for t in self.data["types"] if t.get("chem") in r.CHEM_BY_NAME]
+        good, bad = clean.types(self.data["types"])
+        self.data["types"] = good or [dict(t) for t in r.DEFAULT_TYPES]
+        if bad:
+            self._keep_damaged("types", {str(i): t for i, t in enumerate(bad)})
         for t in self.data["types"]:
             # old start value for generic 18650 (taken from the Samsung 30Q)
             if t.get("key") == "18" and t.get("label") == "18650 Li-Ion" and t.get("max_ma") == 3000:
                 t["max_ma"] = 1500
         r.set_models(self.data["types"])
-        self.data["cells"] = {k: c for k, c in self.data["cells"].items() if c.get("model") in r.MODELS}
-        self.data["sessions"] = {k: v for k, v in self.data["sessions"].items() if v.get("model") in r.MODELS}
+        self.data["cells"], bad_cells = clean.cells(self.data["cells"])
+        if bad_cells:
+            self._keep_damaged("cells", bad_cells)
+        self.data["sessions"] = clean.sessions(self.data["sessions"])
         for c in self.data["cells"].values():
             if c.get("ir") and not c.get("ir_ts") and self._single_result:
                 c["ir_ts"] = resistance_dates(c)
             c.pop("retired", None)  # feature removed
         self._backup_overrides()
+
+    def _keep_damaged(self, kind: str, entries: dict[str, Any]) -> None:
+        """Set unusable entries aside instead of deleting them without a word."""
+        _LOGGER.error("%s Einträge unter „%s“ sind beschädigt oder unbekannt und werden nicht verwendet: %s",
+                      len(entries), kind, ", ".join(entries))
+        kept = self.data.setdefault("damaged", {}).setdefault(kind, {})
+        for key, value in entries.items():
+            name, n = key, 2
+            while name in kept and kept[name] != value:
+                name, n = f"{key}#{n}", n + 1
+            kept[name] = value
 
     def _backup_overrides(self) -> None:
         """F13: fixed values per battery give way to programs per type. Move
@@ -328,6 +355,8 @@ class MC3000Manager:
         self._save()
 
     def _save(self) -> None:
+        if self._flushed:
+            return  # unloaded: a new instance owns the file now
         data = dict(self.data)
         data["sessions"] = {str(k): v for k, v in self.data["sessions"].items()}
         self._store.async_delay_save(lambda: data, 2)
@@ -371,7 +400,10 @@ class MC3000Manager:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         await self.client.disconnect()
-        await self.flush()
+        try:
+            await self.flush()
+        finally:
+            self._flushed = True
 
     @callback
     def wake(self) -> None:
@@ -496,6 +528,8 @@ class MC3000Manager:
             await self._save_main()
 
     async def _save_main(self):
+        if self._flushed:
+            return  # unloaded: a new instance owns the file now
         payload = deepcopy(self.data | {
             "sessions": {str(k): v for k, v in self.data["sessions"].items()}
         })
@@ -557,7 +591,8 @@ class MC3000Manager:
 
     @property
     def connected(self) -> bool:
-        return self.client.connected
+        """Linked and answering. A silent link does not count (M1, 1.7.2)."""
+        return self.client.connected and self._silent < SILENT_LIMIT
 
     # ------------------------------------------------------------ poll loop
 
@@ -589,7 +624,8 @@ class MC3000Manager:
                     except TimeoutError:
                         pass
                 await self.poll_once()
-                delay = POLL_INTERVAL_S
+                delay = 0.1 if self._hurry else POLL_INTERVAL_S
+                self._hurry = False
             except (ChargerNotConnected, TimeoutError, Exception) as err:  # noqa: BLE001
                 if not isinstance(err, (ChargerNotConnected, TimeoutError)):
                     _LOGGER.debug("Poll error", exc_info=True)
@@ -602,7 +638,9 @@ class MC3000Manager:
                     reason = "Kommunikation mit dem Lader fehlgeschlagen"
                 self.diagnostic_events.append((time.time(), reason, None))
                 self.last_error = str(err) or err.__class__.__name__
-                if isinstance(err, TimeoutError) and self.client.connected:
+                if isinstance(err, TimeoutError):
+                    self._silent += 1
+                if isinstance(err, TimeoutError) and self.client.connected and self._silent < SILENT_LIMIT:
                     delay = POLL_INTERVAL_S
                 else:
                     await self.client.disconnect()
@@ -648,8 +686,14 @@ class MC3000Manager:
                     self._record_end(slot, sess, "stopped")
                 _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
                 self._save()
+        failed: list[TimeoutError] = []
         for slot in SLOTS:
-            st = await self.client.get_status(slot)
+            try:
+                st = await self.client.get_status(slot)
+            except TimeoutError as err:
+                failed.append(err)
+                continue  # one mute slot must not hide the others
+            self._silent = 0  # any answer proves the link works
             prev = self.statuses.get(slot)
             self.statuses[slot] = st
             self.last_reading_at = time.time()
@@ -657,6 +701,9 @@ class MC3000Manager:
                 reason = p.ERROR_TEXT_DE.get(st.status_text, "Unbekannter Gerätefehler")
                 self.diagnostic_events.append((self.last_reading_at, reason, slot + 1))
             self._track(slot, prev, st)
+        if failed:
+            self._notify_listeners()
+            raise failed[0]
         self.predictor.update()
         self.poll_seq += 1
         self.plug.check()
@@ -679,6 +726,16 @@ class MC3000Manager:
         if not sess or sess.get("stop_pending"):
             return
         now = _now()
+        if sess.get("unverified") and st.is_working and not self._start_lock.locked():
+            # Home Assistant went down before the start was checked: do it now
+            reason, settled = self._late_check(sess, st)
+            if reason:
+                self._stop_mismatch(slot, sess, reason)
+                return
+            if settled:
+                sess.pop("unverified")
+                sess.pop("late_reads", None)
+                self._save()
         if not sess.get("seen_working") and not st.is_working:
             # Not running yet: an error or DONE now is the previous run's
             # status. Verification after START decides; drop a session
@@ -741,6 +798,40 @@ class MC3000Manager:
         if changed or now - sess.get("saved", 0) > SESSION_SAVE_S:
             sess["saved"] = now
             self._save()
+
+    def _late_check(self, sess: dict[str, Any], st: p.SlotStatus) -> tuple[str | None, bool]:
+        """Does the slot run the program of the session? (reason to stop, settled)
+
+        A low current is no fault here, the run may already be in its last
+        phase. But it may also still ramp up, so it is watched for a while.
+        """
+        params, model = sess.get("params") or {}, r.MODELS[sess["model"]]
+        lo, hi = r.chemistry_of(model).running_window
+        if st.chem != params.get("chem", st.chem) or st.mode != params.get("mode", st.mode):
+            return "Lader hat das Programm nicht übernommen", True
+        discharging = st.status == p.STATUS_DISCHARGE
+        # a discharge may rightly end below the window of a charge
+        if st.voltage_mv > hi or (st.voltage_mv < lo and not discharging):
+            return r.voltage_reason(st.voltage_mv, model), True
+        if st.status == p.STATUS_PAUSE:
+            return None, False  # no current to compare yet
+        want = params.get("discharge_ma" if discharging else "charge_ma")
+        verdict = _current_verdict(model.chemistry, st, int(want), False) if want else "ok"
+        if verdict == "high":
+            return f"Lader hat das Profil nicht übernommen: {st.current_ma} mA statt {want} mA", True
+        sess["late_reads"] = int(sess.get("late_reads", 0)) + 1
+        return None, verdict == "ok" or sess["late_reads"] >= LATE_READS
+
+    def _stop_mismatch(self, slot: int, sess: dict[str, Any], reason: str) -> None:
+        """Wrong program found after a restart: stop it (the poll loop repeats
+        the stop until the charger confirms) and say so."""
+        sess["stop_pending"] = True
+        self._save()
+        label = sess.get("cell") or r.MODELS[sess["model"]].label
+        bid = self._banner("error", f"Schacht {slot + 1} ({label}): {reason}. Wird gestoppt, bitte am Lader prüfen.")
+        self._send(f"Schacht {slot + 1}: Wird gestoppt", f"{label} · {reason}. Bitte am Lader prüfen.", self.data["settings"]["notify_targets"],
+                   tag=self._error_tag(bid))
+        self._hurry = True  # stop in the next moment, not after the usual pause
 
     def _mark_cv(self, sess: dict[str, Any], st: p.SlotStatus, now: float) -> None:
         """Note when a Li-Ion charge enters the constant voltage phase."""
@@ -871,6 +962,9 @@ class MC3000Manager:
         aborted: bool = False,
     ) -> None:
         self.data["sessions"].pop(slot, None)
+        if self._start_lock.locked():
+            self._ended[slot] = ("error" if error else "aborted" if aborted else "done",
+                                 p.ERROR_TEXT_DE.get(st.status_text, p.ERROR_TEXT_DE["error"]) if error else "")
         self._log_sample(sess, st, _now(), force=True)
         self._keep_log(slot, sess)
         now = time.time()
@@ -883,6 +977,10 @@ class MC3000Manager:
         test_ok = False
         estimated = False
         charged = sess.get("max_chg") or (st.capacity_mah if st.status == p.STATUS_DONE else 0)
+        if not sess.get("max_chg") and (action == r.ACTION_DISCHARGE or (action == r.ACTION_STORAGE and sess.get("max_dis"))):
+            charged = 0  # the counter shows what was taken out
+        if action == r.ACTION_STORAGE:
+            discharged = sess.get("max_dis")
         if action in (r.ACTION_DISCHARGE, r.ACTION_CYCLE, r.ACTION_BREAKIN):
             discharged = sess.get("max_dis")  # shown in the history, no test
         if action == r.ACTION_TEST:
@@ -920,9 +1018,10 @@ class MC3000Manager:
             self._save_result(cell, entry)
             if result == "done":
                 self._health_cache.pop(cell["model"], None)
-                cell["cycles"] = int(cell.get("cycles", 0)) + r.charge_cycles(
+                cycles = r.charge_cycles(
                     action, sess.get("params") or {}, int(charged or 0),
                     int(cell.get("nominal_mah") or cell.get("capacity_mah") or 0))
+                cell["cycles"] = int(cell.get("cycles", 0)) + cycles
                 emptied = r.ends_empty(action, sess.get("params") or {})
                 if not emptied:
                     cell["last_charge_ts"] = now
@@ -953,7 +1052,10 @@ class MC3000Manager:
                     cell["charges_since_test"] = 0
                     self._keep_curve(code, "tests", sess, cell, now)
                 elif action not in (r.ACTION_TEST, r.ACTION_DISCHARGE, r.ACTION_BREAKIN):
-                    cell["charges_since_test"] = int(cell.get("charges_since_test", 0)) + 1
+                    nominal = int(cell.get("nominal_mah") or cell.get("capacity_mah") or 0)
+                    # short top-ups count for neither (decision 23.12.2026)
+                    if cycles or int(charged or 0) >= r.CYCLE_COUNT_SHARE * max(1, nominal):
+                        cell["charges_since_test"] = int(cell.get("charges_since_test", 0)) + 1
                     if action in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO):
                         self._keep_curve(code, "charges", sess, cell, now)
         self._save()
@@ -1205,6 +1307,8 @@ class MC3000Manager:
         url = self.data["settings"].get("notify_url") or "/mc3000"
         # texts are German in the code; pushes follow the system language
         title, message = self.t.msg(title), self.t.msg(message)
+        if i18n.is_command(message):
+            message += "."  # a battery type of that name must not control the phone
         hint = self.t.msg(hint) if hint else hint
         if actions:
             actions = [{**a, "title": self.t.msg(a["title"])} for a in actions]
@@ -1268,6 +1372,12 @@ class MC3000Manager:
                 pl.reason = self.chem_off_reason(m)
                 continue
             if pl.ok and m is not None:
+                cell = self.data["cells"].get(pl.cell) if pl.cell else None
+                if cell is not None and (advice := LEVEL_WARNING.get(self._level(pl.cell, cell))):
+                    h = self._health(pl.cell, cell)
+                    # the share only when it is the reason; a high resistance shows none
+                    pct = h["health_pct"] if "capacity" in h["weak_reasons"] else None
+                    pl.warnings.append(f"{pl.cell}: {advice}{f' ({pct} %)' if pct is not None else ''}.")
                 warn = self._overlap_warning(pl.slot, m, pl.cell)
                 if warn:
                     pl.warnings.insert(0, warn)
@@ -1298,6 +1408,7 @@ class MC3000Manager:
                 if self.plug.is_off or self.plug.switching_off:
                     raise HomeAssistantError("Das Ladegerät ist an der Steckdose ausgeschaltet.")
                 self._cancelled.clear()
+                self._ended.clear()
                 try:
                     return await self._start(requests, action, extra)
                 finally:
@@ -1348,6 +1459,7 @@ class MC3000Manager:
                 "action": action,
                 "label": pl.label,  # own program name (F13)
                 "started": time.time(),
+                "unverified": True,  # until the live values were compared
                 "params": pl.params.to_dict(),
                 **({"test_factors": test_factors} if test_factors else {}),
                 "energy_start": self.plug.energy_wh(),
@@ -1425,14 +1537,23 @@ class MC3000Manager:
                     pending.discard(slot)
                     res.update(ok=False, reason="Notabschaltung")
                     continue
+                if slot not in self._cancelled and slot not in self.data["sessions"] and slot in self._ended:
+                    # over within seconds, seen by the poll loop: give the real result
+                    pending.discard(slot)
+                    how, why = self._ended[slot]
+                    if how != "done":
+                        res.update(ok=False, reason=why or "Vorgang wurde am Lader beendet")
+                        # "empty" or an error may be a wrong reading while it still charges
+                        if not await self._stop_slot(slot):
+                            self._remember_stop(slot, pl)
+                    continue
                 if slot in self._cancelled or slot not in self.data["sessions"]:
                     # stopped by the user meanwhile: make sure it really stops
                     pending.discard(slot)
                     res["ok"] = False
                     res["reason"] = "Gestoppt"
                     if not await self._stop_slot(slot):
-                        self.data["sessions"].setdefault(slot, {"model": pl.model, "action": pl.action, "started": time.time(), "params": pl.params.to_dict()})["stop_pending"] = True
-                        self._save()
+                        self._remember_stop(slot, pl)
                     continue
                 try:
                     st = await self.client.get_status(slot)
@@ -1484,11 +1605,19 @@ class MC3000Manager:
                     continue
                 sess = self.data["sessions"].get(slot)
                 if sess is not None:
+                    sess.pop("unverified", None)
                     sess["seen_working"] = True
                     sess["last_seen"] = _now()
                     sess["last_status"] = st.status
             if not pending:
                 break
+
+    def _remember_stop(self, slot: int, pl: r.SlotPlan) -> None:
+        """Unconfirmed stop of a run without a session: the poll loop repeats it."""
+        self.data["sessions"].setdefault(slot, {
+            "model": pl.model, "action": pl.action, "started": time.time(), "params": pl.params.to_dict(),
+        })["stop_pending"] = True
+        self._save()
 
     async def _abort_start(self, slot: int, res: dict[str, Any], reason: str) -> None:
         res["ok"] = False
@@ -1509,9 +1638,13 @@ class MC3000Manager:
             self._cancelled.add(slot)
         if not await self._stop_slot(slot):
             sess = self.data["sessions"].get(slot)
-            if sess is not None:
-                sess["stop_pending"] = True
-                self._save()
+            if sess is None:
+                # started at the charger: there is no run to remember the order for
+                raise HomeAssistantError(
+                    f"Schacht {slot + 1} hat das Stoppen nicht bestätigt. Bitte am Lader stoppen."
+                )
+            sess["stop_pending"] = True
+            self._save()
             raise HomeAssistantError(
                 f"Schacht {slot + 1} hat das Stoppen nicht bestätigt. Die Integration versucht es weiter, "
                 "bitte im Zweifel am Lader stoppen."
@@ -1610,23 +1743,25 @@ class MC3000Manager:
     def _is_weak(self, code: str, cell: dict[str, Any]) -> bool:
         return self._health(code, cell)["weak"]
 
+    def _level(self, code: str, cell: dict[str, Any]) -> str:
+        """Health level as in the details, for the list and the start check."""
+        # Use K2's exact median, not the rounded display value. Never
+        # transmit the histories or recompute all the peers per cell.
+        h, rules = self._health(code, cell), self.data["rules"]
+        recent = []
+        for value in reversed(cell.get("ir", [])):
+            if value:
+                recent.append(value)
+                if len(recent) == 6:
+                    break
+        _, _, hits, own_hits, comparable = health.comparisons(recent[::-1], h["ir_base_mohm"], h["_median"], rules)
+        return health.classify(cell, rules, h["weak_reasons"], comparable, hits, own_hits)[0]
+
     def cell_view(self, code: str, cell: dict[str, Any], *, overview=False) -> dict[str, Any]:
         h = self._health(code, cell).copy()
-        median = h.pop("_median")
+        h.pop("_median")
         if overview:
-            # Use K2's exact median, not the rounded display value. Never
-            # transmit the histories or recompute all the peers per cell.
-            rules = self.data["rules"]
-            recent = []
-            for value in reversed(cell.get("ir", [])):
-                if value:
-                    recent.append(value)
-                    if len(recent) == 6:
-                        break
-            _, _, hits, own_hits, comparable = health.comparisons(
-                recent[::-1], h["ir_base_mohm"], median, rules
-            )
-            h["level"], _ = health.classify(cell, rules, h["weak_reasons"], comparable, hits, own_hits)
+            h["level"] = self._level(code, cell)
             history = cell.get("history")
             h["last_used"] = (history[-1].get("ts") if history else None) or cell.get("last_charge_ts")
         model = r.MODELS[cell["model"]]

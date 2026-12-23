@@ -171,7 +171,7 @@ async def test_full_flow(hass: HomeAssistant, setup, hass_ws_client):
     await ws.send_json({"id": 12, "type": f"{DOMAIN}/plan", "action": "charge",
                         "requests": [{"slot": 0, "cell": "AAP03"}]})
     pl = (await ws.receive_json())["result"]["plans"][0]
-    assert pl["warnings"] and "schwach" in pl["warnings"][0]
+    assert pl["warnings"] and "Nachprüfung empfohlen (72 %)" in pl["warnings"][0]
 
     # The second slot is still running. No basic settings may be written.
     from homeassistant.exceptions import HomeAssistantError
@@ -514,7 +514,7 @@ async def test_replace_charger_keeps_history(hass, setup):
     ids = entity_ids()
     assert ids
     manager = entry.runtime_data
-    manager.data["cells"]["AA01"] = {"model": "AA", "tests": [{"mah": 1800}]}
+    manager.data["cells"]["AA01"] = {"model": "AA", "tests": [{"ts": 1, "mah": 1800}]}
     manager._archive.append("AA01", "tests", {"points": []})
     flow = hass.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
@@ -525,7 +525,7 @@ async def test_replace_charger_keeps_history(hass, setup):
     await hass.async_block_till_done()
     assert entry.unique_id == entry.data["address"] == "11:22:33:44:55:66"
     assert entry.runtime_data is not manager
-    assert entry.runtime_data.data["cells"]["AA01"]["tests"] == [{"mah": 1800}]
+    assert entry.runtime_data.data["cells"]["AA01"]["tests"] == [{"ts": 1, "mah": 1800}]
     assert (await entry.runtime_data.export_curves())["AA01"] == {"tests": [{"points": []}]}
     assert ids == entity_ids()
 

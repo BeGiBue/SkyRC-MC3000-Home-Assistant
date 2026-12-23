@@ -13,7 +13,7 @@
    },
    "manual": {
     "title": "Enter address",
-    "description": "Bluetooth address of the charger, e.g. E0:E5:CF:5B:B6:F6. The test script in the repo shows it.",
+    "description": "Bluetooth address of the charger, e.g. AA:BB:CC:DD:EE:FF. You can find it in the Bluetooth overview of Home Assistant.",
     "data": {
      "address": "Bluetooth address"
     }

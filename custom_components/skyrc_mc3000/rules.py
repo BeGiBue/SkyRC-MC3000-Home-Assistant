@@ -619,7 +619,7 @@ def check_rule(key: str, value: Any) -> float | int:
         raise ValueError(f"Unbekannte Regel {key}")
     try:
         v = type(DEFAULT_RULES[key])(value)
-    except (TypeError, ValueError) as err:
+    except (OverflowError, TypeError, ValueError) as err:
         raise ValueError(f"{key}: keine Zahl") from err
     lo, hi = RULE_RANGES[key]
     if not lo <= v <= hi:
@@ -894,6 +894,12 @@ def validate_params(model: BatteryModel, p: ProfileParams) -> None:
         raise ValueError("Abschaltstrom muss unter dem Ladestrom liegen")
     if not 0 < p.capacity_mah <= 0xFFFF:
         raise ValueError("Kapazitätsgrenze außerhalb des gültigen Bereichs")
+    lo, hi = RULE_RANGES["temp_cut_c"]
+    if not lo <= p.temp_cut_c <= hi:
+        raise ValueError(f"Temperaturabschaltung muss zwischen {lo} und {hi} °C liegen")
+    if not (0 <= p.delta_v_mv <= 20 and 1 <= p.cycle_count <= 99 and 0 <= p.cycle_mode <= 3
+            and 0 <= p.charge_rest_min <= 240 and 0 <= p.discharge_rest_min <= 240):
+        raise ValueError("Programmwert außerhalb des gültigen Bereichs")
 
 
 def params_summary(p: ProfileParams, action: str) -> str:
@@ -1103,6 +1109,7 @@ def plan_start(
     """Check every requested slot and compute its profile. Never raises."""
     plans: list[SlotPlan] = []
     seen: set[str] = set()
+    slots: set[int] = set()
     for req in requests:
         model_key = req.model or ""
         cell = None
@@ -1114,6 +1121,10 @@ def plan_start(
         plan = SlotPlan(slot=req.slot, ok=False, cell=req.cell, model=model_key, action=action)
         plans.append(plan)
         st = statuses.get(req.slot)
+        if req.slot in slots:
+            plan.reason = f"Schacht {req.slot + 1} wurde doppelt angegeben"
+            continue
+        slots.add(req.slot)
         if req.cell and cell is None:
             plan.reason = f"Akku {req.cell} ist nicht angelegt"
             continue
@@ -1171,9 +1182,6 @@ def plan_start(
                 plan.last_info = f"zuletzt {h['last_test']['mah']} mAh ({h['health_pct']} %)"
             else:
                 plan.last_info = "noch kein Kapazitätstest"
-            if is_weak(cell, rules):
-                pct = f" ({h['health_pct']} %)" if h["health_pct"] is not None else ""
-                plan.warnings.append(f"{req.cell} ist schwach{pct}. Bitte zur Seite legen.")
         plan.ok = True
         if req.cell:
             seen.add(req.cell)

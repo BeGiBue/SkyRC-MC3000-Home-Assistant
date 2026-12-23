@@ -177,6 +177,13 @@ def cmd_version() -> bytes:
     return frame(Op.VERSION)
 
 
+def _u8(value: int) -> int:
+    value = int(value)
+    if not 0 <= value <= 0xFF:
+        raise ValueError(f"u8 out of range: {value}")
+    return value
+
+
 def _u16(buf: bytearray, pos: int, value: int) -> None:
     value = int(value)
     if not 0 <= value <= 0xFFFF:
@@ -274,8 +281,8 @@ def build_profile(slot_mask: int, p: ProfileParams) -> bytes:
     buf[0] = HEADER
     buf[1] = Op.SET_PROFILE
     buf[2] = slot_mask
-    buf[3] = int(p.chem) & 0xFF
-    buf[4] = int(p.mode) & 0xFF
+    buf[3] = _u8(p.chem)
+    buf[4] = _u8(p.mode)
     _u16(buf, 5, p.capacity_mah)
     _u16(buf, 7, p.charge_ma)
     _u16(buf, 9, p.discharge_ma)
@@ -283,15 +290,15 @@ def build_profile(slot_mask: int, p: ProfileParams) -> bytes:
     _u16(buf, 13, p.discharge_cut_mv)
     _u16(buf, 15, p.charge_term_ma)
     _u16(buf, 17, p.discharge_term_ma)
-    buf[19] = p.charge_rest_min & 0xFF
-    buf[20] = p.cycle_count & 0xFF
-    buf[21] = p.cycle_mode & 0xFF
-    buf[22] = p.delta_v_mv & 0xFF
-    buf[23] = (p.trickle_ma // 10) & 0xFF  # 10 mA units
+    buf[19] = _u8(p.charge_rest_min)
+    buf[20] = _u8(p.cycle_count)
+    buf[21] = _u8(p.cycle_mode)
+    buf[22] = _u8(p.delta_v_mv)
+    buf[23] = _u8(p.trickle_ma // 10)  # 10 mA units
     _u16(buf, 24, p.keep_mv)
-    buf[26] = p.temp_cut_c & 0xFF
+    buf[26] = _u8(p.temp_cut_c)
     _u16(buf, 27, p.time_limit_min)
-    buf[29] = p.discharge_rest_min & 0xFF
+    buf[29] = _u8(p.discharge_rest_min)
     return _finish(buf, 39)
 
 

@@ -101,3 +101,36 @@ def test_lowercase_names_do_not_block_translation():
     en = i18n.load_translator("en")
     assert en.msg("Schacht 2 (eneloop pro) ist fertig.") == "Slot 2 (eneloop pro) is done."
     assert en.msg("Schacht 2 und 3 laufen noch") == "Schacht 2 und 3 laufen noch"  # German text stays whole
+
+
+
+def test_messages_never_half_german():
+    """Aborted starts, weak results and advice: completely in English (1.7.2)."""
+    import re
+    from custom_components.skyrc_mc3000 import protocol, rules
+
+    en = i18n.load_translator("en")
+    reasons = [*protocol.ERROR_TEXT_DE.values(), "Lader hat das Programm nicht übernommen", "Schacht ist nicht angelaufen",
+               "Lader hat das Profil nicht übernommen: 900 mA statt 500 mA", "Vorgang wurde am Lader beendet"]
+    reasons += [rules.voltage_reason(v, rules.MODELS[k]) for k in ("AA", "18") for v in (300, 2100, 4500)]
+    texts = [f"{r}. Gestoppt." for r in reasons] + [f"Schacht 1: {r}. Gestoppt." for r in reasons]
+    texts += [f"Schacht 1 ({n}): {r}. Wird gestoppt, bitte am Lader prüfen." for r in reasons for n in ("AA01", "Eneloop")]
+    texts += [f"AA01 · {r}. Bitte am Lader prüfen." for r in reasons] + ["Schacht 1: Akku AA09 ist nicht angelegt"]
+    texts += [f"Schacht 1 (AA01) ist fertig. Test: {t}." for t in ("65 %, schwach", "65 % (geschätzt), schwach", "schwach")]
+    texts += [f"AA01: {a}{p}." for a in ("Nachprüfung empfohlen", "Eingeschränkt verwendbar", "Ausmustern empfohlen") for p in ("", " (65 %)")]
+    texts += ["AA01 · Aus in 2 min.", "AA01 · Wird ausgeschaltet.", "AA · Mein Programm: Ladestrom (C) fehlt"]
+    german = re.compile(r"\b(Schacht|Akku|Lader|ist|nicht|wird|Wird|Gestoppt|Kurzschluss|Zeitlimit|schwach|empfohlen|fehlt|Aus)\b")
+    for text in texts:
+        assert not german.search(en.msg(text)), en.msg(text)
+
+
+def test_hostile_language_file():
+    import time
+    entries = {f"{{a{i}}}e{{b{i}}}": f"{{a{i}}}e{{b{i}}}" for i in range(80)} | {"{x0}chacht{y0}": "{x0}lot{y0}"}
+    text = "Schacht 1 (Eneloop Kueche) ist fertig und erledigt. Test: 95 %."
+    start = time.monotonic()
+    assert i18n.Translator("xx", entries).msg(text) == text
+    assert time.monotonic() - start < 2
+    for order in ("clear_notification", " Command_Screen_On ", "TTS", "[x](https://example.org)"):
+        assert not i18n.safe_entry("NiMH AA", order)
+    assert i18n.safe_entry("Laden", "Charge")

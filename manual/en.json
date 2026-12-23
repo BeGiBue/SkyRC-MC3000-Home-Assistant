@@ -55,6 +55,17 @@
     ]
   },
   "sections": {
+    "s054": [
+      "c01",
+      "Charge safely",
+      [
+        "Insert rechargeable batteries only. Ordinary batteries can leak or burst when charged. Charge on a surface that cannot burn and stay nearby. Do not charge batteries with dents, rust, leaks or a damaged wrapper. If a battery gets unusually hot, smells or swells, cut the power as long as you can do so safely.",
+        "Before every start, check that the battery ID matches the label. With the wrong chemistry a battery can be overcharged and catch fire. Voltage alone cannot reliably tell chemistries apart.",
+        "The integration does not start deeply discharged lithium batteries. Below their minimum voltage they may be damaged inside and become dangerous when charged. If in doubt, take them to a battery collection point.",
+        "The integration checks limits and monitors the run over Bluetooth. If Home Assistant or the connection fails, only the charger’s own cut-off remains. If the card shows no connection, check the charger itself."
+      ],
+      null
+    ],
     "s001": [
       "c01",
       "Download diagnostics",
@@ -158,8 +169,8 @@
       "c02",
       "Stop an operation and acknowledge alerts",
       [
-        "In the card or the “Charger” tab, select the number of a running or paused slot to enter stop mode. Select more slots or tap “All”. If only running slots are available, you can select “All” directly.",
-        "Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. You can also stop one slot from its details. Check the slot status on the charger afterwards. In the start preview, “Cancel” only discards the planned action. Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again. Error alerts also appear under Notifications in Home Assistant and as a phone notification. Acknowledging one place clears the others. Swiping away a phone notification acknowledges the alert only on Android, because the iPhone does not report it. Tapping “Turn off charger” in the notification acknowledges it on the iPhone too. Notifications sent through a group of notify services and notifications from before this update are not removed when you acknowledge. Completion alerts appear under Notifications only if you add the “persistent_notification” service as a recipient in the panel under “Settings”. If you close their banner in the card or panel with “×”, the alert disappears there and on the phones too. If you delete it under Notifications or swipe it away on Android, the banner closes as well. If the banner goes away on its own, for example after a Home Assistant restart or when more than ten alerts are waiting, the alert stays on the phones. Under Notifications it stays until the next restart. Here too, notifications sent through a group and from before this update are not removed."
+        "If the details of a slot are open on your phone, close them first. In the card or the “Charger” tab, select the number of a running or paused slot to enter stop mode. Select more slots or tap “All”. If only running slots are available, you can select “All” directly.",
+        "Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. Check the slot status on the charger afterwards. If the charger cannot be reached, the integration keeps the stop and repeats it once the connection is back. This applies only to operations started in Home Assistant. Do not start anything on the charger itself in the meantime, the stop would end that too. If it is urgent, stop at the charger. In the start preview, “Cancel” only discards the planned action. Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again. Error alerts also appear under Notifications in Home Assistant and as a phone notification. Acknowledging one place clears the others. Swiping away a phone notification acknowledges the alert only on Android, because the iPhone does not report it. Tapping “Turn off charger” in the notification acknowledges it on the iPhone too. Notifications sent through a group of notify services and notifications from before this update are not removed when you acknowledge. Completion alerts appear under Notifications only if you add the “persistent_notification” service as a recipient in the panel under “Settings”. If you close their banner in the card or panel with “×”, the alert disappears there and on the phones too. If you delete it under Notifications or swipe it away on Android, the banner closes as well. If the banner goes away on its own, for example after a Home Assistant restart or when more than ten alerts are waiting, the alert stays on the phones. Under Notifications it stays until the next restart. Here too, notifications sent through a group and from before this update are not removed."
       ],
       null
     ],
@@ -227,7 +238,7 @@
       "c03",
       "History, cycles and energy",
       [
-        "The overview shows the cycle count and next due date. Open a battery and tap a point in the history chart. Use the arrows to move between readings. The two buttons show or hide each series separately. A charge counts as a cycle if it adds at least 20% of rated capacity. For cycles, break-in and capacity tests, each charge after a discharge counts. Discharging does not count.",
+        "The overview shows the cycle count and next due date. Open a battery and tap a point in the history chart. Use the arrows to move between readings. The two buttons show or hide each series separately. A charge counts as a cycle if it adds at least 20% of rated capacity. For cycles, break-in and capacity tests, each charge after a discharge counts. Discharging does not count, not even to storage voltage. The same 20% limit applies to the capacity test due date.",
         "The left axis shows capacity in mAh. The dashed line marks rated capacity. Estimated results are labelled. Orange circles show internal resistance in mΩ on the right axis. The first median appears after three valid readings for the same battery. Each median is the middle value of the last three readings.",
         "The date marks the end of a successful operation. Older resistance readings without reliable dates still contribute to health assessments. If dates are missing, another chart shows all resistance readings in measurement order. Lines indicate references and thresholds. Select a capacity reading to see its test conditions.",
         "“Last finished run” shows the most recent result for this battery. Any subsequent completion, stop, interruption or error replaces it. Capacity history remains intact. “shared” means other slots were active at the same time. The smart plug measures the whole charger. Adding these readings as separate energy totals would count some consumption more than once."
@@ -335,7 +346,7 @@
       "c05",
       "Discharge, cycle and break-in",
       [
-        "“Discharge” discharges once at the test current down to the battery type’s discharge cutoff, or the chemistry’s cutoff if the type has none. The battery is empty afterwards. “Last charged” stays unchanged.",
+        "“Discharge” discharges once at the test current down to the battery type’s discharge cutoff, or the chemistry’s cutoff if the type has none. The battery is empty afterwards. This does not count as a charge. Recharge lithium batteries soon, at least to storage voltage. Stored empty, they can discharge too deeply and suffer permanent damage.",
         "“Cycle” alternates charging and discharging. Under “Programs & rules → Cycle and break-in”, choose the sequence and a cycle count from 1 to 99. The default is charge > discharge > charge with 3 cycles. The charger continues the pattern alternately, so 3 cycles make seven steps. Charging uses the gentle current, discharging the test current. The capacity test rest period applies between steps. For an Eneloop AA this takes about 30 hours.",
         "“Break-in” is available for NiMH and NiCd from 500 mAh rated capacity, if the battery type’s maximum charge current allows at least 0.1 C. It follows IEC 61951: discharge at 0.2 C to 1.0 V, charge at 0.1 C for 16 hours, rest for one hour, then discharge at 0.2 C again. The integration calculates the currents from rated capacity and does not let you change them. In an own program of the battery type, you can set the discharge cutoff between 0.9 and 1.1 V. 1.0 V matches the standard. The procedure takes 28 hours or more and leaves the battery empty. Alternatively, choose charge > discharge > charge as a forming charge, which ends full and takes 39 hours or more.",
         "Cycles and break-in show the discharged amount in the history. They do not count as a capacity test."
@@ -373,7 +384,7 @@
       "c06",
       "When is a test due?",
       [
-        "Go to “Settings → Notifications” and expand the chemistry under “Plan care”. For Eneloop, a test is due after 20 charges or 365 days, whichever comes first. Conventional NiMH and NiCd use 10 charges or 365 days. The default is 365 days for NiZn, Li-ion, LiHV, LiFePO₄ and Na-ion, and 730 days for LTO. RAM cells have no capacity test.",
+        "Go to “Settings → Notifications” and expand the chemistry under “Plan care”. For Eneloop, a test is due after 20 charges or 365 days, whichever comes first. Conventional NiMH and NiCd use 10 charges or 365 days. Only charges of at least 20% of rated capacity count. The default is 365 days for NiZn, Li-ion, LiHV, LiFePO₄ and Na-ion, and 730 days for LTO. RAM cells have no capacity test.",
         "The interval starts at the last test or when you added the battery. If both limits are reached, you get a single test reminder. Set the interval to 30–1,825 days or, where available for nickel cells, 1–100 charges. Set an interval to 0 to disable it.",
         "“Fill in defaults” restores the defaults for one chemistry. Save afterwards. Reminders never start a program."
       ],

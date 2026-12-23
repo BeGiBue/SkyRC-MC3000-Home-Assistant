@@ -81,6 +81,11 @@ def check(page, panel, width, four_slots=False):
         box = button.evaluate("el => el.getBoundingClientRect().toJSON()")
         hit("emergency")
         target = confirm.bounding_box()
+        # readable on every theme: the question has a solid background
+        assert page.evaluate("""() => {
+          const c = getComputedStyle(document.querySelector('mc3000-card').shadowRoot.querySelector('dialog.cut')).backgroundColor;
+          return !/transparent|rgba\\(|\\//.test(c);
+        }""")
         assert (target["y"] > box["bottom"] + 24 or
                 target["y"] + target["height"] + 24 < box["top"])
         tap = page.mouse.click if width == 1920 else page.touchscreen.tap
@@ -161,9 +166,36 @@ def check(page, panel, width, four_slots=False):
         page.evaluate("state.connected=true; state.slots[0].status.is_working=true; emit()")
         hit("detail", '[data-slot="0"]')
         page.locator("svg[data-chart]").first.wait_for()
-        hit("stop")
-        hit("stopyes")
+        # only one stop button: the one in the overview (decision 23.12.2026)
+        assert page.locator('[data-a="stop"], [data-a="stopyes"]').count() == 0
+        # values at the pointer; they once blocked stop and start (#8)
+        chart = page.locator("svg[data-chart]").first
+        chart.scroll_into_view_if_needed()
+        box = chart.bounding_box()
+        point = (box["x"] + box["width"] * 0.4, box["y"] + box["height"] / 2)
+        if width == 1920:
+            page.mouse.move(*point)
+        else:
+            page.touchscreen.tap(*point)
+        page.wait_for_function("""() => [...document.querySelector('mc3000-card').shadowRoot
+            .querySelectorAll('g.hov')].some(g => /mAh/.test(g.textContent) && /Spannung/.test(g.textContent))""")
+        assert page.evaluate("!!document.querySelector('mc3000-card')._hov")
+        fits()
+        if page.locator('.ov [data-a="home"]:visible').count():
+            hit("home")
+        page.evaluate("document.querySelector('mc3000-card')._hov ??= {id:'0', t:Date.now()/1000}")
+        # stop stays usable without a connection, start does not
+        page.evaluate("state.connected=false; emit()")
+        hit("sel", '[data-slot="0"]')
+        assert page.locator('[data-a="types"]').count() == 0 or page.locator('[data-a="types"]').is_disabled()
+        hit("stop-selected")
+        hit("stop-confirm")
+        page.evaluate("state.connected=true; emit()")
+        page.get_by_text("Schacht 1 gestoppt.").wait_for()
+        assert page.evaluate("commands.filter(m=>m.type.endsWith('/stop')).length") == 1
         page.evaluate("state.slots[0].status.is_working=false; emit()")
+        hit("home")
+        fits()
         hit("plug")
         for cmd in ("stop", "plug"):
             assert page.evaluate("cmd=>commands.some(m=>m.type.endsWith('/'+cmd))", cmd)

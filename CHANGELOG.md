@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.2
+
+- Ladekurven: Werte beim Berühren und Überfahren wieder sichtbar, Stopp und Start danach nicht mehr blockiert (#8)
+- Nur noch ein Stopp-Knopf, „Stoppen“ in den Schachtdetails entfällt
+- Not-Aus-Rückfrage auf jedem Design lesbar
+- Lader antwortet nicht: Anzeige „nicht verbunden“ und neuer Verbindungsaufbau
+- Kontrolle des gestarteten Programms wird nach einem Neuladen nachgeholt
+- Entladen auf Lagerspannung zählt nicht mehr als Ladung
+- Nachladungen unter 20 % zählen nicht mehr für die Testfrist
+- Schwache Akkus: gleiche Bewertung beim Start wie in den Akkudetails
+- Englisch: Meldungen zu abgebrochenen Starts, schwachen Tests und Programmwerten vollständig übersetzt
+- Beschädigte gespeicherte Daten und ungültige Messwerte blockieren Karte und Steckdose nicht mehr
+- Strengere Prüfung von Sprachdateien und Programmwerten
+- Anleitung: Abschnitt „Sicher laden“
+
 ## 1.7.1
 
 - Im Panel gelöschte Meldungen verschwinden auch an der Glocke

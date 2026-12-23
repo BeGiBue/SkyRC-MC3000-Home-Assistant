@@ -99,10 +99,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHECK_RESULT: ${{ needs.checks.result }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           extra=()
           if [ "$PRERELEASE" = "true" ]; then extra=(--prerelease --latest=false); fi
-          bash tools/browser/release_gate.sh gh release create "${{ needs.version.outputs.tag }}" skyrc_mc3000.zip \
+          bash tools/browser/release_gate.sh gh release create "$TAG" skyrc_mc3000.zip \
             --target "$GITHUB_SHA" \
-            --title "${{ needs.version.outputs.version }}" \
+            --title "$VERSION" \
             --notes-file notes.md "${extra[@]}"

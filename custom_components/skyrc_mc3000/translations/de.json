@@ -13,7 +13,7 @@
    },
    "manual": {
     "title": "Adresse eingeben",
-    "description": "Bluetooth-Adresse des Laders, z. B. E0:E5:CF:5B:B6:F6. Das Testskript im Repo zeigt sie an.",
+    "description": "Bluetooth-Adresse des Laders, z. B. AA:BB:CC:DD:EE:FF. Du findest sie in Home Assistant in der Bluetooth-Übersicht.",
     "data": {
      "address": "Bluetooth-Adresse"
     }

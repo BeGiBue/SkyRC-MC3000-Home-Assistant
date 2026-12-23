@@ -14,7 +14,7 @@ const cases = [
   [en.msg("Schacht 1 (AA01): Kontakt zum Akku unterbrochen."), "Slot 1 (AA01): Battery contact lost."],
   [en.msg("Schacht 2 (AA02) ist fertig. Test: 85 % (geschätzt), schwach. Das Ladegerät schaltet sich in 2 min ab."),
     "Slot 2 (AA02) is done. Test: 85 % (estimated), weak. The charger will turn off in 2 min."],
-  [en.msg("EneAA07 ist schwach. Bitte zur Seite legen."), "EneAA07 is weak. Set it aside."],
+  [en.msg("EneAA07: Nachprüfung empfohlen (72 %)."), "EneAA07: Recheck recommended (72 %)."],
   [en.msg("3,10 V passt nicht zu Eneloop AA"), "3.10 V does not match Eneloop AA"],
   [en.msg("D>C × 2: 1,00 A laden, 0,50 A entladen bis 1,00 V, ohne Zeitlimit"), "D>C × 2: charge at 1.00 A, discharge at 0.50 A to 1.00 V, no time limit"],
   [en.msg("Schacht 3: Zustand geändert. Bitte am Gerät prüfen."), "Slot 3: State changed. Check the charger."],
@@ -43,6 +43,15 @@ const cases = [
   // several lines: each translated, all or nothing
   [en.msg("AA03 · Ausmustern empfohlen. Bitte die Akkudetails prüfen.\nAA04 · Kapazitätstest fällig."), "AA03 · Retirement recommended. Please check the battery details.\nAA04 · Capacity test due."],
   [en.msg("AA04 · Kapazitätstest fällig.\nEtwas ganz Unbekanntes hier."), "AA04 · Kapazitätstest fällig.\nEtwas ganz Unbekanntes hier."],
+  // aborted starts and weak results, completely in one language (1.7.2)
+  [en.msg("Schacht 1: Lader hat das Programm nicht übernommen. Gestoppt."), "Slot 1: Charger did not apply the program. Stopped."],
+  [en.msg("Schacht 1: Kurzschluss. Gestoppt."), "Slot 1: Short circuit. Stopped."],
+  [en.msg("Schacht 1 (AA01) ist fertig. Test: 65 %, schwach."), "Slot 1 (AA01) is done. Test: 65 %, weak."],
+  [en.msg("AA01 · Aus in 2 min."), "AA01 · Off in 2 min."],
+  // a translation is never an order for the phone app or a link
+  [safeEntry("NiMH AA", "clear_notification"), false],
+  [safeEntry("NiMH AA", " Command_Screen_On "), false],
+  [safeEntry("NiMH AA", "[x](https://example.org)"), false],
   // no slow matching: many placeholders separated by spaces are refused
   [safeEntry("{a} {b} {c}", "{a} {b} {c}"), false],
   // language files cannot inject markup or scripts
@@ -64,6 +73,16 @@ const cases = [
   cases.push([Date.now() - t0 < 200, true]);
 }
 let bad = 0;
+// a file full of vague templates: give up quickly, keep the German text
+{
+  const entries = { "{x0}chacht{y0}": "{x0}lot{y0}" };
+  for (let i = 0; i < 80; i++) entries[`{a${i}}e{b${i}}`] = `{a${i}}e{b${i}}`;
+  const bad = new Translator("xx", [{ code: "xx", entries }], { base: "de", fallback: "en", languages: {} });
+  const text = "Schacht 1 (Eneloop Kueche) ist fertig und erledigt. Test: 95 %.";
+  const t0 = Date.now();
+  cases.push([bad.msg(text), text]);
+  cases.push([Date.now() - t0 < 1500, true]);
+}
 cases.forEach(([got, want], i) => { if (got !== want) { bad++; console.log(`#${i}: ${JSON.stringify(got)} != ${JSON.stringify(want)}`); } });
 console.log(bad ? `${bad} failed` : `${cases.length} ok`);
 process.exit(bad ? 1 : 0);

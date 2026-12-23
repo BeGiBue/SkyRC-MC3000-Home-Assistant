@@ -30,9 +30,9 @@ async def test_manual_address(hass: HomeAssistant):
     assert res["type"] is FlowResultType.FORM and res["step_id"] == "manual"
     res = await hass.config_entries.flow.async_configure(res["flow_id"], {"address": "nonsense"})
     assert res["errors"] == {"address": "invalid_address"}
-    res = await hass.config_entries.flow.async_configure(res["flow_id"], {"address": "e0-e5-cf-5b-b6-f6"})
+    res = await hass.config_entries.flow.async_configure(res["flow_id"], {"address": "aa-bb-cc-dd-ee-ff"})
     assert res["type"] is FlowResultType.CREATE_ENTRY
-    assert res["data"] == {"address": "E0:E5:CF:5B:B6:F6"}
+    assert res["data"] == {"address": "AA:BB:CC:DD:EE:FF"}
 
 
 async def test_single_charger(hass):

@@ -883,7 +883,7 @@ def test_discovery_needs_service_and_part_number_or_name():
     ffe0 = ["0000ffe0-0000-1000-8000-00805f9b34fb"]
     # advertisement of a real MC3000 (name missing, id = last address bytes)
     raw = bytes([0x5B, 0xCF, 0xE5, 0xE0]) + b"100083" + bytes([1, 0, 0, 0, 0, 1, 0x1B, 0x16, 0, 0xA1])
-    mc = SimpleNamespace(name="E0:E5:CF:5B:B6:F6", service_uuids=ffe0, manufacturer_data={46838: raw})
+    mc = SimpleNamespace(name="AA:BB:CC:DD:EE:FF", service_uuids=ffe0, manufacturer_data={46838: raw})
     assert _is_mc3000(mc)
     assert _is_mc3000(SimpleNamespace(name="Charger", service_uuids=ffe0, manufacturer_data={}))
     # same name without the service, or the service alone, is something else

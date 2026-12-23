@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -39,9 +40,10 @@ OFFERS_KEPT = 20
 
 def _num(state: Any) -> float | None:
     try:
-        return float(state.state)
+        value = float(state.state)
     except (AttributeError, TypeError, ValueError):
         return None
+    return value if math.isfinite(value) else None  # "nan" and "inf" are no readings
 
 
 def _factor(state: Any, table: dict[str, float], default: str) -> float | None:
@@ -182,8 +184,12 @@ class Plug:
             return None if factor is None else val * factor
         if self._s.get("plug_power"):
             self._integrate(time.time(), self._power_w())
-            return float(self._st.get("int_wh", 0.0))
+            return self._int_wh()
         return None
+
+    def _int_wh(self) -> float:
+        value = self._st.get("int_wh")
+        return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else 0.0
 
     def _set_last(self, now: float, power: float | None) -> None:
         self._last_power = (now, power) if power is not None else None
@@ -192,7 +198,7 @@ class Plug:
         if self._last_power is not None:
             ts, w = self._last_power
             if 0 < now - ts <= MAX_POWER_GAP_S:
-                self._st["int_wh"] = float(self._st.get("int_wh", 0.0)) + w * (now - ts) / 3600
+                self._st["int_wh"] = self._int_wh() + w * (now - ts) / 3600
         self._set_last(now, power)
 
     def view(self) -> dict[str, Any] | None:
