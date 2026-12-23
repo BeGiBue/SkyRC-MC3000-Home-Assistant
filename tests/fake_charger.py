@@ -1,5 +1,7 @@
 """Simulated MC3000 for tests."""
 
+from dataclasses import replace
+
 from custom_components.skyrc_mc3000 import protocol as p
 
 
@@ -32,7 +34,7 @@ class FakeClient:
         self.connected = False
 
     async def get_status(self, slot):
-        return self.slots[slot]
+        return replace(self.slots[slot])  # a reading, it does not change later
 
     async def get_basic(self):
         return p.BasicSettings(**self.basic.to_dict())

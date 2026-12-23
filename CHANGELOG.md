@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.0
+
+- Not-Aus-Knopf ausblendbar, gemeinsam für Karte und Panel (#7)
+- Spannungswarnung für Akkus mit Nummer abschaltbar (#5)
+- Schacht zeigt „Stopp vorgemerkt“, Meldung nach ausgeführtem Stopp
+- Fehlermeldung, wenn ein einzelner Schacht nicht mehr antwortet
+- Rückfrage beim Tabwechsel und bei „Zurück“ in den Akkudetails mit ungespeicherten Änderungen
+- Hinweis im Panel auf nicht lesbare Akkudaten, Akkus kommen mit ihrem Akkutyp zurück
+- „Du bekommst eine Nachricht“ nur mit eingerichtetem Empfänger
+- Diagnose: letzte Signalstärke mit Uhrzeit
+- Name in der Seitenleiste auf Englisch, wenn das System nicht deutsch ist
+- Anleitung und Bildschirmfotos aktualisiert
+
 ## 1.7.2
 
 - Ladekurven: Werte beim Berühren und Überfahren wieder sichtbar, Stopp und Start danach nicht mehr blockiert (#8)

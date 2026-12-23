@@ -758,7 +758,8 @@ class MC3000Card extends HTMLElement {
 
   // Smart plug: readings and the on/off button in the top line.
   _mushroom(pl) {
-    if (!pl?.switch) return "";
+    // one setting hides it in card and panel, without exception
+    if (!pl?.switch || this._state.emergency_button === false) return "";
     const locked = pl.emergency;
     const active = locked && pl.on === false && !pl.emergency_pending_on;
     // translations hold no HTML: a line break is written as \n
@@ -853,12 +854,15 @@ class MC3000Card extends HTMLElement {
     let h = "";
     if (this._emergencyError)
       h += `<div role="alert" class="ban error">${esc(this._message(this._emergencyError))}</div>`;
-    if (!pl?.switch) return h + `<div class="m">${this._t("Für Not-Aus eine schaltbare Steckdose einrichten.")}</div>`;
+    if (!pl?.switch) return st.emergency_button === false ? h : h + `<div class="m">${this._t("Für Not-Aus eine schaltbare Steckdose einrichten.")}</div>`;
     if (pl.emergency_save_failed)
       h += `<div role="alert" class="ban error">${this._t("Sperre nicht sicher gespeichert. Vor einem Neustart Steckdose prüfen.")}</div>`;
     if (pl.emergency) {
       const note = pl.emergency_pending_on ? this._t("Früherer Einschaltbefehl noch offen. Lader kann wieder anlaufen! Strom vor Ort trennen.")
         : pl.emergency_busy ? this._t("Bitte warten. Steckdose und Sperre werden geprüft.")
+        : st.emergency_button === false ? (pl.on === false
+          ? this._t("Einschalten gesperrt. Zum Entriegeln den Not-Aus-Knopf in den Einstellungen wieder einblenden.")
+          : this._t("Abschaltung nicht bestätigt. Der Lader kann noch laufen! Strom vor Ort trennen."))
         : pl.on === false ? this._t("Einschalten gesperrt. Zum Entriegeln auf NOT-AUS tippen.")
         : this._t("Abschaltung nicht bestätigt. Der Lader kann noch laufen! Strom vor Ort trennen oder erneut auf NOT-AUS tippen.");
       return h + `<div class="ban error" role="alert">${note}</div>`;
@@ -952,6 +956,7 @@ class MC3000Card extends HTMLElement {
         cls = "done";
       }
       if (err) cls = "err";
+      if (s.session?.stopping) label = this._t("Stopp vorgemerkt");
       if (s.session) {
         sub = esc(s.session.cell || this._t("ohne Nr."));
         const nom = s.session.nominal_mah;
@@ -1053,7 +1058,7 @@ class MC3000Card extends HTMLElement {
     let info = v.err ? `<span class="bad">${esc(v.err)}</span>` : "&nbsp;";
     if (!v.err && cell) {
       const m = this._model(cell.model);
-      info = esc(m?.label || cell.model);
+      info = esc(this._tn(m?.label || cell.model));
       if (cell.weak) info += ` · <span class="warn">${this._t("schwach")}</span>`;
     }
     const prefixes = (this._state.models || []).filter((m) => m.numbered);
@@ -1177,7 +1182,7 @@ class MC3000Card extends HTMLElement {
     const rows = [
       ["Akku", s.session ? `${s.session.cell || this._t("ohne Nr.")} · ${this._tn(s.session.model_label)}` : st.occupied ? this._t("unbekannt") : this._t("leer")],
       ["Programm", this._t(s.session?.action_label) || "–"],
-      ["Status", this._t(STATUS_DE[st.status_text]) || this._t(st.error_text) || st.status_text],
+      ["Status", s.session?.stopping ? this._t("Stopp vorgemerkt") : this._t(STATUS_DE[st.status_text]) || this._t(st.error_text) || st.status_text],
       ["Spannung", st.stale ? this._t("erst nach dem Start") : volt(st.voltage_mv, this._L)],
       ["Strom", amp(st.current_ma, this._L)],
       ["Kapazität", `${st.capacity_mah} mAh`],
@@ -1374,7 +1379,7 @@ class MC3000Card extends HTMLElement {
             ok: r.ok,
             text: r.ok ? `Schacht ${r.slot + 1} läuft.` : `Schacht ${r.slot + 1}: ${r.reason}`,
           }));
-          if (lines.some((l) => l.ok)) lines.push({ ok: true, text: "Du bekommst eine Nachricht, wenn ein Akku fertig ist." });
+          if (this._state.notify && lines.some((l) => l.ok)) lines.push({ ok: true, text: "Du bekommst eine Nachricht, wenn ein Akku fertig ist." });
           this._sel = null;
           return this._go({ name: "msg", lines });
         } catch (err) {
@@ -1456,7 +1461,9 @@ if (!customElements.get("mc3000-card")) {
   window.customCards.push({
     type: "mc3000-card",
     name: "SkyRC MC3000",
-    description: "Ladegerät bedienen: Akkunummern eingeben, Programm wählen, starten.",
+    description: /^de/i.test(document.querySelector("home-assistant")?.hass?.language || navigator.language)
+      ? "Ladegerät bedienen: Akkunummern eingeben, Programm wählen, starten."
+      : "Run the charger: enter battery IDs, choose a program, start.",
     preview: true,
     documentationURL: "https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant",
   });

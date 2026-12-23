@@ -273,7 +273,40 @@ def check(page, panel, width, four_slots=False):
     hit("emergency")
     page.keyboard.press("Escape")
     assert not confirm.is_visible()
+    # one setting hides the emergency button in card and panel, without exception
+    page.evaluate("state.emergency_button=false; emit()")
+    button.wait_for(state="detached")
+    page.evaluate("state.plug.emergency=true; state.plug.on=false; emit()")
+    page.get_by_text("in den Einstellungen wieder einblenden").wait_for()
+    assert button.count() == 0
+    page.evaluate("state.plug.on=true; emit()")
+    page.get_by_text("Strom vor Ort trennen.", exact=False).wait_for()
+    assert button.count() == 0
+    page.evaluate("state.plug.emergency=false; state.plug.on=null; emit()")
+    page.get_by_text("Strom vor Ort trennen.", exact=False).wait_for(state="detached")
+    assert button.count() == 0
+    page.evaluate("state.plug.on=true; state.emergency_button=true; emit()")
+    button.wait_for()
+    page.evaluate("state.slots[1].session.stopping=true; emit()")
+    page.get_by_text("Stopp vorgemerkt").wait_for()
+    fits()
+    page.evaluate("state.slots[1].session.stopping=false; emit()")
     tab("types")
+    page.locator('[data-t="0.label"]').fill("Verworfen")
+    # unsaved input: ask before leaving, both ways
+    hit("tab", '[data-k="rules"]')
+    page.get_by_text("Deine Änderungen sind noch nicht gespeichert.").wait_for()
+    fits()
+    hit("leave-no")
+    assert page.locator('[data-t="0.label"]').input_value() == "Verworfen"
+    hit("tab", '[data-k="rules"]')
+    hit("leave-yes")
+    page.locator('[data-r="ni_charge_c"]').wait_for()
+    page.locator('[data-r="ni_charge_c"]').fill("0.3")
+    hit("tab", '[data-k="types"]')
+    hit("leave-yes")
+    page.locator('[data-t="0.label"]').wait_for()
+    assert page.locator('[data-t="0.label"]').input_value() == "Test AA"
     page.locator('[data-t="0.label"]').fill("Testtyp")
     hit("types-save")
     assert page.evaluate("commands.find(m=>m.types).types[0].label") == "Testtyp"
@@ -359,7 +392,8 @@ def check(page, panel, width, four_slots=False):
     assert page.get_by_role("alert").count()
     page.wait_for_function("commands.filter(m=>m.type.endsWith('/cell_resistance')).length>=2")
     assert page.locator('[data-e="note"]').input_value() == "Bleibt erhalten"
-    hit("back")
+    hit("back", "[data-ask]")
+    hit("back", '[class~="d"]')  # discard after the question
     page.evaluate("commands.length = 0")
     page.evaluate("panel.hass={...hass,language:'en-US'}")  # the guide part checks the English guide
     tab("manual")
@@ -388,7 +422,12 @@ def check(page, panel, width, four_slots=False):
     page.evaluate("panel.hass={...hass,language:'de-DE'}")
     page.get_by_role("searchbox", name="Anleitung durchsuchen").wait_for()
     page.evaluate("panel.hass=hass")
+    page.evaluate("config.damaged = {cells:['ZZ01'], types:[], reused:['AA08']}")
     tab("cells")
+    page.get_by_text("Nicht lesbare Akkus: ZZ01.").wait_for()
+    assert "neu vergeben" in page.locator(".msg.warn").last.inner_text()
+    fits()
+    page.evaluate("delete config.damaged")
     assert page.evaluate("commands.some(m=>m.compact) && !commands.some(m=>m.details)")
     detail_scroll(page)
     page.evaluate("commands.length = 0")  # Grouping must not request any further details.
@@ -489,6 +528,23 @@ def detail_scroll(page):
         target.click()
         page.locator('[data-a="apply-suggest"]').wait_for()
         assert page.evaluate("panel.scrollTop == 0"), page.evaluate("panel.scrollTop")
+        # "Back" asks only when something would be lost
+        note, back = page.locator('[data-e="note"]'), page.locator('[data-a="back"][data-ask]')
+        saved = note.input_value()
+        note.fill("Verworfen")
+        back.click()
+        page.locator('[data-a="leave-no"]').click()
+        assert note.input_value() == "Verworfen" and page.locator("#leave").count() == 0
+        back.click()
+        page.locator('#leave [data-a="back"]').click()
+        target.wait_for()
+        assert page.evaluate("panel.scrollTop") == list_top
+        target.click()
+        assert note.input_value() == saved
+        back.click()
+        target.wait_for()
+        target.click()
+        page.locator('[data-a="apply-suggest"]').wait_for()
         order = ['[data-a="apply-suggest"]', '#health-plot', '[data-e="nominal_mah"]', '[data-e="capacity_mah"]']
         positions = [page.locator(selector).bounding_box()["y"] for selector in order]
         assert positions == sorted(positions)

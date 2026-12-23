@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 1.7.2
+# SkyRC MC3000 · User guide · 1.8.0
 
 [Back to the project](../README.md)
 
@@ -33,19 +33,15 @@ The integration does not start deeply discharged lithium batteries. Below their 
 
 The integration checks limits and monitors the run over Bluetooth. If Home Assistant or the connection fails, only the charger’s own cut-off remains. If the card shows no connection, check the charger itself.
 
-<a name="s001"></a>
-
-### Download diagnostics
-
-Go to Settings → Devices & services, open the SkyRC MC3000 entry and choose Download diagnostics from its menu. Where available, the file includes firmware and hardware versions, connection status and the last reported signal strength in dBm. The receiver (local or proxy) identifies where the last Bluetooth signal arrived. The connection itself may use a different route. UTC timestamps, disconnects and up to ten recent polling or charger errors cover the period since the integration last loaded. The integration omits names, addresses, notes and battery data from its report. Review the entire file before sharing it.
-
 <a name="s002"></a>
 
 ### Connect the charger
 
 Switch on the MC3000 and close the SkyRC app. The charger accepts only one Bluetooth connection at a time. In Home Assistant, go to Settings → Devices & services and confirm the discovered charger. If it does not appear, choose Add integration and search for SkyRC MC3000.
 
-You need Home Assistant 2025.6 or later and a Bluetooth receiver within range. If you use an ESPHome proxy, it must support active connections. Open “SkyRC Ladegerät” in the sidebar.
+You need Home Assistant 2025.6 or later and a Bluetooth receiver within range. If you use an ESPHome proxy, it must support active connections. Open “SkyRC Charger” in the sidebar. If Home Assistant itself is set to German, the entry is called “SkyRC Ladegerät”.
+
+The card and panel follow the language of your Home Assistant user account. Phone notifications, entries under Notifications and the name in the sidebar follow the system language. German and English are available, all other languages show English.
 
 <a name="s003"></a>
 
@@ -72,6 +68,12 @@ Under “Settings → Notifications”, select the phone that should receive com
 Insert AA01 and select its slot under “Charger”. Tap “Enter battery IDs”, choose AA and enter 01. Choose a program. Check the slot, battery ID and settings in the summary before tapping “Start”. Always supervise charging.
 
 ![Add the dashboard card](assets/anleitung-slots.en.svg)
+
+<a name="s001"></a>
+
+### Download diagnostics
+
+Go to Settings → Devices & services, open the SkyRC MC3000 entry and choose Download diagnostics from its menu. Where available, the file includes firmware and hardware versions, connection status and the last reported signal strength in dBm with its time. While connected, the charger sends no signal to measure, so the value is from shortly before. The receiver (local or proxy) identifies where the last Bluetooth signal arrived. The connection itself may use a different route. UTC timestamps, disconnects and up to ten recent polling or charger errors cover the period since the integration last loaded. The integration omits names, addresses, notes and battery data from its report. Review the entire file before sharing it.
 
 <a name="kapitel-2"></a>
 <a name="c02"></a>
@@ -142,9 +144,11 @@ The starting charge of a NiMH cell is unknown. The latest time (“by”) is bas
 
 ### Stop an operation and acknowledge alerts
 
-If the details of a slot are open on your phone, close them first. In the card or the “Charger” tab, select the number of a running or paused slot to enter stop mode. Select more slots or tap “All”. If only running slots are available, you can select “All” directly.
+If the details of a slot are open on your phone, close them first. In the card or the “Charger” tab, select the number of a running or paused slot to enter stop mode. Select more slots or tap “All”. If only running slots are available, you can select “All” directly. Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. Check the slot status on the charger afterwards. If the charger cannot be reached, the integration keeps the stop and repeats it once the connection is back. Until then the slot shows “Stop pending”, and a message confirms the stop afterwards. The operation then counts as stopped, even if it finished in the meantime. The charge or test does not count in that case. This applies only to operations started in Home Assistant. Do not start anything on the charger itself in the meantime, the stop would end that too. If it is urgent, stop at the charger. In the start preview, “Cancel” only discards the planned action.
 
-Tap “Stop” at the bottom, check the slot numbers and confirm. “Cancel” leaves the operations running. Check the slot status on the charger afterwards. If the charger cannot be reached, the integration keeps the stop and repeats it once the connection is back. This applies only to operations started in Home Assistant. Do not start anything on the charger itself in the meantime, the stop would end that too. If it is urgent, stop at the charger. In the start preview, “Cancel” only discards the planned action. Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again. Error alerts also appear under Notifications in Home Assistant and as a phone notification. Acknowledging one place clears the others. Swiping away a phone notification acknowledges the alert only on Android, because the iPhone does not report it. Tapping “Turn off charger” in the notification acknowledges it on the iPhone too. Notifications sent through a group of notify services and notifications from before this update are not removed when you acknowledge. Completion alerts appear under Notifications only if you add the “persistent_notification” service as a recipient in the panel under “Settings”. If you close their banner in the card or panel with “×”, the alert disappears there and on the phones too. If you delete it under Notifications or swipe it away on Android, the banner closes as well. If the banner goes away on its own, for example after a Home Assistant restart or when more than ten alerts are waiting, the alert stays on the phones. Under Notifications it stays until the next restart. Here too, notifications sent through a group and from before this update are not removed.
+Error alerts stay on the card until you acknowledge them. Acknowledging an alert closes it. Check the cause before starting again. Error alerts also appear under Notifications in Home Assistant and as a phone notification. Acknowledging one place clears the others. Swiping away a phone notification acknowledges the alert only on Android, because the iPhone does not report it. Tapping “Turn off charger” in the notification acknowledges it on the iPhone too. Notifications sent through a group of notify services and notifications from versions before 1.6 are not removed when you acknowledge.
+
+Completion alerts appear under Notifications only if you add the “persistent_notification” service as a recipient in the panel under “Settings”. If you close their banner in the card or panel with “×”, the alert disappears there and on the phones too. If you delete it under Notifications or swipe it away on Android, the banner closes as well. If the banner goes away on its own, for example after a Home Assistant restart or when more than ten alerts are waiting, the alert stays on the phones. Under Notifications it stays until the next restart. Notifications sent through a group and from versions before 1.7.1 are not removed.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -194,6 +198,8 @@ You can also sort by type, health, internal resistance, measured capacity, perce
 Measured capacity uses the last test only if it was a direct measurement. Percentage includes labelled estimates. Last use is the end of the last operation, including stops, errors and interruptions. If the end time is missing, the last known charge time applies. Missing values come last in both directions. Battery ID breaks ties.
 
 “Select all visible batteries” selects visible rows only. Filtering and collapsing groups preserve existing selections. Check both lists before deleting. Hidden selected batteries also permanently lose all readings, test results and history. “Cancel” keeps the selection. “Clear selection” clears it.
+
+If you switch tabs with unsaved changes, the panel asks first. The same applies to “← Back” in the battery details. “Stay here” keeps your input. “Cancel” below the fields discards it without asking.
 
 <a name="s016"></a>
 
@@ -278,7 +284,7 @@ Review changes to the current limit and discharge cutoff before the next start. 
 
 ### Programs of a battery type
 
-In the list of battery types, tap “Programs”. For each function choose “Standard program”, “Custom program” or, once there is an own program, “Do not offer”.
+In the list of battery types, tap “Programs”. For each function choose “Standard program”, “Custom program” or, once there is an own program, “Don’t offer”.
 
 An own program starts with the values of the standard program. Give it a name and enter the values from the data sheet. Currents are C-rates. Next to them the panel shows the mA for the type’s capacity. For lithium batteries, an own program sends the entered termination current to the charger exactly as entered, but no more than half the charge current. It is prefilled with what the standard program would send at the type’s capacity.
 
@@ -402,7 +408,7 @@ Due dates, outstanding reminders and repeat intervals
 
 ### When is a test due?
 
-Go to “Settings → Notifications” and expand the chemistry under “Plan care”. For Eneloop, a test is due after 20 charges or 365 days, whichever comes first. Conventional NiMH and NiCd use 10 charges or 365 days. Only charges of at least 20% of rated capacity count. The default is 365 days for NiZn, Li-ion, LiHV, LiFePO₄ and Na-ion, and 730 days for LTO. RAM cells have no capacity test.
+Go to “Settings → Notifications” and expand the chemistry under “Care schedule”. For Eneloop, a test is due after 20 charges or 365 days, whichever comes first. Conventional NiMH and NiCd use 10 charges or 365 days. Only charges of at least 20% of rated capacity count. The default is 365 days for NiZn, Li-ion, LiHV, LiFePO₄ and Na-ion, and 730 days for LTO. RAM cells have no capacity test.
 
 The interval starts at the last test or when you added the battery. If both limits are reached, you get a single test reminder. Set the interval to 30–1,825 days or, where available for nickel cells, 1–100 charges. Set an interval to 0 to disable it.
 
@@ -451,6 +457,8 @@ Select the chemistries you use and save. This controls the visible rules, progra
 
 Existing batteries stay on the list if you disable their chemistry. Enable it again before starting an operation. Hiding a chemistry preserves its rules.
 
+If the measured voltage fits several enabled chemistries, the card warns before the start. For batteries with an ID you can turn this warning off here. Do so only if you always compare label and ID, because a battery can be overcharged with the wrong chemistry. When charging without an ID, the warning always appears.
+
 <a name="s034"></a>
 
 ### Notifications and where they open
@@ -459,7 +467,7 @@ Choose recipients for completion and error alerts separately from those for batt
 
 Tap “Send test message” below the relevant list. The test goes to the currently selected recipients, even before you save. Tapping the message opens the last saved destination. “Request accepted” confirms that the service accepted the request. Check the phone for delivery. Testing works during a care pause and leaves the schedule unchanged.
 
-Under “Tap opens”, choose the panel or a dashboard. The default panel path is /mc3000. Under “Plan care”, the default is 19:00 in the Home Assistant time zone. Change the time if needed and save. If nothing is due, no reminder is sent.
+Under “Open on tap”, choose the panel or a dashboard. The default panel path is /mc3000. Under “Care schedule”, the default is 19:00 in the Home Assistant time zone. Change the time if needed and save. If nothing is due, no reminder is sent.
 
 <a name="s035"></a>
 
@@ -492,6 +500,8 @@ When the plug reports that it is off, active operations are recorded as interrup
 If there is no response, the charger may still be running. Check the power supply in person. “RETRY OFF” lets you confirm another power-off attempt. The lock applies only within this integration. Other controls and automations can still switch the plug on.
 
 The display reflects the switch state in Home Assistant. It cannot prove that power has been disconnected. Power-off can fail if Home Assistant, the network or the plug fails. This feature cannot replace a certified emergency stop.
+
+Under “Settings → Smart plug” you can hide the “E-STOP” button. This applies to the card and the “Charger” tab together. You can still switch off with “Turn off” at the top of the card, which asks first while a slot is running and waits until results are saved. The emergency stop does not wait. While hidden, the button appears nowhere until you show it again. If the plug reports no state, “Turn off” is missing too. In that case, disconnect the power on site. If the emergency stop is engaged when you hide the button, switching on stays locked. Show the button again to unlock.
 
 ![Assign a smart plug](assets/anleitung-plug.en.svg)
 
@@ -565,6 +575,8 @@ Check that the charger detects the battery and the slot is idle. If you see “N
 
 Look up the battery in the list. Check the prefix, hyphen and sequence number. Creating a type alone does not create individual batteries. Also check that the corresponding chemistry is enabled.
 
+If the “Batteries” tab lists unreadable batteries, their stored data is damaged or their battery type is missing. The data is kept. If only the type is missing, add it again with the same prefix and chemistry and restart Home Assistant. The batteries then return. Do not create the batteries themselves again first, otherwise the old data stays set aside. The tab then tells you so. If you delete the new battery and restart Home Assistant, the old one returns.
+
 <a name="s044"></a>
 
 ### Why is a program missing or Start unavailable?
@@ -595,11 +607,13 @@ Open the battery and read the reason above the input fields. An increase over it
 
 Check the connection and slot status. A forecast needs fresh readings and information about the active program. Reopen the slot when new data arrives. An operation needs a battery ID to appear in that battery’s history.
 
+If a single slot with an operation started in Home Assistant does not answer for two minutes, an error alert appears. Its readings are then out of date. Check the slot on the charger.
+
 <a name="s049"></a>
 
 ### Why haven’t I received a notification?
 
-Check the recipients for that notification type. Open the Companion App and check notification permissions on your phone. The seven-day repeat interval also applies to outstanding care reminders.
+After the start, the card says that you will get a notification only if a recipient is set up. Check the recipients for that notification type. Open the Companion App and check notification permissions on your phone. The seven-day repeat interval also applies to outstanding care reminders.
 
 <a name="s050"></a>
 

@@ -89,6 +89,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "plug_energy": "",
     "plug_auto_off": False,
     "plug_off_delay_min": 2,
+    # shown on the card and in the panel alike
+    "emergency_button": True,
+    # voltage also fits another chemistry: warn for registered batteries too.
+    # Without a number the warning always appears.
+    "overlap_warning": True,
 }
 
 
@@ -177,6 +182,10 @@ class MC3000Manager:
         self.closed = False
         self._flushed = False  # after the last write on unload nothing may follow
         self._hurry = False
+        self._slot_seen: dict[int, float] = {}  # last answer per slot
+        self._mute_sent: set[int] = set()
+        self.read_signal: Callable[[], dict[str, Any] | None] | None = None
+        self.last_signal: dict[str, Any] = {}  # the charger sends no advertisement while linked
         self._silent = 0  # reads in a row the charger did not answer
         self._ended: dict[int, tuple[str, str]] = {}  # runs that ended while a start was still checked
         self.last_error: str | None = None
@@ -287,9 +296,17 @@ class MC3000Manager:
             if t.get("key") == "18" and t.get("label") == "18650 Li-Ion" and t.get("max_ma") == 3000:
                 t["max_ma"] = 1500
         r.set_models(self.data["types"])
-        self.data["cells"], bad_cells = clean.cells(self.data["cells"])
-        if bad_cells:
-            self._keep_damaged("cells", bad_cells)
+        # batteries set aside earlier come back once their type exists again
+        aside = clean._dict(self.data.get("damaged", {}).pop("cells", None))
+        current = clean._dict(self.data["cells"])
+        renamed = {k: aside.pop(k) for k in list(aside) if "#" in k}  # second entry of one number
+        self.data["cells"], bad_cells = clean.cells({**aside, **current})
+        # same number created anew meanwhile: the old entry stays set aside
+        # (one call each, so entries of the same number never replace each other)
+        reused = {k: c for k, c in aside.items() if k in current}
+        for entries in (bad_cells, reused, *({k.split("#")[0]: c} for k, c in renamed.items())):
+            if entries:
+                self._keep_damaged("cells", entries)
         self.data["sessions"] = clean.sessions(self.data["sessions"])
         for c in self.data["cells"].values():
             if c.get("ir") and not c.get("ir_ts") and self._single_result:
@@ -307,6 +324,15 @@ class MC3000Manager:
             while name in kept and kept[name] != value:
                 name, n = f"{key}#{n}", n + 1
             kept[name] = value
+
+    def damaged_view(self) -> dict[str, list[str]]:
+        kept = self.data.get("damaged", {})
+        # a type that exists again needs no notice any more
+        types = [str(e.get("key") or k) if isinstance(e, dict) else k for k, e in clean._dict(kept.get("types")).items()]
+        codes = list(dict.fromkeys(k.split("#")[0] for k in clean._dict(kept.get("cells"))))
+        return {"cells": [k for k in codes if k not in self.data["cells"]],
+                "reused": [k for k in codes if k in self.data["cells"]],
+                "types": [k for k in types if k not in r.MODELS]}
 
     def _backup_overrides(self) -> None:
         """F13: fixed values per battery give way to programs per type. Move
@@ -423,6 +449,8 @@ class MC3000Manager:
         cell would go unnoticed and the cell could be charged with the wrong
         program.
         """
+        if cell and not self.data["settings"]["overlap_warning"]:
+            return None
         st = self.statuses.get(slot)
         if st is None or st.stale or not st.voltage_mv:
             return None
@@ -473,6 +501,27 @@ class MC3000Manager:
         self._send(title, message, self.data["settings"]["notify_targets"], actions, hint, tag=tag)
 
     @callback
+    @staticmethod
+    def _run_label(sess: dict[str, Any]) -> str:
+        """Battery number or type; the type may have been deleted meanwhile."""
+        model = r.MODELS.get(sess.get("model"))
+        return sess.get("cell") or (model.label if model else str(sess.get("model") or "?"))
+
+    def _check_mute_slots(self) -> None:
+        """Tell once when a single running slot stops answering."""
+        now = time.time()
+        for slot, sess in self.data["sessions"].items():
+            seen = max(self._slot_seen.get(slot, 0), sess.get("started", 0), self.last_connected_at or 0)
+            if not self.connected or self.plug.is_off or slot in self._mute_sent or now - seen < LOST_NOTIFY_S:
+                continue
+            self._mute_sent.add(slot)
+            mins = int((now - seen) // 60)
+            label = self._run_label(sess)
+            bid = self._banner("error", f"Schacht {slot + 1} ({label}) antwortet seit {mins} min nicht. "
+                                        "Die angezeigten Werte sind veraltet, bitte am Lader prüfen.")
+            self._send(f"Schacht {slot + 1}: Keine Antwort", f"{label} · Seit {mins} min keine Werte. Bitte am Lader prüfen.",
+                       self.data["settings"]["notify_targets"], tag=self._error_tag(bid))
+
     def _check_lost(self) -> None:
         """Tell once when the charger stays out of reach during a run."""
         if self.connected and self._lost_sent:
@@ -594,6 +643,12 @@ class MC3000Manager:
         """Linked and answering. A silent link does not count (M1, 1.7.2)."""
         return self.client.connected and self._silent < SILENT_LIMIT
 
+    def note_signal(self) -> dict[str, Any]:
+        """Signal strength of the last advertisement, kept for the diagnostics."""
+        if self.read_signal and (signal := self.read_signal()):
+            self.last_signal = signal
+        return self.last_signal
+
     # ------------------------------------------------------------ poll loop
 
     async def _run(self) -> None:
@@ -612,6 +667,7 @@ class MC3000Manager:
                 continue
             try:
                 if not self.client.connected:
+                    self.note_signal()
                     await self.client.connect()
                     self.last_connected_at = time.time()
                     self.last_error = None
@@ -646,7 +702,11 @@ class MC3000Manager:
                     await self.client.disconnect()
                     delay = RECONNECT_DELAY_S
                 self._notify_listeners()
-            self._check_lost()
+            try:
+                self._check_lost()
+                self._check_mute_slots()
+            except Exception:  # noqa: BLE001 - a failed notice must never end the monitoring
+                _LOGGER.exception("Checking for lost slots failed")
             self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), delay)
@@ -684,6 +744,8 @@ class MC3000Manager:
                 self.data["sessions"].pop(slot, None)
                 if sess.get("seen_working"):
                     self._record_end(slot, sess, "stopped")
+                self._banner("info", f"Schacht {slot + 1} ({self._run_label(sess)}): "
+                                     "Vorgemerkter Stopp ausgeführt.")
                 _LOGGER.info("Pending stop for slot %s confirmed", slot + 1)
                 self._save()
         failed: list[TimeoutError] = []
@@ -694,6 +756,8 @@ class MC3000Manager:
                 failed.append(err)
                 continue  # one mute slot must not hide the others
             self._silent = 0  # any answer proves the link works
+            self._slot_seen[slot] = time.time()
+            self._mute_sent.discard(slot)
             prev = self.statuses.get(slot)
             self.statuses[slot] = st
             self.last_reading_at = time.time()
@@ -827,7 +891,7 @@ class MC3000Manager:
         the stop until the charger confirms) and say so."""
         sess["stop_pending"] = True
         self._save()
-        label = sess.get("cell") or r.MODELS[sess["model"]].label
+        label = self._run_label(sess)
         bid = self._banner("error", f"Schacht {slot + 1} ({label}): {reason}. Wird gestoppt, bitte am Lader prüfen.")
         self._send(f"Schacht {slot + 1}: Wird gestoppt", f"{label} · {reason}. Bitte am Lader prüfen.", self.data["settings"]["notify_targets"],
                    tag=self._error_tag(bid))
@@ -2042,9 +2106,9 @@ class MC3000Manager:
                     new[k] = [x for x in r.CHEMISTRIES if x in v]
                 elif k == "program_order":
                     new[k] = r.check_program_order(v)
-                elif k == "plug_auto_off":
+                elif k in ("plug_auto_off", "emergency_button", "overlap_warning"):
                     if not isinstance(v, bool):
-                        raise ValueError("plug_auto_off: true oder false erwartet")
+                        raise ValueError(f"{k}: true oder false erwartet")
                     new[k] = v
                 elif k == "notify_url":
                     if v is not None and not isinstance(v, str):
@@ -2194,6 +2258,7 @@ class MC3000Manager:
                     "action_label": sess.get("label") or r.ACTION_LABEL.get(sess["action"], sess["action"]),
                     "started": sess.get("started"),
                     "finish": self.forecast(slot),
+                    "stopping": bool(sess.get("stop_pending")),
                     "nominal_mah": int(params.get("capacity_mah", 0) / self.data["rules"]["capacity_cut_factor"]) if params else None,
                 }
             slots.append({"slot": slot, "status": d, "session": sv})
@@ -2203,6 +2268,8 @@ class MC3000Manager:
             "version": self.version,
             "beep": self.basic.beep if self.basic and type(self.basic.beep) is bool else None,
             "plug": self.plug.view(),
+            "emergency_button": self.data["settings"]["emergency_button"],
+            "notify": bool(self.data["settings"]["notify_targets"]),
             "slots": slots,
             "banners": self.data["errors"] + self.banners,
             "models": [

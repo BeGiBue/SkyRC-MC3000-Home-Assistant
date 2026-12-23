@@ -30,6 +30,11 @@ MAX_NAMES = 8
 _COMMAND = re.compile(r"\s*(?:clear_notification|clear_badge|delete_alert|remove_channel|request_location_update|command_\w+|update_\w+|tts)\s*", re.IGNORECASE)
 
 
+def panel_title(hass) -> str:
+    """Sidebar entry in the system language; Home Assistant allows only one."""
+    return "SkyRC Ladegerät" if str(hass.config.language or "en").lower().startswith("de") else "SkyRC Charger"
+
+
 def is_command(text: str) -> bool:
     return bool(_COMMAND.fullmatch(text))
 

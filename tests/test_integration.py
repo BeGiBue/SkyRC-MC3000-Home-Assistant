@@ -570,6 +570,7 @@ async def test_private_diagnostics(hass, setup):
     with patch.object(bluetooth, "async_last_service_info", return_value=adv), \
          patch.object(bluetooth, "async_scanner_by_source", return_value=Mock(spec=bluetooth.BaseHaRemoteScanner)):
         data = await async_get_config_entry_diagnostics(hass, setup)
+    assert data["last_advertisement"].pop("time")
     assert data["last_advertisement"] == {"receiver": "proxy", "rssi_dbm": -61}
     assert data["firmware"] == "1.18"
     stats = data["since_setup"]
@@ -585,7 +586,8 @@ async def test_private_diagnostics(hass, setup):
     with patch.object(bluetooth, "async_last_service_info", return_value=None):
         data = await async_get_config_entry_diagnostics(hass, setup)
     assert len(data["since_setup"]["recent_errors"]) == 10
-    assert data["last_advertisement"] == {"receiver": None, "rssi_dbm": None}
+    # no advertisement while linked: the last one stays, with its time
+    assert data["last_advertisement"]["rssi_dbm"] == -61 and data["last_advertisement"]["time"]
 
 
 async def test_declined_capacity_is_per_cell_and_test(hass, setup, hass_ws_client):

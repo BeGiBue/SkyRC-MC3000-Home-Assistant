@@ -398,6 +398,9 @@ def ws_config_get(hass, connection, msg):
     view = msg.get("view")
     result = {"settings": mgr.data["settings"] if view in (None, "settings")
               else {"chemistries": mgr.data["settings"].get("chemistries")}}
+    damaged = mgr.damaged_view()
+    if any(damaged.values()):
+        result["damaged"] = damaged
     if view == "settings":
         result["device_texts"] = mgr.device.texts
     if view in (None, "rules"):

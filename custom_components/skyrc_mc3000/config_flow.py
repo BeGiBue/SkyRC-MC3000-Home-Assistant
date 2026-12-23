@@ -70,15 +70,17 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
         if hasattr(bluetooth, "async_request_active_scan"):
             await bluetooth.async_request_active_scan(self.hass, 10)
 
+        german = str(self.hass.config.language or "en").lower().startswith("de")
+        unnamed, manual = ("ohne Namen", "Adresse selbst eingeben") if german else ("no name", "Enter the address")
         current = self._async_current_ids(include_ignore=False)
         for info in async_discovered_service_info(self.hass, connectable=True):
             addr = info.address.upper()
             if addr in current or not _is_mc3000(info):
                 continue
-            self._discovered[addr] = f"{info.name or 'ohne Namen'} ({addr}, {info.rssi} dBm)"
+            self._discovered[addr] = f"{info.name or unnamed} ({addr}, {info.rssi} dBm)"
         if not self._discovered:
             return await self.async_step_manual()
-        options = {**self._discovered, MANUAL: "Adresse selbst eingeben"}
+        options = {**self._discovered, MANUAL: manual}
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema({vol.Required(CONF_ADDRESS): vol.In(options)}),

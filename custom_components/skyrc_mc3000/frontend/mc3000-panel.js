@@ -260,6 +260,13 @@ code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monosp
 }
 `;
 
+const DRAFT_FIELDS = "input[data-r],select[data-r],input[data-set],input[data-chem],input[data-n],input[data-u],input[data-b],input[data-care]";
+const changedField = (node) => {
+  if (node.type === "checkbox") return node.checked !== node.defaultChecked;
+  if (node.type === "number" && Number.isNaN(parseFloat(node.defaultValue))) return node.value !== "";
+  const initial = node.tagName === "SELECT" ? [...node.options].find((o) => o.defaultSelected)?.value : node.defaultValue;
+  return node.value !== (initial ?? node.value);
+};
 class MC3000Panel extends HTMLElement {
   constructor() {
     super();
@@ -406,15 +413,12 @@ class MC3000Panel extends HTMLElement {
     if (reconnect && edit && this._edit === edit && !this._err) return this._openEditor(edit.cell.code, edit);
     this._syncBlocked = false;
     // Keep unsaved settings on reconnect, including selections keyed by service.
-    const inputs = () => this.shadowRoot.querySelectorAll("input[data-r],select[data-r],input[data-set],input[data-chem],input[data-n],input[data-u],input[data-b],input[data-care]");
+    const inputs = () => this.shadowRoot.querySelectorAll(DRAFT_FIELDS);
     const id = node => JSON.stringify([node.dataset, node.dataset.set && node.value]);
     const drafts = new Map();
     if (reconnect) {
       for (const node of inputs()) {
-        const check = node.type === "checkbox";
-        const initial = node.tagName === "SELECT" ? [...node.options].find((o) => o.defaultSelected)?.value : node.defaultValue;
-        if (check ? node.checked !== node.defaultChecked : node.value !== initial)
-          drafts.set(id(node), check ? node.checked : node.value);
+        if (changedField(node)) drafts.set(id(node), node.type === "checkbox" ? node.checked : node.value);
       }
       if (!this._typesDirty) this._types = null;
       if (!this._plugDirty) this._plugBox = this._plugDraft = null;
@@ -1034,7 +1038,7 @@ class MC3000Panel extends HTMLElement {
         (!f.state || CELL_FILTERS[f.state][1](c))
     );
     sortCells(list,this._sort);
-    let h = `<div class="card"><div class="bar fbar">
+    let h = `${this._damagedNote()}<div class="card"><div class="bar fbar">
       <input data-f="q" placeholder="${esc(T("Suchen: AAP, 18, Notiz …"))}" value="${esc(f.q)}">
       <select data-f="model"><option value="">${esc(T("Alle Typen"))}</option>${this._models(true).map(
         (t) => `<option value="${esc(t.key)}" ${f.model === t.key ? "selected" : ""}>${esc(TN(t.label))} (${esc(t.key)})</option>`
@@ -1292,7 +1296,7 @@ class MC3000Panel extends HTMLElement {
     const e = this._edit;
     const c = e.cell;
     const pv = e.preview || {};
-    let h = `<div class="bar"><button class="b" data-a="back">${esc(T("← Zurück"))}</button></div>
+    let h = `<div class="bar"><button class="b" data-a="back" data-ask>${esc(T("← Zurück"))}</button></div>
       <div class="card"><h2>${esc(c.code)} · ${esc(TN(c.model_label))}</h2>`;
     if (c.suggest_capacity && !e.dismissSuggest)
       h += `<div class="msg warn">${esc(T("Der letzte Test ergab {mah} mAh. Ströme auf {suggest} mAh anpassen?", { mah: c.last_test.mah, suggest: c.suggest_capacity }))}
@@ -1408,7 +1412,7 @@ class MC3000Panel extends HTMLElement {
     const r = this._cfg.rules;
     let h = `<div class="card"><h2>${esc(T("Regeln für neue und bestehende Akkus"))}</h2>
       <p class="muted">${esc(T("Hier stehen die Standardprogramme je Akkuchemie. Ströme in C beziehen sich auf die Kapazität des einzelnen Akkus. Eigene Programme der Akkutypen bleiben von Änderungen unberührt."))}</p>`;
-    if (!this._order) this._order = JSON.parse(JSON.stringify(this._cfg.program_order || {}));
+    if (!this._order) this._order = JSON.parse(this._orderSaved = JSON.stringify(this._cfg.program_order || {}));
     const field = (k, l) => `<label class="f">${esc(l)}<input type="number" step="any" data-r="${k}" value="${r[k]}"></label>`;
     // one fold per switched-on chemistry; with only one it starts open
     const on = (this._cfg.chemistries || []).filter((c) => this._chemOn(c.key));
@@ -1682,6 +1686,8 @@ class MC3000Panel extends HTMLElement {
     return `<div class="card"><h2>${esc(T("Akkuchemien"))}</h2>
       <p class="muted">${esc(T("Nur eingeschaltete Chemien erscheinen unter „Programme & Regeln“, in der Programmwahl und beim Anlegen von Akkus und Akkutypen. Vorhandene Akkus einer abgeschalteten Chemie bleiben in der Akkuliste, lassen sich aber nicht starten."))}</p>
       ${chemBoxes}
+      <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="overlap_warning" ${s.overlap_warning !== false ? "checked" : ""}>${esc(T("Bei Akkus mit Nummer warnen, wenn die Spannung auch zu einer anderen Chemie passt"))}</label>
+      <p class="muted">${esc(T("Schalte das nur ab, wenn du Aufkleber und Nummer immer vergleichst. Mit der falschen Chemie kann ein Akku überladen werden. Beim Laden ohne Nummer warnt die Karte immer."))}</p>
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">${esc(T("Speichern"))}</button></div></div>
       <div class="card"><h2>${esc(T("Benachrichtigungen"))}</h2>
       <p class="muted">${esc(T("Der Test geht an die hier angehakten Empfänger, auch vor dem Speichern. Prüfe den Empfang am Handy."))}</p>
@@ -1701,14 +1707,16 @@ class MC3000Panel extends HTMLElement {
       <label class="chk" style="margin-top:12px"><input type="checkbox" data-b="plug_auto_off" ${s.plug_auto_off ? "checked" : ""}>${esc(T("Ausschalten, wenn alle Schächte fertig sind (auch nach einem Fehler) und ihre Daten gespeichert sind"))}</label>
       <div class="grid"><label class="f">${esc(T("Wartezeit (Minuten)"))}<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
       <p class="muted">${esc(T("Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Bei einem Fehler oder Verbindungsabbruch bietet die Nachricht in der HA-App „Ladegerät ausschalten“ an. Fehler bleiben in der Karte stehen, bis du sie bestätigst. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen."))}</p>
+      <label class="chk"><input type="checkbox" data-b="emergency_button" ${s.emergency_button !== false ? "checked" : ""}>${esc(T("Not-Aus-Knopf anzeigen (Karte und Tab „Lader“)"))}</label>
+      <p class="muted">${esc(T("Ausgeblendet schaltest du das Ladegerät über „Ausschalten“ oben in der Karte ab. Meldet die Steckdose keinen Zustand, fehlt auch „Ausschalten“. Einen ausgelösten Not-Aus entriegelst du erst, wenn der Knopf wieder eingeblendet ist."))}</p>
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">${esc(T("Speichern"))}</button></div></div>
       ${this._unlabeledCard()}
       <div class="card"><h2>${esc(T("Messdaten"))}</h2>
       <p class="muted">${esc(T("Gespeichert werden je Akku die Verläufe der letzten fünf Kapazitätstests und zehn Ladungen, je höchstens 150 Messpunkte. Daraus soll die Prognose für NiMH genauer werden."))}</p>
       <button class="b" data-a="curves-export">${esc(T("Messdaten herunterladen (JSON)"))}</button></div>
       <div class="card"><h2>${esc(T("Dashboard-Karte"))}</h2>
-      <p class="muted">${esc(T("Im Dashboard „Karte hinzufügen“ und „SkyRC MC3000“ wählen. Titel und „Zurück zur Übersicht nach“ stellst du im Karteneditor ein, z. B. 15 Sekunden für das Küchen-Display. In YAML:"))}</p>
-      <pre style="background:color-mix(in srgb,var(--ink) 6%,transparent);padding:10px;border-radius:6px;overflow:auto">${esc(T("type: custom:mc3000-card\ntitle: Ladegerät\nreset_after: 15   # nur auf dem TouchKio"))}</pre></div>`;
+      <p class="muted">${esc(T("Im Dashboard „Karte hinzufügen“ und „SkyRC MC3000“ wählen. Titel und „Zurück zur Übersicht nach“ stellst du im Karteneditor ein, z. B. 15 Sekunden für ein Wanddisplay. In YAML:"))}</p>
+      <pre style="background:color-mix(in srgb,var(--ink) 6%,transparent);padding:10px;border-radius:6px;overflow:auto">${esc(T("type: custom:mc3000-card\ntitle: Ladegerät\nreset_after: 15   # z. B. auf einem Wanddisplay"))}</pre></div>`;
   }
   /* ------------------------------------------------------------ events */
   _input(e) {
@@ -1760,7 +1768,7 @@ class MC3000Panel extends HTMLElement {
       this._programInput(t);
     } else if (t.dataset.e) {
       this._edit[t.dataset.e] = t.type === "checkbox" ? t.checked : t.value;
-      if (e.type === "change" && t.dataset.e === "capacity_mah") this._refreshPreview(false);
+      if (e.type === "change" && ["capacity_mah", "nominal_mah"].includes(t.dataset.e)) this._refreshPreview(false);
     }
   }
 
@@ -1806,6 +1814,43 @@ class MC3000Panel extends HTMLElement {
   }
 
   // two-step confirmation inside the panel instead of browser dialogs
+  // Anything typed or ticked that has not been saved yet?
+  _unsaved() {
+    const e = this._edit;
+    if (e) return ["nominal_mah", "capacity_mah", "note"].some((k) => String(e[k] ?? "") !== String(e.cell[k] ?? ""));
+    // compared as text: an input gives "2000", the stored value is 2000
+    const text = (v) => JSON.stringify(v, (_k, x) => (typeof x === "number" ? String(x) : x ?? ""));
+    if (this._typesDirty && text(this._types) !== text(this._cfg?.types)) return true;
+    if (this._plugDirty) return true;
+    if (this._order && JSON.stringify(this._order) !== this._orderSaved) return true;
+    return [...this.shadowRoot.querySelectorAll(`${DRAFT_FIELDS},[data-device]`)].some(changedField);
+  }
+
+  // The question is added to the page as it is: drawing the tab again would
+  // already lose the inputs.
+  _askLeave(action, label, key = "") {
+    this.shadowRoot.querySelector("#leave")?.remove();
+    const box = document.createElement("div");
+    box.id = "leave";
+    box.className = "msg warn";
+    box.setAttribute("role", "alert");
+    box.innerHTML = `${esc(T("Deine Änderungen sind noch nicht gespeichert."))}
+      <div class="bar" style="margin-top:8px"><button class="b" data-a="leave-no">${esc(T("Hier bleiben"))}</button><button class="b d" data-a="${action}" data-k="${esc(key)}">${esc(label)}</button></div>`;
+    this.shadowRoot.querySelector(".wrap").prepend(box);
+    box.scrollIntoView({ block: "center" });
+    box.querySelector("button").focus({ preventScroll: true });
+  }
+
+  _damagedNote() {
+    const { cells = [], types = [], reused = [] } = this._cfg?.damaged || {};
+    const again = reused.length ? `<div class="msg warn" role="status">${esc(T("Zu {list} gibt es noch ältere Daten, die Nummer ist aber neu vergeben. Die alten Daten bleiben gespeichert, werden aber nicht verwendet. Löschst du den neuen Akku und startest Home Assistant neu, kommt der alte zurück.", { list: reused.join(", ") }))}</div>` : "";
+    if (!cells.length && !types.length) return again;
+    const parts = [];
+    if (cells.length) parts.push(T("Nicht lesbare Akkus: {list}.", { list: cells.join(", ") }));
+    if (types.length) parts.push(T("Nicht lesbare Akkutypen: {list}.", { list: types.join(", ") }));
+    return `<div class="msg warn" role="status">${esc(parts.join(" "))} ${esc(T("Die Daten sind beschädigt oder der Akkutyp fehlt. Sie bleiben gespeichert, werden aber nicht verwendet. Fehlt nur der Akkutyp, lege ihn mit demselben Kürzel und derselben Akkuchemie wieder an und starte Home Assistant neu."))}</div>${again}`;
+  }
+
   _askFirst(text, yes, action) {
     this._ask = { text, yes, action };
     this._render();
@@ -1864,7 +1909,13 @@ class MC3000Panel extends HTMLElement {
         case "menu":
           this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
           return;
+        case "leave-no":
+          this.shadowRoot.querySelector("#leave")?.remove();
+          return;
+        case "leave-yes":
         case "tab":
+          if (a === "tab" && this._unsaved()) return this._askLeave("leave-yes", T("Verwerfen und wechseln"), el.dataset.k);
+          this._order = null;
           this._ask = null;
           this._bulkConfirm = false;
           this._unlabeledConfirm = false;
@@ -1948,6 +1999,8 @@ class MC3000Panel extends HTMLElement {
         case "edit":
           return this._openEditor(el.dataset.k);
         case "back":
+          // "Cancel" below the form says it itself and does not ask
+          if ("ask" in el.dataset && this._unsaved()) return this._askLeave("back", T("Verwerfen und zurück"));
           this._detailKey = this._edit = null;
           if (this._syncBlocked) await this._load();
           else this._render();

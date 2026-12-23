@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.7.2
+# SkyRC MC3000 · Bedienungsanleitung · 1.8.0
 
 [Zur Projektübersicht](../README.md)
 
@@ -33,19 +33,15 @@ Tiefentladene Lithium-Akkus startet die Integration nicht. Unter ihrer Mindestsp
 
 Die Integration prüft Grenzwerte und überwacht den Vorgang über Bluetooth. Fällt Home Assistant oder die Verbindung aus, arbeitet nur noch die Abschaltung des Ladegeräts selbst. Zeigt die Karte keine Verbindung, prüfe den Zustand am Gerät.
 
-<a name="s001"></a>
-
-### Diagnose herunterladen
-
-Öffne unter „Einstellungen → Geräte & Dienste“ den Eintrag SkyRC MC3000 und wähle im Menü „Diagnose herunterladen“. Die Datei enthält, soweit verfügbar, Firmware, Hardware, Verbindungsstatus und die letzte gemeldete Signalstärke in dBm. Der Empfänger (lokal oder Proxy) bezieht sich auf das zuletzt empfangene Bluetooth-Signal. Der tatsächliche Verbindungsweg kann abweichen. Zeitpunkte in UTC, Abbrüche und bis zu zehn aktuelle Fehler der Statusabfrage und des Laders gelten seit dem letzten Laden der Integration. Namen, Adressen, Notizen und Akkudaten werden vom Integrationsbericht ausgelassen. Prüfe die gesamte Datei vor der Weitergabe.
-
 <a name="s002"></a>
 
 ### Verbindung herstellen
 
 Schalte den MC3000 ein und schließe die SkyRC-App. Der Lader lässt nur eine Bluetooth-Verbindung zu. Öffne in Home Assistant „Einstellungen → Geräte & Dienste“ und bestätige den gefundenen Lader. Falls er fehlt, wähle „Integration hinzufügen“ und suche nach SkyRC MC3000.
 
-Du brauchst Home Assistant ab 2025.6 und Bluetooth in Reichweite. Ein ESPHome-Proxy muss aktive Verbindungen unterstützen. Öffne danach „SkyRC Ladegerät“ in der Seitenleiste.
+Du brauchst Home Assistant ab 2025.6 und Bluetooth in Reichweite. Ein ESPHome-Proxy muss aktive Verbindungen unterstützen. Öffne danach „SkyRC Ladegerät“ in der Seitenleiste. Ist Home Assistant nicht auf Deutsch eingestellt, heißt der Eintrag „SkyRC Charger“.
+
+Karte und Panel folgen der Sprache deines Benutzerkontos in Home Assistant. Handy-Nachrichten, Meldungen unter Benachrichtigungen und der Name in der Seitenleiste folgen der Sprache des Systems. Verfügbar sind Deutsch und Englisch, alle anderen Sprachen zeigen Englisch.
 
 <a name="s003"></a>
 
@@ -72,6 +68,12 @@ Wähle unter „Einstellungen → Benachrichtigungen“ das Handy für Fertigmel
 Tippe auf „Akkunummern eingeben“, wähle AA und gib 01 ein. Wähle das gewünschte Programm. Gleiche Schacht, Akku und Werte mit der Zusammenfassung ab, bevor du auf „Starten“ tippst. Lade nur unter Aufsicht.
 
 ![Ersten Ladevorgang starten](assets/anleitung-slots.svg)
+
+<a name="s001"></a>
+
+### Diagnose herunterladen
+
+Öffne unter „Einstellungen → Geräte & Dienste“ den Eintrag SkyRC MC3000 und wähle im Menü „Diagnose herunterladen“. Die Datei enthält, soweit verfügbar, Firmware, Hardware, Verbindungsstatus und die letzte gemeldete Signalstärke in dBm mit Uhrzeit. Während der Verbindung sendet das Ladegerät kein Signal zum Messen, dann gilt der Wert von kurz davor. Der Empfänger (lokal oder Proxy) bezieht sich auf das zuletzt empfangene Bluetooth-Signal. Der tatsächliche Verbindungsweg kann abweichen. Zeitpunkte in UTC, Abbrüche und bis zu zehn aktuelle Fehler der Statusabfrage und des Laders gelten seit dem letzten Laden der Integration. Namen, Adressen, Notizen und Akkudaten werden vom Integrationsbericht ausgelassen. Prüfe die gesamte Datei vor der Weitergabe.
 
 <a name="kapitel-2"></a>
 <a name="c02"></a>
@@ -136,15 +138,17 @@ Bei NiMH mit Akkunummer zeigt die Karte nach einigen Minuten zusätzlich „Ca.�
 
 Bei zu großer Streuung, ohne Akkunummer oder während der ersten Phasen eines Kapazitätstests bleibt es bei der bisherigen Zeitangabe. Der Home-Assistant-Sensor für das Ladeende zeigt bei NiMH weiterhin den spätesten berechneten Zeitpunkt. Die Schätzung steuert den Lader nicht.
 
-Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“ orientiert sich an der Kapazitätsgrenze. Ein teilweise geladener Akku kann deutlich früher fertig sein. Diese Prognose ist unabhängig vom Sicherheitszeitlimit.
+Bei NiMH ist die Anfangsladung unbekannt. „Spätestens“, in der Schachtübersicht kurz „bis“, orientiert sich an der Kapazitätsgrenze. Ein teilweise geladener Akku kann deutlich früher fertig sein. Diese Prognose ist unabhängig vom Sicherheitszeitlimit.
 
 <a name="s012"></a>
 
 ### Stoppen und Meldungen bestätigen
 
-Sind auf dem Handy die Details eines Schachts geöffnet, schließe sie zuerst. Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Prüfe anschließend den Schachtstatus am Gerät. Ist das Ladegerät gerade nicht erreichbar, merkt sich die Integration den Stopp und wiederholt ihn, sobald die Verbindung wieder steht. Das gilt nur für Vorgänge, die du in Home Assistant gestartet hast. Starte in dieser Zeit nichts direkt am Ladegerät, der Stopp würde auch das beenden. Muss es sofort sein, stoppe am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
+Sind auf dem Handy die Details eines Schachts geöffnet, schließe sie zuerst. Wähle in der Karte oder im Tab „Lader“ die Nummer eines laufenden oder pausierten Schachts. Damit wechselst du zur Stopp-Auswahl. Tippe auf weitere Nummern oder „Alle“. Wenn nur laufende Schächte verfügbar sind, kannst du direkt „Alle“ wählen. Tippe unten auf „Stopp“, prüfe die Schachtnummern und bestätige. Mit „Abbrechen“ laufen die Vorgänge weiter. Prüfe anschließend den Schachtstatus am Gerät. Ist das Ladegerät gerade nicht erreichbar, merkt sich die Integration den Stopp und wiederholt ihn, sobald die Verbindung wieder steht. Bis dahin steht im Schacht „Stopp vorgemerkt“, danach bestätigt eine Meldung den Stopp. Der Vorgang gilt dann als gestoppt, auch wenn er inzwischen fertig war. Ladung oder Test zählen in diesem Fall nicht. Das gilt nur für Vorgänge, die du in Home Assistant gestartet hast. Starte in dieser Zeit nichts direkt am Ladegerät, der Stopp würde auch das beenden. Muss es sofort sein, stoppe am Gerät. „Abbrechen“ in der Startvorschau verwirft lediglich die geplante Aktion.
 
-Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten von vor diesem Update verschwinden beim Bestätigen nicht von selbst. Fertigmeldungen erscheinen unter Benachrichtigungen nur, wenn du im Panel unter „Einstellungen“ bei den Benachrichtigungen den Dienst „persistent_notification“ als Empfänger einträgst. Schließt du ihren Banner in der Karte oder im Panel mit „×“, verschwindet die Meldung auch dort und auf den Handys. Löschst du sie unter Benachrichtigungen oder wischst sie auf Android weg, schließt sich auch der Banner. Fällt der Banner von selbst weg, etwa nach einem Neustart von Home Assistant oder wenn mehr als zehn Meldungen anstehen, bleibt die Nachricht auf den Handys stehen. Unter Benachrichtigungen bleibt sie bis zum nächsten Neustart. Auch hier gilt: Nachrichten an Gruppen und von vor diesem Update verschwinden nicht.
+Fehlermeldungen bleiben in der Karte sichtbar, bis du sie bestätigst. Das Bestätigen schließt die Meldung. Prüfe die Ursache vor dem nächsten Start. Fehlermeldungen erscheinen auch unter Benachrichtigungen in Home Assistant und als Nachricht auf dem Handy. Bestätigst du sie an einer Stelle, verschwinden sie auch an den anderen. Eine weggewischte Handy-Nachricht bestätigt die Meldung nur auf Android, das iPhone meldet das Wegwischen nicht. Tippst du in der Nachricht auf „Ladegerät ausschalten“, gilt sie auch auf dem iPhone als bestätigt. Nachrichten an Gruppen von Benachrichtigungsdiensten und Nachrichten aus Versionen vor 1.6 verschwinden beim Bestätigen nicht von selbst.
+
+Fertigmeldungen erscheinen unter Benachrichtigungen nur, wenn du im Panel unter „Einstellungen“ bei den Benachrichtigungen den Dienst „persistent_notification“ als Empfänger einträgst. Schließt du ihren Banner in der Karte oder im Panel mit „×“, verschwindet die Meldung auch dort und auf den Handys. Löschst du sie unter Benachrichtigungen oder wischst sie auf Android weg, schließt sich auch der Banner. Fällt der Banner von selbst weg, etwa nach einem Neustart von Home Assistant oder wenn mehr als zehn Meldungen anstehen, bleibt die Nachricht auf den Handys stehen. Unter Benachrichtigungen bleibt sie bis zum nächsten Neustart. Nachrichten an Gruppen und aus Versionen vor 1.7.1 verschwinden nicht von selbst.
 
 <a name="kapitel-3"></a>
 <a name="c03"></a>
@@ -194,6 +198,8 @@ Du kannst auch nach Akkutyp, Gesundheitszustand, Innenwiderstand, gemessener Kap
 Für „Gemessene Kapazität“ zählt der letzte Test nur bei direkter Messung. Die Prozentansicht berücksichtigt auch gekennzeichnete Schätzungen. Als letzte Verwendung zählt das Ende des letzten Vorgangs, auch nach Stopp, Fehler oder Abbruch. Fehlt der Abschluss, zählt der letzte bekannte Ladezeitpunkt. Fehlende Werte stehen immer am Ende. Bei Gleichstand entscheidet die Akkunummer.
 
 „Alle sichtbaren Akkus auswählen“ erfasst nur eingeblendete Zeilen. Beim Filtern und Einklappen bleiben bestehende Markierungen erhalten. Prüfe vor dem Löschen beide Listen. Auch ausgeblendete markierte Akkus verlieren dauerhaft alle Messwerte, Testergebnisse und den Verlauf. „Abbrechen“ behält die Auswahl. „Auswahl aufheben“ entfernt alle Markierungen.
+
+Wechselst du den Tab, obwohl Änderungen noch nicht gespeichert sind, fragt das Panel nach. Dasselbe gilt für „← Zurück“ in den Akkudetails. Mit „Hier bleiben“ behältst du deine Eingaben. „Abbrechen“ unter den Feldern verwirft sie ohne Rückfrage.
 
 <a name="s016"></a>
 
@@ -451,6 +457,8 @@ Setze die Häkchen für die verwendeten Chemien und speichere. Die Auswahl steue
 
 Vorhandene Akkus einer deaktivierten Chemie bleiben in der Liste. Zum Starten musst du die Chemie wieder einschalten. Die gespeicherten Regeln bleiben beim Ausblenden erhalten.
 
+Passt die gemessene Spannung zu mehreren eingeschalteten Chemien, warnt die Karte vor dem Start. Für Akkus mit Nummer kannst du diese Warnung hier abschalten. Tu das nur, wenn du Aufkleber und Nummer immer vergleichst, denn mit der falschen Chemie kann ein Akku überladen werden. Beim Laden ohne Nummer erscheint die Warnung immer.
+
 <a name="s034"></a>
 
 ### Benachrichtigungen und Zielseite
@@ -492,6 +500,8 @@ Meldet die Steckdose „aus“, zählt ein laufender Vorgang als abgebrochen. Am
 Fehlt die Rückmeldung, kann der Lader noch laufen. Prüfe die Stromversorgung vor Ort. Mit „ERNEUT AUS“ kannst du die Abschaltung nach Bestätigung wiederholen. Die Sperre gilt nur in dieser Integration. Andere Bedienelemente und Automationen können die Steckdose weiterhin einschalten.
 
 Die Anzeige beruht auf dem Schaltzustand in Home Assistant. Sie beweist keine Spannungsfreiheit. Bei Ausfall von Home Assistant, Netzwerk oder Steckdose kann die Abschaltung scheitern. Die Funktion ersetzt keinen zertifizierten Not-Aus.
+
+Unter „Einstellungen → Smarte Steckdose“ kannst du den Knopf „NOT-AUS“ ausblenden. Das gilt für Karte und Tab „Lader“ zugleich. Zum Abschalten bleibt „Ausschalten“ oben in der Karte. Es fragt nach, solange ein Schacht läuft, und wartet auf das Speichern der Ergebnisse. Der Not-Aus wartet nicht. Ausgeblendet erscheint der Knopf nirgends, bis du ihn wieder einblendest. Meldet die Steckdose keinen Zustand, fehlt auch „Ausschalten“. Trenne den Strom dann vor Ort. Ist der Not-Aus beim Ausblenden ausgelöst, bleibt das Einschalten gesperrt. Blende den Knopf zum Entriegeln wieder ein.
 
 ![Smarte Steckdose zuordnen](assets/anleitung-plug.svg)
 
@@ -565,6 +575,8 @@ Prüfe am Gerät, ob der Akku erkannt wird und der Schacht frei ist. Wenn „Kei
 
 Suche den Akku in der Liste. Prüfe Kürzel, Bindestrich und laufende Nummer. Ein angelegter Akkutyp allein erzeugt noch keine einzelnen Akkus. Kontrolliere außerdem, ob die zugehörige Chemie eingeschaltet ist.
 
+Nennt der Tab „Akkus“ nicht lesbare Akkus, sind ihre gespeicherten Daten beschädigt oder ihr Akkutyp fehlt. Die Daten bleiben erhalten. Fehlt nur der Typ, lege ihn mit demselben Kürzel und derselben Akkuchemie wieder an und starte Home Assistant neu. Danach sind die Akkus wieder da. Lege die Akkus selbst vorher nicht neu an, sonst bleiben die alten Daten beiseitegelegt. Der Tab weist dann darauf hin. Löschst du den neuen Akku und startest Home Assistant neu, kommt der alte zurück.
+
 <a name="s044"></a>
 
 ### Warum fehlt ein Programm oder bleibt „Starten“ gesperrt?
@@ -595,11 +607,13 @@ Prüfe in dieser Reihenfolge das Programm des Akkutyps, die Berechnungskapazitä
 
 Prüfe Verbindung und Schachtstatus. Eine Prognose braucht aktuelle Messwerte und Angaben zum laufenden Programm. Öffne den Schacht erneut, sobald neue Daten vorliegen. Für die persönliche Historie muss der Vorgang einer Akkunummer zugeordnet sein.
 
+Antwortet ein einzelner Schacht, dessen Vorgang du in Home Assistant gestartet hast, zwei Minuten lang nicht, erscheint eine Fehlermeldung. Seine Werte sind dann veraltet. Prüfe den Schacht am Gerät.
+
 <a name="s049"></a>
 
 ### Warum kommt keine Nachricht?
 
-Prüfe die Empfänger für die betreffende Nachrichtenart. Öffne die Companion-App und kontrolliere die Mitteilungsrechte des Handys. Bei wiederholten Pflegehinweisen gilt außerdem die Frist von mehr als sieben Tagen.
+Nach dem Start steht in der Karte nur dann „Du bekommst eine Nachricht“, wenn ein Empfänger eingerichtet ist. Prüfe die Empfänger für die betreffende Nachrichtenart. Öffne die Companion-App und kontrolliere die Mitteilungsrechte des Handys. Bei wiederholten Pflegehinweisen gilt außerdem die Frist von sieben Tagen.
 
 <a name="s050"></a>
 

@@ -16,6 +16,7 @@ from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
+from . import i18n
 from .client import MC3000Client
 from .const import (
     CARD_FILE,
@@ -90,6 +91,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
     )
     _disable_measurement_sensors(hass, entry, manager)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    from . import diagnostics  # imports this module itself
+
+    manager.read_signal = lambda: diagnostics.read_signal(hass, address.upper())
     await manager.async_start()
 
     try:
@@ -98,7 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
             webcomponent_name=PANEL_COMPONENT,
             frontend_url_path=PANEL_URL_PATH,
             module_url=f"{STATIC_URL}/{PANEL_FILE}?v={VERSION_TAG}",
-            sidebar_title="SkyRC Ladegerät",
+            sidebar_title=i18n.panel_title(hass),
             sidebar_icon="mdi:battery-charging-high",
             require_admin=True,
             config={"entry_id": entry.entry_id},
