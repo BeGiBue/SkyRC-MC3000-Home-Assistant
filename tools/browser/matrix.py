@@ -728,6 +728,7 @@ def plot_check(page):
         required:2,rise_pct:50,type_pct:50,peer_limit:60,peer_median:40,hits:1};
       cell.last_test=cell.tests[0];
       cell.tests[0].conditions={charge_ma:950};
+      cell.tests[0].source="breakin";
       panel._render();
     }""")
     positions = [page.locator(css).bounding_box()["y"] for css in
@@ -736,6 +737,7 @@ def plot_check(page):
     assert not page.locator('[data-a="apply-suggest"]').count()
     assert "4 ohne Datum" in plot.inner_text()
     assert "Laden 950 mA" in plot.inner_text()
+    assert "(Break-in) · " in page.locator("#advice").inner_text()
     assert "Typgrenze 60 mΩ" in plot.inner_text()
     assert "Bewertung noch nicht möglich" in page.locator("#advice").inner_text()
     assert page.locator("#advice").evaluate("el => el.scrollWidth <= el.clientWidth + 1")

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0
+
+- Zyklus und Break-in zählen als Kapazitätstest
+- NiMH: genauere Zeitangabe während der letzten Ladung im Kapazitätstest (#4)
+- NiMH: „Ca.“ beim normalen Laden erst ab 30 Minuten geschätzter Restzeit (#4)
+- Kapazitätstest: alter Zählerstand des Laders verfälscht den Messwert nicht mehr
+- NiMH: auch lange Kapazitätstests dienen als Vergleichskurven (#4)
+
 ## 1.8.0
 
 - Not-Aus-Knopf ausblendbar, gemeinsam für Karte und Panel (#7)

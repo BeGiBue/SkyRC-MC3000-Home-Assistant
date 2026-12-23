@@ -43,6 +43,7 @@ def test_weights_and_spread():
 
 async def test_live_forecast(hass, setup):
     mgr = setup.runtime_data
+    mgr._task.cancel()  # the poll loop would replace the slot status
     mgr.create_series("AA", 3, 1, 1900)
     for code in ("AA01", "AA02", "AA03"):
         mgr._archive.append(code, "tests", run(test=True))
@@ -78,6 +79,7 @@ async def test_live_forecast(hass, setup):
 
 async def test_parallel_completions_and_deletion(hass, setup):
     mgr = setup.runtime_data
+    mgr._task.cancel()  # the poll loop would replace the slot status
     mgr.create_series("AA", 4, 1, 1900)
     sess = dict(cell="AA04", model="AA", action="charge", started=time()-1800,
                 params=dict(charge_ma=1000, capacity_mah=2400), log=run()["log"][:31])

@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 1.8.0
+# SkyRC MC3000 · User guide · 1.9.0
 
 [Back to the project](../README.md)
 
@@ -134,7 +134,7 @@ The chart plots voltage over time. Choose “Charge” or “Current” to switc
 
 For 4.2 V Li-ion cells, the integration estimates state of charge from voltage and accounts for the final charging phase. The estimated finish time (“est.”) can change during charging.
 
-For a numbered NiMH battery, the card adds an estimate after a few minutes if at least three comparable curves for that battery type match the current voltage trend. The final recharge in a capacity test counts. Once three of the battery’s own curves match, they carry more weight. At five, they take priority. Recent measurements count more.
+For a numbered NiMH battery, the card adds an estimate after a few minutes if at least three comparable curves for that battery type match the current voltage trend. This time only appears once the estimated remaining time is 30 minutes or less, because earlier estimates are often too early when the initial charge is unknown. Until then you only see the latest time. If the voltage trend is temporarily ambiguous, the estimate disappears and returns with the next match. The final recharge in a capacity test also counts as a comparison curve. During that final recharge, the integration uses the capacity it has just measured and shows the estimate after a few minutes, as long as three tests of the same battery type with a similar charge current exist. Once three of the battery’s own curves match, they carry more weight. At five, they take priority. Recent measurements count more.
 
 If the results vary too much, the battery has no ID or a capacity test is still in its earlier phases, only the usual time is shown. For NiMH, the Home Assistant finish-time sensor continues to report the latest calculated time. The estimate has no effect on charger operation.
 
@@ -371,7 +371,7 @@ The factor ranges from 1.1 to 3.0. If the result exceeds 1,440 minutes, capacity
 
 “Break-in” is available for NiMH and NiCd from 500 mAh rated capacity, if the battery type’s maximum charge current allows at least 0.1 C. It follows IEC 61951: discharge at 0.2 C to 1.0 V, charge at 0.1 C for 16 hours, rest for one hour, then discharge at 0.2 C again. The integration calculates the currents from rated capacity and does not let you change them. In an own program of the battery type, you can set the discharge cutoff between 0.9 and 1.1 V. 1.0 V matches the standard. The procedure takes 28 hours or more and leaves the battery empty. Alternatively, choose charge > discharge > charge as a forming charge, which ends full and takes 39 hours or more.
 
-Cycles and break-in show the discharged amount in the history. They do not count as a capacity test.
+Both programs also count as a capacity test. The result is the last discharge that followed a charge in the same run and was recorded in full. If Home Assistant misses the end of a discharge, that discharge does not count. If no reliable reading remains, the completion message says so. With discharge > charge > discharge, the second discharge counts. The battery details show “Cycle” or “Break-in” after the reading. A test and a cycle do not confirm each other in the assessment because the programs differ. Runs from older versions are not counted retroactively. The curves of cycles and break-in are not kept permanently.
 
 <a name="s053"></a>
 

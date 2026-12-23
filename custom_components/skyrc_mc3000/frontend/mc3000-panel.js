@@ -267,6 +267,9 @@ const changedField = (node) => {
   const initial = node.tagName === "SELECT" ? [...node.options].find((o) => o.defaultSelected)?.value : node.defaultValue;
   return node.value !== (initial ?? node.value);
 };
+// a cycle or break-in counts as a capacity test: say where the value is from
+const testSource = (t) => !t ? "" : ({ cycle: ` (${T("Zyklus")})`, breakin: ` (${T("Break-in")})` })[t.source] || "";
+
 class MC3000Panel extends HTMLElement {
   constructor() {
     super();
@@ -938,7 +941,7 @@ class MC3000Panel extends HTMLElement {
       <p><b>${esc(T("Bei Schäden sofort aufhören."))}</b> ${esc(T("Bei Beschädigung, Aufblähen, Auslaufen oder ungewöhnlicher Hitze weder verwenden noch laden oder testen. Vor dem Transport die Rücknahmestelle kontaktieren. Kein Hausmüll."))}</p>
       <h3>${esc(T("Kapazität und Zyklen"))}</h3>
       <p>${T("Nennkapazität {mah} mAh", { mah: fmt(a.nominal) })} · ${T(c.cycles === 1 ? "{n} Zyklus" : "{n} Zyklen", { n: fmt(c.cycles) })}<br>
-      ${ram ? T("RAM · kein Kapazitätstest verfügbar") : last ? `${T("Letzter Test {when}", { when: dt(last.ts) })} · ${fmt(last.mah)} mAh${last.estimated ? " " + T("(geschätzt)") : ""} · ${fmt(a.percent)} %<br>
+      ${ram ? T("RAM · kein Kapazitätstest verfügbar") : last ? `${T("Letzter Test {when}", { when: dt(last.ts) })} · ${fmt(last.mah)} mAh${last.estimated ? " " + T("(geschätzt)") : ""}${testSource(last)} · ${fmt(a.percent)} %<br>
       ${T("Änderung seit dem ersten Test")} ${a.change == null ? T("noch offen") : (a.change>0?"+":"")+fmt(a.change)+" mAh"+(c.tests[0].estimated ? " " + T("(erster Wert geschätzt)") : "")}` : T("Noch kein Kapazitätstest")}
       ${ram ? "" : `<br>${T("Grenze {pct} % · für den Vergleich auf ganze Prozent gerundet", { pct: a.limit })}`}</p>
       ${info ? `<p>${info}</p>` : ""}
@@ -1126,7 +1129,7 @@ class MC3000Panel extends HTMLElement {
       h += `<tr class="click" data-a="edit" data-k="${esc(c.code)}">
         <td><input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(T("{code} auswählen", { code: c.code }))}" ${this._picked.has(c.code) ? "checked" : ""}></td>
         <td><b style="font-weight:500">${esc(c.code)}</b>${this._capacityHint(c)}${this._sortNote(c)}</td><td>${esc(TN(c.model_label))}</td>
-        <td>${pct == null ? `<span class="muted">${esc(T("kein Test"))}</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " " + esc(T("(geschätzt)")) : ""} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
+        <td>${pct == null ? `<span class="muted">${esc(T("kein Test"))}</span>` : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " " + esc(T("(geschätzt)")) : ""}${esc(testSource(c.last_test))} <span class="muted">${date(c.last_test?.ts)}</span>`}</td>
         <td class="hide-s">${c.ir_mohm ? c.ir_mohm + " mΩ" : "–"}</td><td class="hide-s">${c.cycles}</td>
         <td class="hide-s">${c.capacity_mah} mAh</td><td>${dueText(c.due)}</td><td>${tag}</td></tr>`;
     }
@@ -1140,7 +1143,7 @@ class MC3000Panel extends HTMLElement {
       h += `<div class="ci click" data-a="edit" data-k="${esc(c.code)}">
         <input type="checkbox" data-a="pick" data-k="${esc(c.code)}" aria-label="${esc(T("{code} auswählen", { code: c.code }))}" ${this._picked.has(c.code) ? "checked" : ""}>
         <div class="ci-m"><div><b style="font-weight:500">${esc(c.code)}</b> <span class="muted">${esc(TN(c.model_label))}</span></div>
-        ${this._capacityHint(c)}<div class="muted">${pct == null ? esc(T("kein Test")) : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " " + esc(T("(geschätzt)")) : ""} · ${date(c.last_test?.ts)}`}</div>
+        ${this._capacityHint(c)}<div class="muted">${pct == null ? esc(T("kein Test")) : `<span class="hb"><i style="width:${Math.min(100, pct)}%;background:${col}"></i></span>${this._capacityText(c)}${c.last_test?.estimated ? " " + esc(T("(geschätzt)")) : ""}${esc(testSource(c.last_test))} · ${date(c.last_test?.ts)}`}</div>
         <div class="muted">${c.capacity_mah} mAh · IR ${c.ir_mohm ?? "–"} mΩ · ${esc(T("{n} Zyklen", { n: c.cycles ?? "–" }))}</div>
         ${this._sortNote(c)}<div class="ci-d">${dueText(c.due, true)}</div></div>${tag}</div>`;
     }
@@ -1261,7 +1264,7 @@ class MC3000Panel extends HTMLElement {
       h += line(tests,"mah",maxCap,cap);
       for (const t of tests) {
         h += `<circle cx="${x(t.ts)}" cy="${y(t.mah,maxCap)}" r="${t.ts===focus?5:3}" fill="${cap}"/>`;
-        if (t.ts === focus) details.push(t.mah+" mAh"+(t.estimated ? " " + T("(geschätzt)") : ""));
+        if (t.ts === focus) details.push(t.mah+" mAh"+(t.estimated ? " " + T("(geschätzt)") : "")+testSource(t));
       }
     }
     if (visibleIR) {
@@ -1299,7 +1302,7 @@ class MC3000Panel extends HTMLElement {
     let h = `<div class="bar"><button class="b" data-a="back" data-ask>${esc(T("← Zurück"))}</button></div>
       <div class="card"><h2>${esc(c.code)} · ${esc(TN(c.model_label))}</h2>`;
     if (c.suggest_capacity && !e.dismissSuggest)
-      h += `<div class="msg warn">${esc(T("Der letzte Test ergab {mah} mAh. Ströme auf {suggest} mAh anpassen?", { mah: c.last_test.mah, suggest: c.suggest_capacity }))}
+      h += `<div class="msg warn">${esc(T("Der letzte Test ergab {mah} mAh{source}. Ströme auf {suggest} mAh anpassen?", { mah: c.last_test.mah, suggest: c.suggest_capacity, source: testSource(c.last_test) }))}
         <button class="b" data-a="apply-suggest" style="margin-left:8px">${esc(T("Anpassen"))}</button> <button class="b" data-a="no-suggest">${esc(T("Nein"))}</button></div>`;
     h += `</div>`;
     h += `<div class="card"><h2>${esc(T("Verlauf"))}</h2>`;

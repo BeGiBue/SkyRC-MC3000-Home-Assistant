@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 1.8.0
+# SkyRC MC3000 · Bedienungsanleitung · 1.9.0
 
 [Zur Projektübersicht](../README.md)
 
@@ -134,7 +134,7 @@ Im Diagramm liest du die Spannung über die Zeit ab. Mit „Menge“ oder „Str
 
 Für Li-Ion 4,2 V schätzt die Integration den Ladezustand aus der Spannung und berücksichtigt die Schlussphase des Ladens. „ca.“ kann sich während des Vorgangs ändern.
 
-Bei NiMH mit Akkunummer zeigt die Karte nach einigen Minuten zusätzlich „Ca.“ an, wenn mindestens drei vergleichbare Ladekurven desselben Akkutyps zum aktuellen Spannungsverlauf passen. Auch die letzte Ladung nach dem Entladen beim Kapazitätstest zählt. Ab drei eigenen passenden Kurven fließen die Erfahrungen mit diesem Akku stärker ein, ab fünf haben sie Vorrang. Neuere Messungen zählen mehr.
+Bei NiMH mit Akkunummer zeigt die Karte nach einigen Minuten zusätzlich „Ca.“ an, wenn mindestens drei vergleichbare Ladekurven desselben Akkutyps zum aktuellen Spannungsverlauf passen. Diese Zeit erscheint erst ab höchstens 30 Minuten geschätzter Restzeit, weil frühere Schätzungen bei unbekannter Anfangsladung oft zu früh liegen. Vorher siehst du nur die späteste Zeit. Passt der Spannungsverlauf vorübergehend nicht eindeutig, verschwindet „Ca.“ und kommt mit der nächsten passenden Schätzung wieder. Auch die letzte Ladung nach dem Entladen beim Kapazitätstest zählt als Vergleichskurve. Während dieser letzten Ladung rechnet die Integration mit der gerade gemessenen Kapazität und zeigt „Ca.“ schon nach einigen Minuten, sobald drei Tests desselben Akkutyps mit ähnlichem Ladestrom vorliegen. Ab drei eigenen passenden Kurven fließen die Erfahrungen mit diesem Akku stärker ein, ab fünf haben sie Vorrang. Neuere Messungen zählen mehr.
 
 Bei zu großer Streuung, ohne Akkunummer oder während der ersten Phasen eines Kapazitätstests bleibt es bei der bisherigen Zeitangabe. Der Home-Assistant-Sensor für das Ladeende zeigt bei NiMH weiterhin den spätesten berechneten Zeitpunkt. Die Schätzung steuert den Lader nicht.
 
@@ -371,7 +371,7 @@ Der Faktor ist von 1,1 bis 3,0 einstellbar. Übersteigt das Ergebnis 1440 Minute
 
 „Break-in“ gibt es für NiMH und NiCd ab 500 mAh Nennkapazität, wenn der max. Ladestrom des Akkutyps mindestens 0,1 C erlaubt. Es folgt der Norm IEC 61951: entladen mit 0,2 C bis 1,0 V, 16 Stunden mit 0,1 C laden, eine Stunde Pause, wieder entladen mit 0,2 C. Die Ströme rechnet die Integration aus der Nennkapazität und lässt sie nicht ändern. In einem eigenen Programm des Akkutyps kannst du den Entladeschluss zwischen 0,9 und 1,1 V einstellen. 1,0 V entspricht der Norm. Der Ablauf dauert 28 Stunden und mehr und endet mit leerem Akku. Alternativ wählst du Laden > Entladen > Laden als Formierladung, die voll endet und 39 Stunden und mehr dauert.
 
-Zyklus und Break-in zeigen die entladene Menge im Verlauf. Als Kapazitätstest zählen sie nicht.
+Beide Programme zählen auch als Kapazitätstest. Es gilt die letzte Entladung, die nach einer Ladung im selben Ablauf vollständig mitgelesen wurde. Verpasst Home Assistant das Ende einer Entladung, zählt diese nicht. Bleibt keine sichere Messung übrig, steht das in der Fertigmeldung. Beim Ablauf Entladen > Laden > Entladen zählt also die zweite Entladung. In den Akkudetails steht hinter dem Messwert „Zyklus“ oder „Break-in“. Test und Zyklus bestätigen sich in der Bewertung nicht gegenseitig, weil sich die Abläufe unterscheiden. Vorgänge aus älteren Versionen zählen nicht nachträglich. Die Messkurven von Zyklus und Break-in werden nicht dauerhaft gespeichert.
 
 <a name="s053"></a>
 

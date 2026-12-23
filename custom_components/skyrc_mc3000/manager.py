@@ -50,6 +50,8 @@ SESSION_SAVE_S = 300
 LOG_EVERY_S = 30
 LOG_MAX = 400
 CURVE_POINTS = 150
+# a shorter charge or discharge in a cycle is a wrong reading, no step
+MIN_STEP_S = 60
 DAY = 86400
 
 # allowed range of the numeric settings
@@ -782,6 +784,50 @@ class MC3000Manager:
             if s.get("cell")
         }
 
+    @staticmethod
+    def _track_discharge(sess: dict[str, Any], st: p.SlotStatus, now: float, gap: float) -> None:
+        """Test, cycle and break-in: keep the amount of the last full discharge.
+
+        It counts if a charge came before it in this run, so the cell was
+        full, and if its end was seen. The first discharge of "D>C>D" only
+        empties an unknown remainder.
+        """
+        if st.status == p.STATUS_CHARGE:
+            run = sess.setdefault("chg_run", {"since": now, "seen": 0})
+            run["seen"] += 1
+            # like below: a single wrong reading is no charge
+            if run["seen"] > 1 and now - run["since"] >= MIN_STEP_S:
+                sess["chg_seen"] = True
+        else:
+            sess.pop("chg_run", None)
+        if st.status == p.STATUS_DISCHARGE:
+            # a full cell may end the first charge at once, before it is seen
+            charged_first = r.program_steps(sess["action"], sess.get("params") or {})[0] == "C"
+            phase = sess.get("dis_phase")
+            back = sess.pop("dis_back", None)
+            if not phase and back and gap <= MAX_GAP_S and st.capacity_mah >= back["mah"]:
+                # one wrong reading in the middle: the same discharge goes on
+                sess["dis_last"] = back.pop("prev")
+                sess.pop("dis_complete", None)
+                phase = sess["dis_phase"] = back
+            if not phase:
+                phase = sess["dis_phase"] = {"since": now, "seen": 0,
+                                             "full": bool(sess.get("chg_seen")) or charged_first}
+            # The counter only grows. A higher value before is the one of the
+            # step before, still shown when the discharge began.
+            phase["mah"] = st.capacity_mah
+            phase["seen"] += 1
+            return
+        back = sess.get("dis_back")
+        if back and st.status == p.STATUS_CHARGE and st.capacity_mah < back["mah"]:
+            sess.pop("dis_back")  # the next charge has really begun
+        phase = sess.pop("dis_phase", None)
+        # a single stray reading between two steps is no discharge
+        if (phase and phase["full"] and phase["seen"] > 1 and gap <= MAX_GAP_S
+                and now - phase["since"] >= MIN_STEP_S):
+            sess["dis_back"] = {**phase, "prev": sess.get("dis_last")}
+            sess["dis_last"] = phase["mah"]
+
     def _track(self, slot: int, prev: p.SlotStatus | None, st: p.SlotStatus) -> None:
         """Follow a running session. Survives HA restarts: the session and
         its counters are stored, and gaps in the readings are noted so that
@@ -813,6 +859,8 @@ class MC3000Manager:
         last = sess.get("last_status")
         if gap > MAX_GAP_S:
             sess["gaps"] = int(sess.get("gaps", 0)) + 1
+        if sess.get("action") in (r.ACTION_TEST, *r.MEASURING_ACTIONS):
+            self._track_discharge(sess, st, now, gap)
         if last == p.STATUS_DISCHARGE and st.status != p.STATUS_DISCHARGE:
             # discharge phase ended: only trust the counter if we saw the end
             if gap <= MAX_GAP_S:
@@ -823,7 +871,7 @@ class MC3000Manager:
             sess["max_chg"] = max(sess.get("max_chg", 0), st.capacity_mah)
             sess["seen_working"] = True
         elif st.status == p.STATUS_DISCHARGE:
-            if sess.get("action") == r.ACTION_TEST:
+            if sess.get("action") in (r.ACTION_TEST, *r.MEASURING_ACTIONS):
                 sess.setdefault("discharge_temp_c", st.temp_c)
             sess["max_dis"] = max(sess.get("max_dis", 0), st.capacity_mah)
             sess["seen_working"] = True
@@ -1046,9 +1094,12 @@ class MC3000Manager:
         if action == r.ACTION_STORAGE:
             discharged = sess.get("max_dis")
         if action in (r.ACTION_DISCHARGE, r.ACTION_CYCLE, r.ACTION_BREAKIN):
-            discharged = sess.get("max_dis")  # shown in the history, no test
-        if action == r.ACTION_TEST:
             discharged = sess.get("max_dis")
+            if action in r.MEASURING_ACTIONS and result == "done" and sess.get("dis_last"):
+                discharged, test_ok = sess["dis_last"], True  # decision 23.12.2026
+        if action == r.ACTION_TEST:
+            # the largest value may be the old counter of the charge before (#96)
+            discharged = sess.get("dis_last") or sess.get("max_dis")
             if result == "done" and discharged and sess.get("dis_complete"):
                 test_ok = True
             elif result == "done" and is_li and st.capacity_mah:
@@ -1072,7 +1123,8 @@ class MC3000Manager:
         }
         if estimated:
             entry["note"] = "Ende der Entladung verpasst, Kapazität aus der letzten Ladung geschätzt"
-        if action == r.ACTION_TEST and result == "done" and not test_ok:
+        missed = result == "done" and not test_ok and r.measures(action, sess.get("params") or {})
+        if missed:
             entry["note"] = "Kapazität nicht sicher gemessen: Home Assistant hat das Ende der Entladung nicht mitbekommen"
         cell = self.data["cells"].get(code) if code else None
         if cell is None and not code and result == "done":
@@ -1112,9 +1164,12 @@ class MC3000Manager:
                         test["conditions"] = conditions
                     if estimated:
                         test["estimated"] = True
+                    if action != r.ACTION_TEST:
+                        test["source"] = action
                     cell.setdefault("tests", []).append(test)
                     cell["charges_since_test"] = 0
-                    self._keep_curve(code, "tests", sess, cell, now)
+                    if action == r.ACTION_TEST:  # long programs would push out the useful curves
+                        self._keep_curve(code, "tests", sess, cell, now)
                 elif action not in (r.ACTION_TEST, r.ACTION_DISCHARGE, r.ACTION_BREAKIN):
                     nominal = int(cell.get("nominal_mah") or cell.get("capacity_mah") or 0)
                     # short top-ups count for neither (decision 23.12.2026)
@@ -1159,7 +1214,7 @@ class MC3000Manager:
         # short: the numbers are in the history of the cell
         title = "Akku fertig"
         msg = f"Schacht {slot + 1} ({label}) ist fertig."
-        if action == r.ACTION_TEST:
+        if missed or test_ok:
             if test_ok:
                 parts = []
                 if cell is not None:
@@ -1171,7 +1226,8 @@ class MC3000Manager:
                 if parts:
                     msg += f" Test: {', '.join(parts)}."
             else:
-                msg += " Kapazität nicht sicher gemessen, bitte Test wiederholen."
+                msg += (" Kapazität nicht sicher gemessen, bitte Test wiederholen." if action == r.ACTION_TEST
+                        else " Kapazität nicht sicher gemessen.")
         if auto_off:
             msg += self._auto_off_text()
         actions = None
@@ -1485,7 +1541,7 @@ class MC3000Manager:
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None
     ) -> list[dict[str, Any]]:
         plans = self.plan(requests, action)
-        test_factors = {k: self.data["rules"][k] for k in ("capacity_cut_factor", "time_limit_factor")} if action == r.ACTION_TEST else None
+        test_factors = {k: self.data["rules"][k] for k in ("capacity_cut_factor", "time_limit_factor")} if action in (r.ACTION_TEST, *r.MEASURING_ACTIONS) else None
         results: list[dict[str, Any]] = []
         started_mask = 0
         for pl in plans:

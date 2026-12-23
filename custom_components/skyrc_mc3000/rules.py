@@ -38,6 +38,8 @@ ACTION_TEST = "test"
 ACTION_DISCHARGE = "discharge"
 ACTION_CYCLE = "cycle"
 ACTION_BREAKIN = "breakin"
+# long programs whose last full discharge counts as a capacity test
+MEASURING_ACTIONS = (ACTION_CYCLE, ACTION_BREAKIN)
 
 ACTION_LABEL = {
     ACTION_CHARGE: "Schonend laden",
@@ -821,6 +823,24 @@ def check_program_order(value: Any) -> dict[str, Any]:
             raise ValueError(f"{CHEMISTRIES[chem].label}: mindestens ein Programm muss direkt sichtbar bleiben")
         out[chem] = {"order": order, "hidden": hidden}
     return out
+
+
+def program_steps(action: str, params: dict[str, Any]) -> list[str]:
+    """Charges and discharges of a measuring program in their order."""
+    if action == ACTION_TEST:
+        return ["C", "D", "C"]
+    mode = int(params.get("cycle_mode", 1))
+    if action == ACTION_CYCLE:
+        return cycle_steps(mode, int(params.get("cycle_count", 1)))
+    if action == ACTION_BREAKIN:
+        return BREAKIN_PATTERNS.get(mode, "C>D>C").split(">")
+    return []
+
+
+def measures(action: str, params: dict[str, Any]) -> bool:
+    """True if the run has a discharge after a charge, so it measures the capacity."""
+    steps = program_steps(action, params)
+    return "C" in steps and "D" in steps[steps.index("C"):]
 
 
 def ends_empty(action: str, params: dict[str, Any]) -> bool:

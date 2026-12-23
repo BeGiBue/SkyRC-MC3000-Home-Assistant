@@ -25,6 +25,8 @@ def conditions(session):
 def compare(pair):
     if len(pair) < 2:
         return "single"
+    if pair[0].get("source") != pair[1].get("source"):
+        return "settings"  # test, cycle and break-in never confirm each other
     a, b = [t.get("conditions") or {} for t in pair]
     if any(a[k] != b[k] for k in SETTINGS if k in a and k in b):
         return "settings"

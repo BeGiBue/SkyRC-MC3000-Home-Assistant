@@ -16,7 +16,10 @@ _LOGGER = logging.getLogger(__name__)
 WINDOW = 300  # seconds of voltage history
 CURRENT_TOLERANCE = 0.10
 VOLTAGE_TOLERANCE = 10  # mV
-MAX_GAP = 300  # seconds between archived samples
+MAX_GAP = 300  # seconds between live samples
+ARCHIVE_GAP = 900  # stored curves are thinned out to 150 points per run
+LIVE_ROWS = 60  # plenty for the last ten minutes at one sample every 30 s
+SHOW_MINUTES = 30  # earlier estimates of a plain charge are too often wrong (#4)
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class Reference:
     current: int
     capacity: int
     points: array  # voltage, voltage five minutes earlier, remaining mAh
+    factor: float | None = None  # test: charge from empty / measured discharge
 
 
 def reference(code, run):
@@ -50,9 +54,9 @@ def reference(code, run):
     if len(charge) < 4 or min(current, capacity) <= 0:
         return None
     times = [row[0] for row in charge]
-    if any(not 0 < b - a <= MAX_GAP for a, b in zip(times, times[1:])):
+    if any(not 0 < b - a <= ARCHIVE_GAP for a, b in zip(times, times[1:])):
         return None
-    if not 0 <= rows[end][0] - times[-1] <= MAX_GAP:
+    if not 0 <= rows[end][0] - times[-1] <= ARCHIVE_GAP:
         return None
     points = array("i")
     for t, mv, ma, _, _ in charge:
@@ -65,7 +69,11 @@ def reference(code, run):
         if remaining > 0 and min(mv, earlier) > 0:
             points.extend((mv, round(earlier), remaining))
     if points:
-        return Reference(code, int(run["ts"]), current, capacity, points)
+        factor = None
+        if test:
+            out = max(row[3] for row in rows[:start] if row[4] == p.STATUS_DISCHARGE)
+            factor = (rows[end][0] - times[0]) * current / 3600 / out if out > 0 else None
+        return Reference(code, int(run["ts"]), current, capacity, points, factor)
     return None
 
 
@@ -119,6 +127,17 @@ def estimate(refs, code, current, capacity, mv, earlier):
     return personal * weighted(own) + (1-personal) * weighted(others)
 
 
+def after_test(refs, current, discharged, charged):
+    """Minutes left in the last charge of a test: the cell was just measured
+    from full to empty, so only the charge losses of its type are missing."""
+    factors = [ref.factor for ref in refs
+               if ref.factor and abs(ref.current-current) <= CURRENT_TOLERANCE * max(ref.current, current)]
+    if len(factors) < 3 or discharged <= 0:
+        return None
+    minutes = (median(factors) * discharged - charged) * 60 / current
+    return minutes if minutes > 0 else None
+
+
 class Predictor:
     """One background reader. Share compact references between active slots."""
 
@@ -152,23 +171,32 @@ class Predictor:
                     or session["action"] == r.ACTION_TEST and not session.get("dis_complete")):
                 continue
             current = session.get("params", {}).get("charge_ma")
-            if not current or abs(abs(status.current_ma)-current) > current * CURRENT_TOLERANCE:
+            if not current or not session.get("log"):
                 continue
-            log = session.get("log", [])
-            if not log:
+            # The charger pauses the current for moments. Leave such samples
+            # out; with a lasting other current nothing recent remains.
+            end = session["log"][-1][0]
+            log = [row for row in session["log"][-LIVE_ROWS:]
+                   if row[4] != p.STATUS_CHARGE or abs(row[2]-current) <= current * CURRENT_TOLERANCE]
+            if not log or end - log[-1][0] > MAX_GAP:
                 continue
             last = log[-1][0]
             previous = last
-            for t, mv, ma, _, phase in reversed(log):
-                if abs(ma-current) > current * CURRENT_TOLERANCE:
-                    break
+            for t, mv, _, _, phase in reversed(log):
                 if previous - t > MAX_GAP:
                     break
                 previous = t
                 if phase != p.STATUS_CHARGE or last-t > WINDOW+MAX_GAP:
                     break
                 if last-t >= WINDOW:
-                    jobs[slot] = (session, last, (code, current, cell.get("capacity_mah") or model.default_mah, log[-1][1], mv))
+                    measured = None
+                    if session["action"] == r.ACTION_TEST:
+                        # time counts like in the references; the charger's own
+                        # counter covers a start that was not seen
+                        since = session["started"] + last - session.get("phase_since", session["started"] + last)
+                        measured = (current, session.get("dis_last") or session.get("max_dis", 0), max(since * current / 3600, log[-1][3]))
+                    jobs[slot] = (session, last, (code, current, cell.get("capacity_mah") or model.default_mah, log[-1][1], mv),
+                                  measured)
                     break
         for slot, (session, last, _) in list(self.results.items()):
             if slot not in jobs or jobs[slot][0] is not session:
@@ -217,11 +245,15 @@ class Predictor:
 
     async def _compute(self, jobs):
         mgr = self.manager
-        for slot, (session, last, args) in jobs.items():
+        for slot, (session, last, args, measured) in jobs.items():
             model = session["model"]
             if model not in self.groups:
                 self.groups[model] = await self._read(model)
-            minutes = await mgr.hass.async_add_executor_job(estimate, self.groups[model], *args)
+            minutes = after_test(self.groups[model], *measured) if measured else None
+            if not minutes:
+                minutes = await mgr.hass.async_add_executor_job(estimate, self.groups[model], *args)
+                if minutes and round(minutes) > SHOW_MINUTES:
+                    minutes = None
             if mgr.data["sessions"].get(slot) is session:
                 ts = session["started"] + last + minutes*60 if minutes else None
                 self.results[slot] = (session, last, ts)
