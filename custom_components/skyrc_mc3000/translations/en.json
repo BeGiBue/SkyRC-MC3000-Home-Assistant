@@ -127,6 +127,9 @@
   }
  },
  "exceptions": {
+  "damaged_data": {
+   "message": "The saved battery data is damaged or missing. The charger does not start, so that nothing gets overwritten. Restore a Home Assistant backup."
+  },
   "multiple_chargers": {
    "message": "Multiple MC3000 entries are enabled. All are paused at startup. In Settings → Devices & services, disable all entries except the charger you want and restart Home Assistant. Do not delete any entries."
   }

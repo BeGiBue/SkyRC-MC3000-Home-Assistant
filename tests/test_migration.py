@@ -97,7 +97,7 @@ async def test_switch_and_restore(hass, hass_storage, tmp_path, monkeypatch, fai
         "history": [{"result": "done", "ir": 52, "ts": 100}, {"result": "error", "ts": 101}]}
     old = {"cells": {"AA01": cell}, "sessions": {"0": {"model": "AA", "action": "test", "max_dis": 200}}}
     logs = {"AA01": {"tests": [{"ts": 100, "log": [[10, 1400, 100, 8, 1]]}]}}
-    for store, payload in ((manager._store, old), (manager._curves_store, logs)):
+    for store, payload in ((manager._old_store, old), (manager._curves_store, logs)):
         await store.async_save(payload)
         (tmp_path / store.key).write_text(json.dumps(hass_storage[store.key]))
     if fail:
@@ -108,7 +108,7 @@ async def test_switch_and_restore(hass, hass_storage, tmp_path, monkeypatch, fai
     assert await manager.export_curves() == logs
     assert manager.data["sessions"][0]["max_dis"] == 200
     if fail:
-        assert not manager._archive
+        assert not manager._archive and manager._load_notes == ["failed"]
         assert manager.data["cells"]["AA01"] == cell
         assert hass_storage[manager._store.key]["data"] == old
     else:
@@ -123,12 +123,12 @@ async def test_switch_and_restore(hass, hass_storage, tmp_path, monkeypatch, fai
             return await original(self)
         monkeypatch.setattr(Store, "async_load", track)
         await again.async_load()
-        assert reads == [manager._store.key]
+        assert reads == [manager._store.key, manager._old_store.key]
         assert await again.export_curves() == logs
     with ZipFile(next(tmp_path.glob("*.zip"))) as archive:
-        for store, expected in ((manager._store, old), (manager._curves_store, logs)):
+        for store, expected in ((manager._old_store, old), (manager._curves_store, logs)):
             hass_storage[store.key] = json.loads(archive.read(store.key))
-            assert await store.async_load() == expected
+            assert await Store(hass, 1, store.key).async_load() == expected
 
 
 async def test_missing_file_and_silent_write_failure(hass, hass_storage, monkeypatch):

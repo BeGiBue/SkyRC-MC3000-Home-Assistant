@@ -7,16 +7,16 @@ import logging
 from pathlib import Path
 
 import voluptuous as vol
-from homeassistant.components import bluetooth, frontend, panel_custom
+from homeassistant.components import bluetooth, frontend, panel_custom, persistent_notification
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from . import i18n
+from . import i18n, storage
 from .client import MC3000Client
 from .const import (
     CARD_FILE,
@@ -72,7 +72,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
         return MC3000Client(device_getter, entry.title, on_disconnect)
 
     manager = MC3000Manager(hass, entry.entry_id, factory, entry.title)
-    await manager.async_load()
+    try:
+        await manager.async_load()
+    except (ValueError, KeyError, TypeError) as err:
+        # Never start with an empty list instead: the owner would not notice.
+        _LOGGER.exception("Die gespeicherten Akkudaten sind beschädigt")
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key="damaged_data") from err
     entry.runtime_data = manager
 
     # Ask for active scanning for this one device. Since HA 2026.6, proxies in
@@ -147,6 +152,22 @@ async def async_unload_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> b
         if not others:
             frontend.async_remove_panel(hass, PANEL_URL_PATH)
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> None:
+    """Batteries and history stay, also without any charger (decision 23.12.2026)."""
+    others = [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]
+    if not any(e.state is ConfigEntryState.LOADED for e in others):  # a running charger owns the file
+        try:
+            await storage.rescue(hass, entry.entry_id, f"{DOMAIN}.{entry.entry_id}")
+        except Exception:  # noqa: BLE001 - the old file stays in any case
+            _LOGGER.exception("Die Akkudaten des entfernten Ladegeräts konnten nicht übernommen werden")
+            t = await i18n.async_translator(hass)
+            persistent_notification.async_create(
+                hass,
+                t("Die Akkudaten des entfernten Ladegeräts konnten nicht in den gemeinsamen Speicher übernommen werden. Nach dem erneuten Einrichten kann die Akkuliste leer oder veraltet sein. Richte das Ladegerät noch nicht neu ein, sondern spiele ein Home-Assistant-Backup ein."),  # noqa: E501
+                title=t("SkyRC MC3000: Akkudaten"), notification_id=f"{DOMAIN}_storage_removed")
+    await storage.forget(hass, entry.entry_id)
 
 
 def get_manager(hass: HomeAssistant, entry_id: str | None = None) -> MC3000Manager:

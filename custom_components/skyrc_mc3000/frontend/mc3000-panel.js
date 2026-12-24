@@ -1845,11 +1845,13 @@ class MC3000Panel extends HTMLElement {
   }
 
   _damagedNote() {
-    const { cells = [], types = [], reused = [] } = this._cfg?.damaged || {};
-    const again = reused.length ? `<div class="msg warn" role="status">${esc(T("Zu {list} gibt es noch ältere Daten, die Nummer ist aber neu vergeben. Die alten Daten bleiben gespeichert, werden aber nicht verwendet. Löschst du den neuen Akku und startest Home Assistant neu, kommt der alte zurück.", { list: reused.join(", ") }))}</div>` : "";
+    const { cells = [], types = [], reused = [], unfit = [] } = this._cfg?.damaged || {};
+    const old = (u) => `${u.code} (${[u.chem ? T(u.chem) : T("Akkutyp unbekannt"), u.max_ma ? T("höchstens {ma} mA", { ma: u.max_ma }) : ""].filter(Boolean).join(", ")})`;
+    const other = unfit.length ? `<div class="msg warn" role="status">${esc(T("Nicht übernommene Akkus: {list}. Der Akkutyp mit demselben Kürzel lädt jetzt anders oder der frühere Akkutyp ist nicht bekannt. Die Akkus bleiben gespeichert, werden aber nicht verwendet. Passen Akkuchemie, Ströme und Programme des Akkutyps wieder zu den alten Werten, kommen sie nach einem Neustart von Home Assistant zurück. Akkus mit unbekanntem Akkutyp musst du neu anlegen.", { list: unfit.map(old).join(", ") }))}</div>` : "";
+    const again = other + (reused.length ? `<div class="msg warn" role="status">${esc(T("Zu {list} gibt es noch ältere Daten, die Nummer ist aber neu vergeben. Die alten Daten bleiben gespeichert, werden aber nicht verwendet. Löschst du den neuen Akku und startest Home Assistant neu, kommt der alte zurück.", { list: reused.join(", ") }))}</div>` : "");
     if (!cells.length && !types.length) return again;
     const parts = [];
-    if (cells.length) parts.push(T("Nicht lesbare Akkus: {list}.", { list: cells.join(", ") }));
+    if (cells.length) parts.push(T("Nicht lesbare Akkus: {list}.", { list: cells.map((c) => c.code + (c.chem ? ` (${T(c.chem)})` : "")).join(", ") }));
     if (types.length) parts.push(T("Nicht lesbare Akkutypen: {list}.", { list: types.join(", ") }));
     return `<div class="msg warn" role="status">${esc(parts.join(" "))} ${esc(T("Die Daten sind beschädigt oder der Akkutyp fehlt. Sie bleiben gespeichert, werden aber nicht verwendet. Fehlt nur der Akkutyp, lege ihn mit demselben Kürzel und derselben Akkuchemie wieder an und starte Home Assistant neu."))}</div>${again}`;
   }

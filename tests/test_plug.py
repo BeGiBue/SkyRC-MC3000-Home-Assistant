@@ -901,7 +901,7 @@ async def test_error_banner_synced_with_bell_and_push(hass, setup):
     mgr.data["settings"]["notify_targets"] = ["notify.mobile_app_phone"]
     bid = mgr._banner("error", "Schacht 1 (AA01): Akku entfernt.")
     await hass.async_block_till_done()
-    nid = f"skyrc_mc3000_error_{bid}"
+    nid = f"skyrc_mc3000_{setup.entry_id}_error_{bid}"
     assert nid in pn._async_get_or_create_notifications(hass)
     # confirm in the card: bell entry and push go away
     mgr.dismiss_banner(bid)
@@ -911,12 +911,12 @@ async def test_error_banner_synced_with_bell_and_push(hass, setup):
     # dismiss at the bell: the banner goes away
     bid = mgr._banner("error", "Schacht 2: Zeitlimit.")
     await hass.async_block_till_done()
-    pn.async_dismiss(hass, f"skyrc_mc3000_error_{bid}")
+    pn.async_dismiss(hass, f"skyrc_mc3000_{setup.entry_id}_error_{bid}")
     await hass.async_block_till_done()
     assert all(b["id"] != bid for b in mgr.data["errors"])
     # Android: a swiped push confirms the banner
     bid = mgr._banner("error", "Schacht 3: zu heiß.")
-    hass.bus.async_fire("mobile_app_notification_cleared", {"tag": f"skyrc_mc3000_error_{bid}"})
+    hass.bus.async_fire("mobile_app_notification_cleared", {"tag": f"skyrc_mc3000_{setup.entry_id}_error_{bid}"})
     await hass.async_block_till_done()
     assert all(b["id"] != bid for b in mgr.data["errors"])
 
@@ -928,7 +928,7 @@ async def test_error_sync_survives_restart(hass, setup):
     bid = mgr._banner("error", "Schacht 1: Akku entfernt.")
     mgr._link_offer([{"action": "MC3000_OFF_x_1", "title": "Ladegerät ausschalten"}], bid)
     assert mgr.data["error_seq"] == bid
-    nid = f"skyrc_mc3000_error_{bid}"
+    nid = f"skyrc_mc3000_{setup.entry_id}_error_{bid}"
     # restart: HA forgets the bell silently, the integration subscribes again
     pn._async_get_or_create_notifications(hass).clear()
     for unsub in mgr._error_unsubs:
@@ -959,7 +959,7 @@ async def test_done_banner_deleted_clears_push(hass, setup):
     await _charge_done(hass, setup)
     await hass.async_block_till_done()
     done = [b for b in mgr.banners if b["kind"] == "done"][-1]
-    tag = f"skyrc_mc3000_done_{done['id']}"
+    tag = f"skyrc_mc3000_{setup.entry_id}_done_{done['id']}"
     push = [c for c in calls if c.get("data", {}).get("tag") == tag]
     assert push and push[0]["message"] != "clear_notification"
     seq = mgr.data["error_seq"]
@@ -1069,7 +1069,7 @@ async def test_done_banner_synced_with_bell(hass, setup):
     await _charge_done(hass, setup)
     await hass.async_block_till_done()
     done = [b for b in mgr.banners if b["kind"] == "done"][-1]
-    tag = f"skyrc_mc3000_done_{done['id']}"
+    tag = f"skyrc_mc3000_{setup.entry_id}_done_{done['id']}"
     assert tag in pn._async_get_or_create_notifications(hass)
     phone = []
     hass.services.async_register("notify", "mobile_app_phone", lambda call: phone.append(call.data))

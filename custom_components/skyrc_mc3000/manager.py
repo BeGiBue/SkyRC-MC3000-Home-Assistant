@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from . import care, clean, device, health, i18n, nimh
+from . import care, clean, device, health, i18n, nimh, storage
 from . import protocol as p
 from . import rules as r
 from .client import ChargerNotConnected, MC3000Client
@@ -157,9 +157,12 @@ class MC3000Manager:
         self.entry_id = entry_id
         self.title = title
         self.client: MC3000Client = client_factory(self._on_disconnect)
-        self._store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}", atomic_writes=True
-        )
+        self._store: Store[dict[str, Any]] = storage.shared_store(hass)
+        # file of version 1.x, written only if its move into the common one failed
+        self._old_store = storage.shared_store(hass, f"{DOMAIN}.{entry_id}")
+        # the rest of the common file; None: the old file is in use
+        self._others: dict[str, Any] | None = {}
+        self._load_notes: list[str] = []
         # Only used to import the old combined file or after a failed migration.
         self._curves_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry_id}.curves"
@@ -218,49 +221,12 @@ class MC3000Manager:
     async def async_load(self) -> None:
         self.device.texts = await self.hass.async_add_executor_job(device.languages)
         self._health_cache.clear()
-        await self.hass.async_add_executor_job(
-            protect_legacy, Path(self._store.path), Path(self._curves_store.path)
-        )
-        stored = await self._store.async_load() or {}
-        state = stored.get("curve_archive")
         self._single_result = True
-        if state is None:
-            logs = await self._curves_store.async_load() or {}
-            state = {"index": {}, "pending": {}, "removed": []}
-            archive = CurveArchive(self.hass, self._store.key, state)
-            if stored or logs:
-                try:
-                    candidate = await self.hass.async_add_executor_job(
-                        prepare_history, Path(self._store.path), Path(self._curves_store.path),
-                        stored, logs,
-                    )
-                    await archive.migrate(logs)
-                    candidate["curve_archive"] = state
-                    # Validate a complete round trip before switching the main file.
-                    stage = Store(self.hass, STORAGE_VERSION, self._store.key + ".stage",
-                                  private=True, atomic_writes=True)
-                    await stage.async_save(candidate)
-                    if await stage.async_load() != candidate:
-                        raise HomeAssistantError("Prüfung der übernommenen Daten fehlgeschlagen")
-                    await stage.async_remove()
-                    await self._store.async_save(candidate)
-                    if await self._store.async_load() != candidate:
-                        raise HomeAssistantError("Umschaltung fehlgeschlagen")
-                except Exception:
-                    _LOGGER.exception("Übernahme fehlgeschlagen. Bisherige Speicherung bleibt aktiv. "
-                                      "Bitte freien Speicherplatz und Schreibrechte prüfen.")
-                    self._single_result = False
-                    self._legacy_curves = logs
-                else:
-                    stored = candidate
-                    # The verified ZIP remains untouched. The superseded working
-                    # file must not retain deleted cells or be loaded again.
-                    if logs:
-                        try:
-                            await self._curves_store.async_remove()
-                        except OSError:
-                            _LOGGER.warning("Alte Kurvendatei konnte nicht entfernt werden.")
+        stored = await self._load_common()
+        if stored is None:
+            stored = await self._load_old()
         if self._single_result:
+            state = stored.setdefault("curve_archive", {"index": {}, "pending": {}, "removed": []})
             self._archive = CurveArchive(self.hass, self._store.key, state, self._save_main)
         self.data = {
             "single_result": self._single_result,
@@ -300,13 +266,16 @@ class MC3000Manager:
         r.set_models(self.data["types"])
         # batteries set aside earlier come back once their type exists again
         aside = clean._dict(self.data.get("damaged", {}).pop("cells", None))
+        storage.mark_types(aside, self.data.get("damaged", {}))
         current = clean._dict(self.data["cells"])
         renamed = {k: aside.pop(k) for k in list(aside) if "#" in k}  # second entry of one number
+        unfit = {k: aside.pop(k) for k in list(aside) if not storage.fits(aside[k], self.data["types"])}
         self.data["cells"], bad_cells = clean.cells({**aside, **current})
+        storage.mark_types(bad_cells, self.data.get("damaged", {}))
         # same number created anew meanwhile: the old entry stays set aside
         # (one call each, so entries of the same number never replace each other)
         reused = {k: c for k, c in aside.items() if k in current}
-        for entries in (bad_cells, reused, *({k.split("#")[0]: c} for k, c in renamed.items())):
+        for entries in (bad_cells, reused, unfit, *({k.split("#")[0]: c} for k, c in renamed.items())):
             if entries:
                 self._keep_damaged("cells", entries)
         self.data["sessions"] = clean.sessions(self.data["sessions"])
@@ -314,7 +283,125 @@ class MC3000Manager:
             if c.get("ir") and not c.get("ir_ts") and self._single_result:
                 c["ir_ts"] = resistance_dates(c)
             c.pop("retired", None)  # feature removed
+            c.pop("aside_type", None)  # fits again, back in use
         self._backup_overrides()
+
+    async def _load_common(self) -> dict[str, Any] | None:
+        """This charger's data from the common file, None if an old file is to be read."""
+        await self.hass.async_add_executor_job(storage.check_readable, Path(self._store.path))
+        shared = await self._store.async_load()
+        if await storage.is_missing(self.hass, shared):
+            raise ValueError(f"{self._store.key} fehlt")
+        if shared is not None:
+            await storage.remember(self.hass)
+        if shared is not None and self.entry_id in clean._dict(shared.get("moved")):
+            try:
+                await self.hass.async_add_executor_job(storage.check_readable, Path(self._old_store.path))
+            except (OSError, ValueError, KeyError, TypeError):
+                _LOGGER.warning("Die Datei der Version 1.x ist beschädigt. Sie wird nicht mehr gebraucht.")
+                stored, self._others = storage.unwrap(shared, self.entry_id)
+                return stored
+        else:
+            # before Home Assistant reads the old file: it puts a damaged one aside
+            await self.hass.async_add_executor_job(
+                protect_legacy, Path(self._old_store.path), Path(self._curves_store.path)
+            )
+        old = await self._old_store.async_load()
+        if shared is None and not old and not await self._curves_store.async_load():
+            shared = {}  # a new installation
+        if not storage.usable(shared, self.entry_id, old):
+            moved = clean._dict((shared or {}).get("moved"))
+            if self.entry_id not in moved or not storage.shares_batteries(shared, self.entry_id):
+                return None
+            # Version 1.x ran in between. Its file knows only this charger,
+            # the common list must not lose the batteries of the others.
+            self._load_notes.append("kept")
+            shared["moved"] = {**moved, self.entry_id: storage.fingerprint(old)}
+        stored, self._others = storage.unwrap(shared, self.entry_id)
+        return stored
+
+    async def _load_old(self) -> dict[str, Any]:
+        """Data of version 1.x, taken over into the common file if possible."""
+        stored = await self._old_store.async_load() or {}
+        state = stored.get("curve_archive")
+        if state is None:
+            logs = await self._curves_store.async_load() or {}
+            state = {"index": {}, "pending": {}, "removed": []}
+            archive = CurveArchive(self.hass, self._old_store.key, state)
+            if stored or logs:
+                try:
+                    candidate = await self.hass.async_add_executor_job(
+                        prepare_history, Path(self._old_store.path), Path(self._curves_store.path),
+                        stored, logs,
+                    )
+                    await archive.migrate(logs)
+                    candidate["curve_archive"] = state
+                    # Validate a complete round trip before switching the main file.
+                    stage = Store(self.hass, STORAGE_VERSION, self._old_store.key + ".stage",
+                                  private=True, atomic_writes=True)
+                    await stage.async_save(candidate)
+                    if await stage.async_load() != candidate:
+                        raise HomeAssistantError("Prüfung der übernommenen Daten fehlgeschlagen")
+                    await stage.async_remove()
+                    await self._old_store.async_save(candidate)
+                    if await self._old_store.async_load() != candidate:
+                        raise HomeAssistantError("Umschaltung fehlgeschlagen")
+                except Exception:
+                    _LOGGER.exception("Übernahme fehlgeschlagen. Bisherige Speicherung bleibt aktiv. "
+                                      "Bitte freien Speicherplatz und Schreibrechte prüfen.")
+                    self._single_result = False
+                    self._legacy_curves = logs
+                    self._load_notes.append("failed")
+                else:
+                    stored = candidate
+                    # The verified ZIP remains untouched. The superseded working
+                    # file must not retain deleted cells or be loaded again.
+                    if logs:
+                        try:
+                            await self._curves_store.async_remove()
+                        except OSError:
+                            _LOGGER.warning("Alte Kurvendatei konnte nicht entfernt werden.")
+        if self._single_result:
+            stored["curve_archive"] = state
+            try:
+                shared = await self._store.async_load()
+                again = shared is not None and self.entry_id in clean._dict(shared.get("moved"))
+                payload = await storage.move(self.hass, self.entry_id, self._old_store.key, stored, shared)
+            except Exception:
+                _LOGGER.exception("Umzug in den gemeinsamen Speicher fehlgeschlagen. Die bisherige Datei bleibt in Gebrauch.")
+                self._load_notes.append("failed")
+            else:
+                if again:
+                    self._load_notes.append("again")
+                elif shared is not None:
+                    self._load_notes.append("merged")
+                stored, self._others = storage.unwrap(payload, self.entry_id)
+                return stored
+        self._store = self._old_store
+        self._others = None
+        return stored
+
+    @property
+    def uses_shared_storage(self) -> bool:
+        return self._others is not None
+
+    def _tell_load_notes(self) -> None:
+        texts = {
+            "merged": self.t("Die Akkus dieses Ladegeräts sind jetzt in der gemeinsamen Akkuliste. Für alle Akkus gelten die gemeinsamen Regeln und Programme. Prüfe vor dem nächsten Laden Ladeströme und Spannungsgrenzen unter „Programme & Regeln“."),  # noqa: E501
+            "kept": self.t("Zwischenzeitlich lief eine Version vor 2.0. Bei mehreren Ladegeräten gelten weiter die Akkudaten aus 2.0. Ladungen und Tests aus der älteren Version sind nicht enthalten."),  # noqa: E501
+            "failed": self.t("Die Akkudaten konnten nicht in den gemeinsamen Speicher umziehen. Die Integration arbeitet mit der bisherigen Datei weiter und versucht es beim nächsten Start erneut. Prüfe den freien Speicherplatz."),  # noqa: E501
+            "again": self.t("Zwischenzeitlich lief eine Version vor 2.0 und hat Akkudaten geändert. Es gelten jetzt die Daten aus dieser Version. Ladungen und Tests, die du vorher mit 2.0 erfasst hast, fehlen. Brauchst du sie zurück, spiele ein Home-Assistant-Backup aus dieser Zeit ein."),  # noqa: E501
+        }
+        for note in self._load_notes:
+            try:
+                from homeassistant.components import persistent_notification
+
+                persistent_notification.async_create(
+                    self.hass, texts[note], title=self.t("SkyRC MC3000: Akkudaten"),
+                    notification_id=f"{DOMAIN}_storage_{note}")
+            except Exception:  # noqa: BLE001 - it is in the log too
+                _LOGGER.debug("storage notification failed", exc_info=True)
+        self._load_notes.clear()
 
     def _keep_damaged(self, kind: str, entries: dict[str, Any]) -> None:
         """Set unusable entries aside instead of deleting them without a word."""
@@ -322,18 +409,28 @@ class MC3000Manager:
                       len(entries), kind, ", ".join(entries))
         kept = self.data.setdefault("damaged", {}).setdefault(kind, {})
         for key, value in entries.items():
-            name, n = key, 2
-            while name in kept and kept[name] != value:
-                name, n = f"{key}#{n}", n + 1
-            kept[name] = value
+            storage.keep_aside(kept, key, value)
 
-    def damaged_view(self) -> dict[str, list[str]]:
+    def damaged_view(self) -> dict[str, list[Any]]:
         kept = self.data.get("damaged", {})
         # a type that exists again needs no notice any more
         types = [str(e.get("key") or k) if isinstance(e, dict) else k for k, e in clean._dict(kept.get("types")).items()]
-        codes = list(dict.fromkeys(k.split("#")[0] for k in clean._dict(kept.get("cells"))))
-        return {"cells": [k for k in codes if k not in self.data["cells"]],
-                "reused": [k for k in codes if k in self.data["cells"]],
+        cells = clean._dict(kept.get("cells"))
+        lost, reused, unfit = {}, {}, {}
+        for key, cell in cells.items():
+            code = key.split("#")[0]
+            kind = clean._dict(cell).get("aside_type") or {}
+            name = r.CHEM_BY_NAME.get(kind.get("chem"))
+            chem = r.CHEMISTRIES[name[0]].label if name else None
+            if chem and cell.get("model") not in r.MODELS:
+                lost[code] = chem  # helped by creating the type again
+            elif not storage.fits(cell, self.data["types"]):
+                unfit[key] = {"code": code, "chem": chem, "max_ma": kind.get("max_ma")}
+            elif code in self.data["cells"]:
+                reused[code] = True
+            else:
+                lost[code] = None
+        return {"cells": [{"code": k, "chem": v} for k, v in lost.items()], "unfit": list(unfit.values()), "reused": list(reused),
                 "types": [k for k in types if k not in r.MODELS]}
 
     def _backup_overrides(self) -> None:
@@ -385,9 +482,12 @@ class MC3000Manager:
     def _save(self) -> None:
         if self._flushed:
             return  # unloaded: a new instance owns the file now
-        data = dict(self.data)
-        data["sessions"] = {str(k): v for k, v in self.data["sessions"].items()}
-        self._store.async_delay_save(lambda: data, 2)
+        self._store.async_delay_save(self._payload, 2)
+
+    def _payload(self) -> dict[str, Any]:
+        if self._others is not None:
+            return storage.wrap(self.data, self.entry_id, self._others)
+        return self.data | {"sessions": {str(k): v for k, v in self.data["sessions"].items()}}
 
     async def async_start(self) -> None:
         self.t = await i18n.async_translator(self.hass)
@@ -396,6 +496,7 @@ class MC3000Manager:
             self.t = await i18n.async_translator(self.hass)
 
         self._error_unsubs.append(self.hass.bus.async_listen("core_config_updated", _language_changed))
+        self._tell_load_notes()
         self.plug.setup()
         if self._archive and (self._archive.state["pending"] or self._archive.state["removed"]):
             self._queue_curves()
@@ -581,9 +682,7 @@ class MC3000Manager:
     async def _save_main(self):
         if self._flushed:
             return  # unloaded: a new instance owns the file now
-        payload = deepcopy(self.data | {
-            "sessions": {str(k): v for k, v in self.data["sessions"].items()}
-        })
+        payload = deepcopy(self._payload())
         await self._store.async_save(payload)
         # Read through a fresh Store, not a pending delayed save in memory.
         disk = await Store(self.hass, STORAGE_VERSION, self._store.key).async_load()
@@ -1273,9 +1372,13 @@ class MC3000Manager:
 
     # Error banners also live in the HA notifications (bell) and as phone
     # pushes. Confirming one place clears the others (decision 18.12.2026).
-    @staticmethod
-    def _done_tag(banner_id: int) -> str:
-        return f"{DOMAIN}_done_{banner_id}"
+    # The tag carries the config entry: every charger counts from 1, and so does
+    # a charger set up again (#80). iOS allows 64 bytes, this stays below 60.
+    def _tag(self, kind: str, banner_id: int | str = "") -> str:
+        return f"{DOMAIN}_{self.entry_id}_{kind}_{banner_id}"
+
+    def _done_tag(self, banner_id: int) -> str:
+        return self._tag("done", banner_id)
 
     def _dismiss_bell(self, tag: str) -> None:
         try:
@@ -1292,9 +1395,8 @@ class MC3000Manager:
                 self.hass.async_create_task(self.hass.services.async_call(
                     "notify", svc, {"message": "clear_notification", "data": {"tag": tag}}, blocking=False))
 
-    @staticmethod
-    def _error_tag(banner_id: int) -> str:
-        return f"{DOMAIN}_error_{banner_id}"
+    def _error_tag(self, banner_id: int) -> str:
+        return self._tag("error", banner_id)
 
     def _mirror_error(self, b: dict[str, Any]) -> None:
         try:
@@ -1322,11 +1424,12 @@ class MC3000Manager:
                 self._save()
 
     def _start_error_sync(self) -> None:
-        prefix = f"{DOMAIN}_error_"
-
-        def _from_tag(tag: Any, prefix: str = prefix) -> int | None:
-            tag = str(tag or "")
-            return int(tag.removeprefix(prefix)) if tag.startswith(prefix) and tag.removeprefix(prefix).isdigit() else None
+        def _from_tag(tag: Any) -> int | None:
+            for prefix in (self._tag("error"), self._tag("done")):
+                number = str(tag or "").removeprefix(prefix)
+                if number != str(tag or "") and number.isdecimal():
+                    return int(number)
+            return None  # another charger or another integration
 
         try:
             from homeassistant.components import persistent_notification
@@ -1336,9 +1439,7 @@ class MC3000Manager:
                 if getattr(update_type, "value", update_type) != "removed":
                     return
                 for nid in notifications:
-                    bid = _from_tag(nid)
-                    if bid is None:  # done messages reach the bell via a notify target
-                        bid = _from_tag(nid, f"{DOMAIN}_done_")
+                    bid = _from_tag(nid)  # done messages reach the bell via a notify target
                     if bid is not None:
                         self.dismiss_banner(bid, source="bell")
 
@@ -1348,10 +1449,7 @@ class MC3000Manager:
 
         @callback
         def _cleared(event: Any) -> None:  # Android reports swiped pushes
-            tag = event.data.get("tag")
-            bid = _from_tag(tag)
-            if bid is None:
-                bid = _from_tag(tag, f"{DOMAIN}_done_")
+            bid = _from_tag(event.data.get("tag"))
             if bid is not None:
                 self.dismiss_banner(bid, source="push")
 
@@ -1453,7 +1551,7 @@ class MC3000Manager:
                         call["message"] = f"{message}{sep}{hint}"
                 call["data"] = data
             elif svc == "persistent_notification" and tag:
-                if tag.startswith(f"{DOMAIN}_error_"):
+                if tag.startswith(self._tag("error")):
                     continue  # errors are at the bell already, with their full text
                 # same id at the bell, so deleting it in one place deletes it everywhere
                 call["data"] = {"notification_id": tag}

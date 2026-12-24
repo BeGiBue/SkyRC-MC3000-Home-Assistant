@@ -46,7 +46,8 @@ async def setup(hass: HomeAssistant):
         from custom_components.skyrc_mc3000 import i18n
         entry.runtime_data.t = i18n.GERMAN  # texts are checked in German; English has its own tests
         yield entry
-        await hass.config_entries.async_unload(entry.entry_id)
+        if hass.config_entries.async_get_entry(entry.entry_id):  # a test may have removed it
+            await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
 
 

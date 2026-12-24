@@ -127,6 +127,9 @@
   }
  },
  "exceptions": {
+  "damaged_data": {
+   "message": "Die gespeicherten Akkudaten sind beschädigt oder fehlen. Der Lader startet nicht, damit nichts überschrieben wird. Spiele ein Home-Assistant-Backup ein."
+  },
   "multiple_chargers": {
    "message": "Mehrere MC3000 sind aktiviert. Beim Start bleiben alle pausiert. Deaktiviere unter Einstellungen → Geräte & Dienste alle Einträge bis auf den gewünschten Lader und starte Home Assistant neu. Lösche keine Einträge."
   }

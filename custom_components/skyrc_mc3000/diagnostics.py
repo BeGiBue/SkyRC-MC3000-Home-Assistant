@@ -41,6 +41,7 @@ async def async_get_config_entry_diagnostics(
         "firmware": manager.version.get("firmware"),
         "hardware": manager.version.get("hardware"),
         "connected": manager.connected,
+        "storage": "shared" if manager.uses_shared_storage else "1.x",
         "last_advertisement": {
             "receiver": signal.get("receiver"),
             "rssi_dbm": signal.get("rssi_dbm"),

@@ -88,21 +88,23 @@ async def test_mute_slot_is_reported_once(hass, setup):
 
 async def test_batteries_return_with_their_type(hass, setup):
     mgr = setup.runtime_data
-    mgr.data["damaged"] = {"cells": {"AA07": {"model": "AA", "capacity_mah": 2000}, "ZZ01": {"model": "ZZ"}}}
-    assert mgr.damaged_view()["cells"] == ["AA07", "ZZ01"]
+    mgr.data["damaged"] = {"cells": {"AA07": {"model": "AA", "capacity_mah": 2000}, "ZZ01": {"model": "ZZ"}},
+                           "types": {"0": {"key": "AA", "chem": "eneloop"}, "1": {"key": "ZZ", "chem": "lifepo4", "mah": "x"}}}
     await _restart(hass, setup)
     mgr = setup.runtime_data
-    assert "AA07" in mgr.data["cells"] and mgr.damaged_view() == {"cells": ["ZZ01"], "reused": [], "types": []}
+    assert "AA07" in mgr.data["cells"] and mgr.damaged_view() == {
+        "cells": [{"code": "ZZ01", "chem": "LiFePO4"}], "unfit": [], "reused": [], "types": ["ZZ"]}
     # created anew before the restart: neither entry overwrites the other
     old = {"model": "AA", "capacity_mah": 1500, "note": "alt", "tests": [{"ts": 5, "mah": 1500}]}
     mgr.data["damaged"]["cells"]["AA08"] = dict(old)
-    mgr.data["damaged"]["types"] = {"0": {"key": "AA", "label": "x"}, "1": {"key": "QQ"}}
+    mgr.data["damaged"]["types"] = {"0": {"key": "AA", "label": "x", "chem": "eneloop"}, "1": {"key": "QQ"}}
     mgr.save_cell("AA08", {"note": "neu"})
     for _ in range(2):
         await _restart(hass, setup)
         mgr = setup.runtime_data
-        assert mgr.data["cells"]["AA08"]["note"] == "neu" and mgr.data["damaged"]["cells"]["AA08"] == old
-    assert mgr.damaged_view() == {"cells": ["ZZ01"], "reused": ["AA08"], "types": ["QQ"]}
+        assert mgr.data["cells"]["AA08"]["note"] == "neu" and mgr.data["damaged"]["cells"]["AA08"] == {
+            **old, "aside_type": {"chem": "eneloop"}}
+    assert mgr.damaged_view() == {"cells": [{"code": "ZZ01", "chem": "LiFePO4"}], "unfit": [], "reused": ["AA08"], "types": ["QQ"]}
 
 
 async def test_state_names_recipients(hass, setup):
@@ -213,14 +215,14 @@ async def test_same_number_set_aside_twice_keeps_both(hass, setup):
     """Old AA08 set aside, a new AA08 fails later too: neither may vanish."""
     mgr = setup.runtime_data
     old, new = {"model": "WEG", "note": "alt"}, {"model": "WEG", "note": "neu"}
-    mgr.data["damaged"] = {"cells": {"AA08": old}}
+    mgr.data["damaged"] = {"cells": {"AA08": old}, "types": {"0": {"key": "WEG", "chem": "eneloop"}}}
     mgr.data["cells"]["AA08"] = new
     for _ in range(3):  # stable over restarts
         await mgr._store.async_save(mgr.data)
         await mgr.async_load()
         kept = mgr.data["damaged"]["cells"]
         assert [c["note"] for c in kept.values()] == ["neu", "alt"] and "AA08" not in mgr.data["cells"]
-        assert mgr.damaged_view()["cells"] == ["AA08"]
+        assert [c["code"] for c in mgr.damaged_view()["cells"]] == ["AA08"]
     assert list(kept) == ["AA08", "AA08#2"]  # no "AA08#2#2" after several restarts
     # once the type is back the newer entry is used, the older one is kept
     for c in kept.values():
@@ -231,3 +233,23 @@ async def test_same_number_set_aside_twice_keeps_both(hass, setup):
     assert [c["note"] for c in mgr.data["damaged"]["cells"].values()] == ["alt"]
     assert mgr.damaged_view()["reused"] == ["AA08"]
     assert list(mgr.data["damaged"]["cells"]) == ["AA08"]  # its own number again, so it can return
+
+
+@pytest.mark.parametrize("broken,again,back", [
+    ({"chem": "lifepo4", "mah": "x"}, "lifepo4", True), ({"chem": "lifepo4", "mah": "x"}, "liion", False),
+    ({"chem": "kaputt"}, "liion", False), ({}, "liion", False), (None, "liion", False)])
+async def test_battery_returns_only_with_its_own_chemistry(hass, setup, broken, again, back):
+    """Created again as Li-Ion, a LiFePO4 cell would be charged to 4.2 V (#100)."""
+    mgr = setup.runtime_data
+    mgr.data["cells"]["LF01"] = {"model": "LF", "capacity_mah": 1500, "note": "alt"}
+    if broken is not None:
+        mgr.data["types"].append({"key": "LF", "label": "x", **broken})
+    await _restart(hass, setup)
+    mgr = setup.runtime_data
+    assert "LF01" not in mgr.data["cells"]
+    mgr.data["types"].append({"key": "LF", "label": "neu", "chem": again, "mah": 1500})
+    for _ in range(3):
+        await _restart(hass, setup)
+        mgr = setup.runtime_data
+        assert ("LF01" in mgr.data["cells"]) is back
+        assert [u["code"] for u in mgr.damaged_view()["unfit"]] == ([] if back else ["LF01"])

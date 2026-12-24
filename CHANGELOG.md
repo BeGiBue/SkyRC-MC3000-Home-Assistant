@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0b1
+
+- **Vor dem Update ein Backup anlegen** (Einstellungen → System → Backups). Zurück auf 1.9 ist möglich, dort fehlen dann alle Ladungen und Tests seit dem Update
+- Gemeinsamer Speicher für Akkus, Verlauf und Einstellungen, bleibt beim Entfernen des Ladegeräts erhalten. Smarte Steckdose danach neu zuordnen
+- **Eigene Automationen anpassen:** neue Kennungen der Nachrichten je Ladegerät statt `skyrc_mc3000_error_…` und `skyrc_mc3000_done_…`
+- Handy-Nachrichten von vor dem Update einmal von Hand löschen
+- Beiseitegelegte Akkus kommen nur mit derselben Akkuchemie zurück
+- Mehrere Ladegeräte: Umschalter folgt in der nächsten Beta
+
 ## 1.9.0
 
 - Zyklus und Break-in zählen als Kapazitätstest
