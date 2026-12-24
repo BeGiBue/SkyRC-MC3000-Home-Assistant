@@ -1208,7 +1208,7 @@ class MC3000Manager:
         phase. But it may also still ramp up, so it is watched for a while.
         """
         params, model = sess.get("params") or {}, r.MODELS[sess["model"]]
-        lo, hi = r.chemistry_of(model).running_window
+        lo, hi = r.start_window(model, self.data["rules"], running=True)
         if st.chem != params.get("chem", st.chem) or st.mode != params.get("mode", st.mode):
             return "Lader hat das Programm nicht übernommen", True
         if wrong := p.wrong_direction(params.get("mode", st.mode), st.status):
@@ -2034,7 +2034,7 @@ class MC3000Manager:
                             continue
                         reason = "Schacht ist nicht angelaufen"
                 elif st.is_working:
-                    lo, hi = r.chemistry_of(model).running_window
+                    lo, hi = r.start_window(model, self.data["rules"], running=True)
                     wrong = p.wrong_direction(pl.params.mode, st.status)
                     if not wrong:
                         turned.discard(slot)

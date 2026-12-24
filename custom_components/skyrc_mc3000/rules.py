@@ -99,6 +99,9 @@ class Chemistry:
     soft_mv: int | None = None  # charger soft-charges below this (deeply discharged)
     lithium: bool = False  # deep discharge hint, recharge reminder after idle time
     ocv: bool = False  # Li-Ion 4.2 V voltage curve usable for the forecast
+    # lowest voltage for a start as a rule of its own: default, min, max. The
+    # windows then only say what is usual (other chemistries at that voltage).
+    start_mv: tuple[int, int, int] | None = None
 
 
 CHEMISTRIES: dict[str, Chemistry] = {
@@ -131,6 +134,7 @@ CHEMISTRIES: dict[str, Chemistry] = {
         (0.5, 0.75, 1.0), 0.2,
         (1900, 1850, 1950), (1300, 500, 1500),
         (1300, 1950), (1300, 2000), 75, term_ma=50, nominal_mv=1650, cv_mv=1850,
+        start_mv=(1100, 500, 1500),  # data sheets allow a discharge down to 1.1 V (#6)
     ),
     "ram": Chemistry(
         "ram", "RAM (wiederaufladbare Alkali)", FAMILY_LI,  # CC-CV, low rates only
@@ -216,6 +220,20 @@ def chemistry_of(model: BatteryModel) -> Chemistry:
 
 def actions_for(model: BatteryModel) -> tuple[str, ...]:
     return chemistry_of(model).actions
+
+
+START_SAG_MV = 200  # allowed below the start voltage once current flows
+
+
+def start_window(model: BatteryModel, rules: dict[str, Any] | None, running: bool = False) -> tuple[int, int]:
+    """Voltages allowed before a start or in the first seconds of a run."""
+    c = chemistry_of(model)
+    lo, hi = c.running_window if running else c.voltage_window
+    if c.start_mv:
+        rest = int((rules or {}).get(f"{c.key}_start_mv", c.start_mv[0]))
+        # the rule means the resting voltage, under load it drops
+        lo = min(rest, lo) - START_SAG_MV if running else rest
+    return lo, hi
 
 
 def voltage_reason(mv: int, model: BatteryModel) -> str:
@@ -351,6 +369,9 @@ def _chem_rules(c: Chemistry) -> tuple[dict[str, Any], dict[str, tuple[float, fl
     if c.storage_mv:
         d[f"{k}_storage_mv"] = c.storage_mv[0]
         rg[f"{k}_storage_mv"] = c.storage_mv[1:]
+    if c.start_mv:
+        d[f"{k}_start_mv"] = c.start_mv[0]
+        rg[f"{k}_start_mv"] = c.start_mv[1:]
     if c.term_ma is not None:
         d[f"{k}_term_ma"] = c.term_ma
         rg[f"{k}_term_ma"] = (50, 500)
@@ -400,6 +421,7 @@ RULE_FIELD_LABELS = {
     "discharge_cut_mv": "Testende, falls beim Typ leer (mV)",
     "storage_mv": "Lagerspannung (mV)",
     "delta_v_mv": "−ΔV (mV, 0 = 0dV)",
+    "start_mv": "Start ab Akkuspannung (mV)",
 }
 
 
@@ -1187,9 +1209,12 @@ def plan_start(
         if not st.occupied:
             plan.reason = "Schacht ist leer"
             continue
-        lo, hi = chemistry_of(model).voltage_window
+        lo, hi = start_window(model, rules)
         if not st.stale and not lo <= st.voltage_mv <= hi:
             plan.reason = voltage_reason(st.voltage_mv, model)
+            if chemistry_of(model).start_mv and st.voltage_mv < lo:
+                plan.reason = (f"{st.voltage_mv} mV liegt unter der Startspannung von {lo} mV für {model.label}, "
+                               "einstellbar unter „Programme & Regeln“")
             continue
         cap = int(cell["capacity_mah"]) if cell else model.default_mah
         if action == ACTION_BREAKIN:

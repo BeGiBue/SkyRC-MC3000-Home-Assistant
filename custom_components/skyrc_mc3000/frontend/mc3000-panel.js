@@ -221,7 +221,10 @@ details.sfold[open]>summary{margin-bottom:8px}
 .device-reset .confirm-space{min-height:115px}
 .device-reset label[hidden]{display:none}
 .msg{padding:10px 12px;border-radius:12px;margin-bottom:12px;font-size:14px;border:1px solid var(--line);background:var(--raised)}
-.top #feedback{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:90%;overflow-wrap:anywhere;box-shadow:0 2px 8px #0002}
+.top #feedback{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:90%;overflow-wrap:anywhere;box-shadow:0 2px 8px #0002;pointer-events:none}
+.top #feedback button{pointer-events:auto}
+.hint{color:var(--alarm);font-size:13px;margin-top:4px;max-width:132px}
+.hint:empty{display:none}
 .msg.err{color:var(--alarm);border-color:var(--alarm)}
 .msg.ok{color:var(--petrol-text);border-color:var(--petrol)}
 .msg.warn{border-color:var(--amber)}
@@ -265,6 +268,7 @@ code,pre{font-family:"Roboto Mono",ui-monospace,"SFMono-Regular",Consolas,monosp
   table.stack tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
   table.stack td{display:block;border:none;padding:0;min-width:0}
   table.stack td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+  .hint{max-width:none}
   table.stack td.act,table.stack td.full{grid-column:1/-1}
   table.stack input,table.stack select{width:100% !important;box-sizing:border-box}
 }
@@ -508,13 +512,28 @@ class MC3000Panel extends HTMLElement {
       for (const node of inputs()) {
         if (changedField(node)) drafts.set(id(node), node.type === "checkbox" ? node.checked : node.value);
       }
-      if (!this._typesDirty) this._types = null;
+      if (!this._typesDirty) { this._types = null; this._typesError = ""; }
       if (!this._plugDirty) this._plugBox = this._plugDraft = null;
     }
     this._render();
     if (drafts.size) for (const node of inputs()) {
       if (drafts.has(id(node))) node[node.type === "checkbox" ? "checked" : "value"] = drafts.get(id(node));
     }
+  }
+  // The notice floats over the page: in glass themes give it a solid colour.
+  _solid(box) {
+    const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+    const rgba = (color) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "#808080";
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data;
+    };
+    box.style.background = "";
+    if (rgba(getComputedStyle(box).backgroundColor)[3] === 255) return;
+    const [r, g, b] = rgba(getComputedStyle(this).color);
+    box.style.background = r * 0.299 + g * 0.587 + b * 0.114 > 140 ? "#1c1c1e" : "#ffffff";
   }
   _syncError(message) {
     this._syncBlocked = true;
@@ -523,16 +542,18 @@ class MC3000Panel extends HTMLElement {
     if (!box) return;
     box.hidden = false;
     box.className = "msg err";
+    this._solid(box);
     box.innerHTML = `${esc(message)} ${esc(T("Änderungen bleiben im Formular."))} <button class="b" data-a="retry-load">${esc(T("Erneut laden"))}</button>`;
   }
   _flash(kind, text) {
     const box = this.shadowRoot.querySelector("#feedback");
     if (!box) return;
     box.className = "msg " + kind;
+    this._solid(box);
     box.textContent = M(text); // also German messages from the integration
     box.hidden = false;
     clearTimeout(this._mt);
-    this._mt = setTimeout(() => { box.hidden = true; }, 5000);
+    this._mt = setTimeout(() => { box.hidden = true; }, kind === "err" ? 10000 : 5000);
   }
   _render() {
     if (this._trWait) return; // translation still loading
@@ -562,8 +583,8 @@ class MC3000Panel extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="${esc(T("Menü"))}">☰</button>` : ""}${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${esc(l)}</button>`)
-        .join("")}</div>${this._edit ? feedback : ""}</div>
-      <div class="wrap"${this._saving && this._edit ? " inert" : ""}>${this._edit ? "" : feedback}${this._chargerBox()}${body}</div>`;
+        .join("")}</div>${feedback}</div>
+      <div class="wrap"${this._saving && this._edit ? " inert" : ""}>${this._chargerBox()}${body}</div>`;
     this._fillChargers();
     const manual = this.shadowRoot.getElementById("manual");
     if (manual) {
@@ -841,7 +862,7 @@ class MC3000Panel extends HTMLElement {
       // or unused types of it are hidden (and kept when saving)
       if (!used && groups[t.chem] && !this._chemOn(groups[t.chem])) return;
       h += `<tr>
-        <td data-label="${esc(T("Kürzel"))}"><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" ${used ? "disabled" : ""}></td>
+        <td data-label="${esc(T("Kürzel"))}"><input data-t="${i}.key" value="${esc(t.key)}" style="width:110px" aria-describedby="kh${i}" ${used ? "disabled" : ""}><div class="hint" id="kh${i}" role="status">${esc(used ? "" : this._keyProblem(t.key))}</div></td>
         <td data-label="${esc(T("Bezeichnung"))}"><input data-t="${i}.label" value="${esc(TN(t.label))}" style="width:150px"></td>
         <td data-label="${esc(T("Akkuchemie"))}" class="full"><select data-t="${i}.chem" ${used ? "disabled" : ""}>${Object.entries(chems)
           .filter(([k]) => k === t.chem || this._chemOn(groups[k]))
@@ -856,7 +877,7 @@ class MC3000Panel extends HTMLElement {
     });
     h += `</table><div class="bar" style="margin-top:12px"><button class="b" data-a="type-add">${esc(T("Typ hinzufügen"))}</button>
       <span style="flex:1"></span><button class="b" data-a="types-reset">${esc(T("Verwerfen"))}</button><button class="b p" data-a="types-save">${esc(T("Speichern"))}</button></div>${
-      this._progType == null || !this._types[this._progType] ? this._askBox() : ""}</div>`;
+      this._progType == null || !this._types[this._progType] ? this._typesNote() : ""}</div>`;
     if (this._progType != null && this._types[this._progType]) h += this._programsCard(this._progType);
     const backup = this._cfg.override_backup || [];
     if (backup.length) {
@@ -872,6 +893,22 @@ class MC3000Panel extends HTMLElement {
         : `<button class="b d" data-a="backup-clear">${esc(T("Liste löschen"))}</button>`}</div></div>`;
     }
     return h;
+  }
+
+  // Why a prefix cannot be used (as checked when saving), "" if it can.
+  // Spaces around it do not matter, they are cut off.
+  _keyProblem(value, saving = false) {
+    const key = String(value ?? "").trim();
+    if (!key) return saving ? T("Bitte ein Kürzel eingeben") : "";
+    if (/\s/.test(key)) return T("Keine Leerzeichen erlaubt, nur Buchstaben und Ziffern");
+    if (!/^[A-Za-z0-9]{1,12}$/.test(key)) return T("Nur Buchstaben (ohne Umlaute) und Ziffern, höchstens 12 Zeichen");
+    if (/^\d/.test(key) && /\D/.test(key)) return T("Muss mit einem Buchstaben beginnen oder nur aus Ziffern bestehen");
+    return "";
+  }
+
+  // Next to "Speichern": the top of the page may be out of view.
+  _typesNote() {
+    return `<div id="types-error" class="msg err" role="alert" ${this._typesError ? "" : "hidden"}>${esc(M(this._typesError || ""))}</div>${this._askBox()}`;
   }
 
   // mA a C value means for the type's capacity, capped like the sent value
@@ -935,7 +972,7 @@ class MC3000Panel extends HTMLElement {
       }
       h += `</div>`;
     }
-    return h + this._askBox() + `<div class="bar" style="margin-top:12px"><span style="flex:1"></span><button class="b" data-a="prog-open" data-i="${i}">${esc(T("Schließen"))}</button><button class="b p" data-a="types-save">${esc(T("Speichern"))}</button></div></div>`;
+    return h + this._typesNote() + `<div class="bar" style="margin-top:12px"><span style="flex:1"></span><button class="b" data-a="prog-open" data-i="${i}">${esc(T("Schließen"))}</button><button class="b p" data-a="types-save">${esc(T("Speichern"))}</button></div></div>`;
   }
 
   /* ------------------------------------------------------------- cells */
@@ -1829,6 +1866,8 @@ class MC3000Panel extends HTMLElement {
       this._typesDirty = true;
       const [i, k] = t.dataset.t.split(".");
       this._types[Number(i)][k] = t.value;
+      this._clearTypesError();
+      if (k === "key") this.shadowRoot.getElementById(`kh${i}`).textContent = this._keyProblem(t.value);
     } else if (t.dataset.s && e.type === "input") {
       const s = this._series;
       if (t.dataset.s === "model") {
@@ -1862,8 +1901,15 @@ class MC3000Panel extends HTMLElement {
     }
   }
 
+  _clearTypesError() {
+    this._typesError = "";
+    const box = this.shadowRoot.querySelector("#types-error");
+    if (box) box.hidden = true;
+  }
+
   _programInput(t) {
     this._typesDirty = true;
+    this._clearTypesError();
     if (this._ask) { this._ask = null; this._render(); }  // a change voids an open question
     const [i, fn, field] = (t.dataset.pm || t.dataset.pn || t.dataset.pf || t.dataset.pcopy || t.dataset.ptype).split(".");
     const type = this._types[Number(i)];
@@ -2021,6 +2067,7 @@ class MC3000Panel extends HTMLElement {
           if (a === "tab" && this._unsaved()) return this._askLeave("leave-yes", T("Verwerfen und wechseln"), el.dataset.k);
           this._order = null;
           this._ask = null;
+          this._typesError = "";
           this._bulkConfirm = false;
           this._unlabeledConfirm = false;
           this._typesDirty = this._plugDirty = false;
@@ -2155,6 +2202,7 @@ class MC3000Panel extends HTMLElement {
             const groups = this._cfg.chem_groups || {};
             const chem = Object.keys(this._cfg.chem_labels || {}).find((k) => this._chemOn(groups[k])) || "eneloop";
             this._typesDirty = true;
+            this._typesError = "";
           this._types.push({ key: "", label: "", chem, mah: 2000, used: 0 });
           }
           return this._render();
@@ -2186,6 +2234,7 @@ class MC3000Panel extends HTMLElement {
           const t = this._types[Number(el.dataset.i)];
           for (const f of t.functions || []) if (!t.programs?.[f.key]) t.programs[f.key] = { std: true };
           this._typesDirty = true;
+          this._typesError = "";
           return this._render();
         }
         case "unlabeled-reset":
@@ -2213,12 +2262,23 @@ class MC3000Panel extends HTMLElement {
         case "type-del":
           this._typesDirty = true;
           this._types.splice(Number(el.dataset.i), 1);
+          this._typesError = "";
           return this._render();
         case "types-reset":
           this._typesDirty = false;
           this._types = null;
+          this._typesError = "";
           return this._render();
         case "types-save": {
+          this._clearTypesError();
+          const bad = this._types.findIndex((t) => !t.used && this._keyProblem(t.key, true));
+          if (bad >= 0 && this._ask) { this._ask = null; this._render(); }
+          const field = this.shadowRoot.querySelector(`[data-t="${bad}.key"]`);
+          if (field) {
+            this.shadowRoot.getElementById(`kh${bad}`).textContent = this._keyProblem(this._types[bad].key, true);
+            field.scrollIntoView({ block: "center" });
+            return field.focus({ preventScroll: true });
+          }
           const num = (v) => (v === "" || v == null ? null : Number(v));
           const progNum = (p) => (p?.values ? { ...p, values: Object.fromEntries(Object.entries(p.values).map(([k, v]) => [k, num(v)])) } : p);
           // built when actually saving, so edits made while a question is open count
@@ -2235,7 +2295,14 @@ class MC3000Panel extends HTMLElement {
             return off.length ? T(t.used === 1 ? "{type}: 1 Akku bekommt dann nur noch die gewählten Programme. Nicht mehr angeboten: {list}." : "{type}: {n} Akkus bekommen dann nur noch die gewählten Programme. Nicht mehr angeboten: {list}.", { type: TN(t.label) || t.key, n: t.used, list: off.join(", ") }) + (fns.some((f) => f.key === "test") ? T(" Ohne Kapazitätstest entfallen Testvorschlag und Test-Erinnerung.") : "") : "";
           }).filter(Boolean);
           const save = async () => {
-            await this._ws("types_save", { types: collect() });
+            try {
+              await this._ws("types_save", { types: collect() });
+            } catch (err) {
+              if (this._tab !== "types") throw err;
+              this._typesError = err.message || String(err);
+              this._render();
+              return this.shadowRoot.querySelector("#types-error")?.scrollIntoView({ block: "center" });
+            }
             this._typesDirty = false;
             this._types = null;
             await this._load();
@@ -2247,7 +2314,20 @@ class MC3000Panel extends HTMLElement {
         case "rules-save": {
           const rules = {};
           this.shadowRoot.querySelectorAll("[data-r]").forEach((i) => i.value.trim() !== "" && (rules[i.dataset.r] = Number(i.value)));
-          await this._ws("config_save", { rules, settings: { program_order: this._order || {} } });
+          try {
+            await this._ws("config_save", { rules, settings: { program_order: this._order || {} } });
+          } catch (err) {
+            // name the field as it is shown and go there
+            const key = /^(\w+): /.exec(err.message)?.[1];
+            const input = key && this.shadowRoot.querySelector(`label [data-r="${key}"]`);
+            if (!input) throw err;
+            const fold = input.closest("details");
+            if (fold) fold.open = true;
+            input.scrollIntoView({ block: "center" });
+            input.focus({ preventScroll: true });
+            const name = [fold?.querySelector("summary b").textContent, input.parentElement.firstChild.textContent].filter(Boolean).join(", ");
+            return this._flash("err", M(err.message).replace(key, () => name));
+          }
           this._order = null;
           await this._load();
           return this._flash("ok", T("Regeln gespeichert."));

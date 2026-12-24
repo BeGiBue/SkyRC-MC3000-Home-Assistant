@@ -9,6 +9,7 @@ import pytest
 from custom_components.skyrc_mc3000 import protocol as p, rules as r
 from custom_components.skyrc_mc3000.client import ChargerNotConnected, MC3000Client
 from custom_components.skyrc_mc3000.diagnostics import async_get_config_entry_diagnostics
+from custom_components.skyrc_mc3000.i18n import load_translator
 
 from .fake_charger import FakeClient
 from .test_integration import _custom, _poll, setup  # noqa: F401 (fixtures)
@@ -338,3 +339,42 @@ async def test_failed_start_command_and_write_error(hass, setup):  # noqa: F811
     await mgr.start([{"slot": 0, "cell": "AA01"}], "charge")
     failed, text = await _failed(hass, setup)
     assert failed["reason"] == "Programm konnte nicht geschrieben werden" and "AA:BB" not in text
+
+
+async def test_nizn_start_voltage_is_a_rule(hass, setup):  # noqa: F811
+    """1.1 V by default, adjustable, no extra warning (#6)."""
+    mgr, fake = setup.runtime_data, FakeClient.instances[-1]
+    model = r.BatteryModel(key="x", label="x", family=r.FAMILY_LI, chem=p.Chem.NIZN, default_mah=1600, chemistry="nizn")
+    ask = [r.SlotRequest(0, model="x")]
+
+    def plan(mv, rules=None):
+        st = p.SlotStatus(0, p.Chem.NIZN, 0, 0, p.STATUS_STANDBY, 0, mv, 0, 0, 24, None, 0)
+        return r.plan_start(ask, "charge", {0: st}, {}, {}, rules)[0]
+
+    with patch.dict(r.MODELS, {"x": model}):
+        assert plan(1270).ok and plan(1100).ok and not plan(1099).ok and not plan(1960).ok
+        assert plan(1099).reason == ("1099 mV liegt unter der Startspannung von 1100 mV für x, "
+                                     "einstellbar unter „Programme & Regeln“")
+        assert "below the start voltage of 1100 mV" in load_translator("en").msg(plan(1099).reason)
+        assert "passt nicht" in plan(1960).reason
+        assert not plan(1270, {"nizn_start_mv": 1300}).ok and plan(700, {"nizn_start_mv": 600}).ok
+        params = r.compute_params(model, 1600, "charge").to_dict()
+        low = p.SlotStatus(0, p.Chem.NIZN, 0, 0, p.STATUS_CHARGE, 60, 1150, params["charge_ma"], 10, 24, None, 0, 0)
+        assert mgr._late_check({"model": "x", "params": params}, low) == (None, True)
+        # the rule is about the resting voltage, under load it may drop
+        assert [r.start_window(model, {"nizn_start_mv": mv}, running=True)[0] for mv in (1500, 1300, 1100, 500)] == [1100, 1100, 900, 300]
+        low.voltage_mv = 880
+        assert "passt nicht" in mgr._late_check({"model": "x", "params": params}, low)[0]
+        with pytest.raises(ValueError):
+            mgr.save_config({"nizn_start_mv": 400}, None)
+        # the whole start with a deeply discharged cell
+        mgr.save_config({"nizn_start_mv": 1100}, {"chemistries": ["ni", "li", "nizn"]})
+        fake.slots[0].voltage_mv = 1150
+        await _poll(hass, setup)
+        res = (await mgr.start([{"slot": 0, "model": "x"}], "charge"))[0]
+        assert res["ok"], res
+        await mgr.stop(0)
+    # a NiMH cell at that voltage gets no new hint about NiZn
+    assert r.CHEMISTRIES["nizn"].voltage_window[0] == 1300
+    others = [f["key"] for c in r.chemistries_view() for f in c["fields"] if f["key"].endswith("_start_mv")]
+    assert others == ["nizn_start_mv"]

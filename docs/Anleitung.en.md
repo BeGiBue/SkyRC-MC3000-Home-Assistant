@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 2.0.0b3
+# SkyRC MC3000 · User guide · 2.0.0b4
 
 [Back to the project](../README.md)
 
@@ -266,7 +266,7 @@ Prefixes, chemistry, limits and own programs
 
 ### Add a battery type
 
-Choose “Add type”. Enter a descriptive name and a unique prefix of up to twelve letters or digits. A mixed prefix must begin with a letter. Digits alone are allowed.
+Choose “Add type”. Enter a descriptive name and a unique prefix of up to twelve letters or digits. A mixed prefix must begin with a letter. Digits alone are allowed. Spaces, accented letters and special characters are not allowed. If the prefix does not fit, the reason is shown right below the field.
 
 Choose the corresponding chemistry. Use “NiMH (Eneloop type)” for Eneloop and LADDA, and “NiMH” for conventional NiMH cells. If an option is missing, check which chemistries are enabled.
 
@@ -340,6 +340,8 @@ The defaults for 4.2 V Li-ion are 0.3 C, 0.5 C and 1 C. If the values differ fro
 For 4.2 V Li-ion, the integration uses the higher of the configured minimum and one tenth of the charge current for termination, capped at half the charge current. With a charge current of 1,500 mA and a minimum of 100 mA, the termination current is 150 mA.
 
 “Storage voltage” has its own target voltage. The default for 4.2 V Li-ion is 3,800 mV. Only supported chemistries offer this program.
+
+“Minimum battery voltage to start” is available for NiZn only. No program starts if a battery is below it. The default is 1,100 mV, with a range of 500 to 1,500 mV. Follow the data sheet of your batteries.
 
 <a name="s025"></a>
 

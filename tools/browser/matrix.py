@@ -310,6 +310,57 @@ def check(page, panel, width, four_slots=False):
     page.locator('[data-t="0.label"]').wait_for()
     assert page.locator('[data-t="0.label"]').input_value() == "Test AA"
     page.locator('[data-t="0.label"]').fill("Testtyp")
+    # a prefix that cannot be saved says why, right at the field
+    sent = "commands.filter(m=>m.types).length"
+    count = page.evaluate(sent)
+    hit("type-add")
+    new = page.locator('[data-t$=".key"]').last
+    note = page.locator(".hint").last
+    assert note.text_content() == ""
+    hit("types-save")
+    page.get_by_text("Bitte ein Kürzel eingeben").wait_for()
+    beside = page.locator('[data-t="0.label"]')
+    left = beside.bounding_box()["x"]
+    new.fill("Ene AA")
+    page.get_by_text("Keine Leerzeichen erlaubt").wait_for()
+    assert abs(beside.bounding_box()["x"] - left) < 2  # the columns stay in place
+    fits()
+    hit("types-save")
+    box = note.bounding_box()
+    assert box and 0 <= box["y"] < page.viewport_size["height"] and page.evaluate(sent) == count
+    for value, text in (("Zelle-ä", "ohne Umlaute"), ("12AB", "Muss mit einem Buchstaben"), (" EneAA ", "")):
+        new.fill(value)
+        assert text in note.text_content() and bool(text) == bool(note.text_content())
+    # what only the integration knows stays next to the button
+    page.evaluate("""() => {
+      window.saved = panel._ws;
+      panel._ws = async () => { throw Error("Kürzel „EneAA“ gibt es doppelt"); };
+    }""")
+    hit("types-save")
+    error = page.locator("#types-error")
+    error.wait_for()
+    box = error.bounding_box()
+    assert 0 <= box["y"] < page.viewport_size["height"]
+    fits()
+    new.fill("EneAB")
+    assert error.is_hidden()
+    # thrown away with the tab, so is its error
+    hit("types-save")
+    error.wait_for()
+    page.evaluate("() => { panel._ws = saved; }")
+    hit("tab", '[data-k="rules"]')
+    hit("leave-yes")
+    page.locator('[data-r="ni_charge_c"]').wait_for()
+    hit("tab", '[data-k="types"]')
+    page.locator('[data-t="0.label"]').wait_for()
+    assert error.is_hidden()
+    page.locator('[data-t="0.label"]').fill("Testtyp")
+    hit("type-add")
+    if shots := environ.get("MC3000_SHOTS"):
+        new.fill("Ene AA")
+        note.scroll_into_view_if_needed()
+        page.screenshot(path=f"{shots}/kuerzel-{page.viewport_size['width']}.png")
+    page.locator('[data-a="type-del"]').last.click()
     hit("types-save")
     assert page.evaluate("commands.find(m=>m.types).types[0].label") == "Testtyp"
     page.wait_for_function("listeners.size===0")
@@ -324,6 +375,35 @@ def check(page, panel, width, four_slots=False):
     assert page.locator('[data-r="ni_charge_c"]').input_value() == "0.4"
     hit("retry-load")
     assert page.locator('[data-r="ni_charge_c"]').input_value() == "0.4"
+    # a value that is not accepted: names the field, in view although the button is at the end
+    page.evaluate("""() => {
+      window.saved = panel._ws;
+      panel._ws = async () => { throw Error("ni_charge_c: 5.0 liegt nicht zwischen 0.1 und 1"); };
+    }""")
+    hit("rules-save")
+    notice = page.locator("#feedback")
+    notice.filter(has_text="5.0 liegt nicht zwischen").wait_for()
+    assert "ni_charge_c" not in notice.text_content()
+    assert page.evaluate("panel.shadowRoot.activeElement.dataset.r") == "ni_charge_c"
+    page.evaluate("scrollTo(0, document.body.scrollHeight)")
+    box = notice.bounding_box()
+    assert 0 <= box["y"] < page.viewport_size["height"]
+    fits()
+    if shots := environ.get("MC3000_SHOTS"):
+        page.screenshot(path=f"{shots}/regel-{page.viewport_size['width']}.png")
+    # glass themes: the notice stays readable
+    for card, ink, solid in (("rgba(255,255,255,.2)", "#111", "rgb(255, 255, 255)"), ("rgba(0,0,0,.2)", "#eee", "rgb(28, 28, 30)")):
+        page.evaluate("""([card, ink]) => {
+          panel.style.setProperty("--card-background-color", card);
+          panel.style.setProperty("--primary-text-color", ink);
+          panel._flash("err", "Probe");
+        }""", [card, ink])
+        assert notice.evaluate("e => getComputedStyle(e).backgroundColor") == solid
+    page.evaluate("""() => {
+      panel.style.removeProperty("--card-background-color");
+      panel.style.removeProperty("--primary-text-color");
+      panel._ws = saved;
+    }""")
     hit("rules-save")
     assert page.evaluate("commands.find(m=>m.rules).rules.ni_charge_c") == 0.4
     tab("settings")

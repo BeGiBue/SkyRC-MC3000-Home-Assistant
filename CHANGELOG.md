@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0b4
+
+- Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)
+- „Akkutypen“: ungültiges Kürzel, zum Beispiel mit Leerzeichen, nennt den Grund direkt am Feld, andere Fehler stehen neben „Speichern“
+- Meldungen beim Speichern bleiben in allen Tabs auch beim Scrollen sichtbar, „Programme & Regeln“ nennt das betroffene Feld
+- NiZn: Start ab 1,1 V statt 1,3 V, einstellbar von 0,5 bis 1,5 V unter „Programme & Regeln“ (#6)
+- **Mehrere Ladegeräte sind eine Betafunktion.** Bitte [meldet uns](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues), wie es läuft
+
 ## 2.0.0b3
 
 - Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)

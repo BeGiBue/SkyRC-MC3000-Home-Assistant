@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b3
+# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b4
 
 [Zur Projektübersicht](../README.md)
 
@@ -266,7 +266,7 @@ Kürzel, Akkuchemie, Grenzwerte und eigene Programme
 
 ### Typ hinzufügen
 
-Wähle „Typ hinzufügen“. Vergib eine lesbare Bezeichnung und ein eindeutiges Kürzel mit höchstens zwölf Buchstaben oder Ziffern. Ein gemischtes Kürzel muss mit einem Buchstaben beginnen. Rein numerische Kürzel sind möglich.
+Wähle „Typ hinzufügen“. Vergib eine lesbare Bezeichnung und ein eindeutiges Kürzel mit höchstens zwölf Buchstaben oder Ziffern. Ein gemischtes Kürzel muss mit einem Buchstaben beginnen. Rein numerische Kürzel sind möglich. Leerzeichen, Umlaute und Sonderzeichen sind nicht erlaubt. Passt das Kürzel nicht, steht der Grund direkt unter dem Feld.
 
 Ordne die passende Akkuchemie zu. Für Eneloop und LADDA ist „NiMH (Eneloop-Typ)“ vorgesehen, für herkömmliche NiMH-Akkus „NiMH“. Fehlt eine Option, prüfe die aktivierten Akkuchemien.
 
@@ -340,6 +340,8 @@ Für Li-Ion 4,2 V sind 0,3 C, 0,5 C und 1 C voreingestellt. Prüfe bei abweichen
 Bei Li-Ion 4,2 V nimmt die Integration als Abschaltstrom den größeren Wert aus der eingestellten Untergrenze und einem Zehntel des Ladestroms, höchstens den halben Ladestrom. Bei 1500 mA und 100 mA Untergrenze ergibt das 150 mA.
 
 „Lagerspannung“ hat eine eigene Zielspannung. Für Li-Ion 4,2 V sind 3800 mV voreingestellt. Das Programm erscheint nur für dafür vorgesehene Chemien.
+
+„Start ab Akkuspannung“ gibt es nur bei NiZn. Liegt ein Akku darunter, startet kein Programm. Voreingestellt sind 1100 mV, möglich sind 500 bis 1500 mV. Richte dich nach dem Datenblatt deiner Akkus.
 
 <a name="s025"></a>
 
