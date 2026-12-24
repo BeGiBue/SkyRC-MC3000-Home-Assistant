@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b2
+# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b3
 
 [Zur Projektübersicht](../README.md)
 
@@ -45,9 +45,17 @@ Karte und Panel folgen der Sprache deines Benutzerkontos in Home Assistant. Hand
 
 <a name="s003"></a>
 
-### Einen Lader auswählen oder wechseln
+### Mehrere Ladegeräte oder ein neues Gerät
 
-Aktiviere nur einen MC3000. Sind mehrere aktiviert, bleiben beim Start alle pausiert. Deaktiviere unter „Einstellungen → Geräte & Dienste“ die übrigen Einträge und starte Home Assistant neu. Lösche keinen Eintrag. Für einen Gerätetausch beende alle Vorgänge und gib beim aktiven Eintrag unter „Neu konfigurieren“ die Bluetooth-Adresse des neuen MC3000 ein. Akkus und Verlauf bleiben erhalten.
+Mehrere Ladegeräte sind eine Betafunktion. Sie ist nur mit simulierten Geräten geprüft. Schreib uns auf GitHub, wie es bei dir läuft.
+
+Ein weiteres Ladegerät fügst du unter „Einstellungen → Geräte & Dienste“ hinzu und gibst ihm dabei einen Namen. Oben in den Tabs „Lader“ und „Einstellungen“ wechselst du dann zwischen den Geräten. Der Umschalter zeigt auch, wo gerade Schächte laufen und wo es eine Fehlermeldung gibt.
+
+Akkus, Verlauf, Akkutypen, Programme, Regeln, Erinnerungen und Empfänger gelten für alle Ladegeräte. Name, smarte Steckdose und Geräteeinstellungen gehören zum einzelnen Gerät. Läuft ein Akku schon in einem Ladegerät, lässt er sich im anderen nicht starten. Das gilt auch, wenn das erste Gerät gerade nicht erreichbar oder in Home Assistant deaktiviert ist, denn es lädt dann selbst weiter. Verbinde oder aktiviere es wieder, dann beendet die Integration den Vorgang. Nur wenn das Gerät dauerhaft ausfällt, lösche seinen Eintrag. Danach ist der Akku frei. Die Akkudaten bleiben, die Zuordnung der Steckdose und offene Meldungen dieses Geräts gehen verloren. Nachrichten nennen das Ladegerät im Titel. In den Diensten „Laden starten“ und „Stoppen“ musst du bei mehreren Geräten eines auswählen.
+
+Waren weitere Einträge bisher pausiert, starten sie nach dem Update. Ihre Akkus kommen in die gemeinsame Liste. Bei doppelten Nummern gilt der Eintrag, den du zuerst eingerichtet hast. Den anderen Akku legt die Integration beiseite, der Tab „Akkus“ weist darauf hin.
+
+Für einen Gerätetausch beende alle Vorgänge und gib beim Eintrag unter „Neu konfigurieren“ die Bluetooth-Adresse des neuen MC3000 ein. Akkus und Verlauf bleiben erhalten, auch wenn du ein Ladegerät löschst.
 
 <a name="s004"></a>
 
@@ -73,7 +81,7 @@ Tippe auf „Akkunummern eingeben“, wähle AA und gib 01 ein. Wähle das gewü
 
 ### Diagnose herunterladen
 
-Öffne unter „Einstellungen → Geräte & Dienste“ den Eintrag SkyRC MC3000 und wähle im Menü „Diagnose herunterladen“. Die Datei enthält, soweit verfügbar, Firmware, Hardware, Verbindungsstatus und die letzte gemeldete Signalstärke in dBm mit Uhrzeit. Während der Verbindung sendet das Ladegerät kein Signal zum Messen, dann gilt der Wert von kurz davor. Der Empfänger (lokal oder Proxy) bezieht sich auf das zuletzt empfangene Bluetooth-Signal. Der tatsächliche Verbindungsweg kann abweichen. Zeitpunkte in UTC, Abbrüche und bis zu zehn aktuelle Fehler der Statusabfrage und des Laders gelten seit dem letzten Laden der Integration. Startet ein Programm nicht, steht dort auch der letzte Fehlversuch mit Schacht, Akkuchemie, gesendeten Programmwerten, den Bestätigungen des Laders und seinen Messwerten davor und danach. Namen, Adressen, Notizen und Akkunummern werden vom Integrationsbericht ausgelassen. Prüfe die gesamte Datei vor der Weitergabe.
+Öffne unter „Einstellungen → Geräte & Dienste“ den Eintrag SkyRC MC3000 und wähle im Menü „Diagnose herunterladen“. Die Datei enthält, soweit verfügbar, Firmware, Hardware, Verbindungsstatus und die letzte gemeldete Signalstärke in dBm mit Uhrzeit. Während der Verbindung sendet das Ladegerät kein Signal zum Messen, dann gilt der Wert von kurz davor. Der Empfänger (lokal oder Proxy) bezieht sich auf das zuletzt empfangene Bluetooth-Signal. Der tatsächliche Verbindungsweg kann abweichen. Zeitpunkte in UTC, Abbrüche und bis zu zehn aktuelle Fehler der Statusabfrage und des Laders gelten seit dem letzten Laden der Integration. Startet ein Programm nicht, steht dort auch der letzte Fehlversuch mit Schacht, Akkuchemie, gesendeten Programmwerten, den Bestätigungen des Laders und seinen Messwerten davor und danach. Dieselben Angaben stehen dort für den letzten erfolgreichen Start. Namen, Adressen, Notizen und Akkunummern werden vom Integrationsbericht ausgelassen. Prüfe die gesamte Datei vor der Weitergabe.
 
 <a name="kapitel-2"></a>
 <a name="c02"></a>
@@ -503,6 +511,8 @@ Die Anzeige beruht auf dem Schaltzustand in Home Assistant. Sie beweist keine Sp
 
 Unter „Einstellungen → Smarte Steckdose“ kannst du den Knopf „NOT-AUS“ ausblenden. Das gilt für Karte und Tab „Lader“ zugleich. Zum Abschalten bleibt „Ausschalten“ oben in der Karte. Es fragt nach, solange ein Schacht läuft, und wartet auf das Speichern der Ergebnisse. Der Not-Aus wartet nicht. Ausgeblendet erscheint der Knopf nirgends, bis du ihn wieder einblendest. Meldet die Steckdose keinen Zustand, fehlt auch „Ausschalten“. Trenne den Strom dann vor Ort. Ist der Not-Aus beim Ausblenden ausgelöst, bleibt das Einschalten gesperrt. Blende den Knopf zum Entriegeln wieder ein.
 
+Bei mehreren Ladegeräten braucht jedes eine eigene Steckdose. Eine gemeinsame lässt sich nicht zuordnen, weil das Abschalten nach einem Vorgang auch das andere Gerät träfe.
+
 ![Smarte Steckdose zuordnen](assets/anleitung-plug.svg)
 
 <a name="s037"></a>
@@ -543,6 +553,8 @@ Karte hinzufügen, Ansicht und automatische Rückkehr
 Öffne dein Dashboard im Bearbeitungsmodus. Wähle „Karte hinzufügen → SkyRC MC3000“. Wähle das Ladegerät, trage den Titel ein und speichere die Karte.
 
 Über die Karte bedienst du die Schächte direkt. Für Akkuliste, Regeln und Einstellungen öffnest du das Seitenleisten-Panel. In der schmalen Ansicht findest du den Verlauf in den Schachtdetails.
+
+Bei mehreren Ladegeräten wählst du im Karteneditor unter „Ladegerät“ das passende aus. Ohne Auswahl zeigt die Karte das zuerst eingerichtete. Für jedes Gerät kannst du eine eigene Karte anlegen. Löschst du dieses Gerät und richtest es neu ein, steht es hinten. Wähle es dann in der Karte aus.
 
 ![Ersten Ladevorgang starten](assets/anleitung-slots.svg)
 

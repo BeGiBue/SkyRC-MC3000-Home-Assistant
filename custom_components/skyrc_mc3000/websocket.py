@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from . import care, health
 from .const import DOMAIN
+from .shared import hub_of
 
 ENTRY = vol.Optional("entry_id")
 
@@ -30,6 +31,7 @@ def _err(connection, msg, err: Exception) -> None:
 def async_register_websocket(hass: HomeAssistant) -> None:
     for handler in (
         ws_subscribe,
+        ws_chargers,
         ws_plan,
         ws_start,
         ws_stop,
@@ -94,6 +96,14 @@ def ws_subscribe(hass, connection, msg):
     connection.subscriptions[msg["id"]] = mgr.add_listener(push)
     connection.send_result(msg["id"])
     push()
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/chargers"})
+@websocket_api.require_admin
+@callback
+def ws_chargers(hass, connection, msg):
+    """For the panel: also there if the first charger is not ready."""
+    connection.send_result(msg["id"], {"chargers": hub_of(hass).overview()})
 
 
 REQS = vol.Required("requests")
@@ -277,7 +287,9 @@ def ws_cells(hass, connection, msg):
         c["history"] = mgr.data["cells"][c["code"]].get("history", [])[-1:]
         c["tests"] = mgr.data["cells"][c["code"]].get("tests", [])
         c["ir_series"] = mgr.data["cells"][c["code"]].get("ir", [])[-30:]
-    connection.send_result(msg["id"], {"cells": cells, "active": mgr.active_cells()})
+    connection.send_result(msg["id"], {"cells": cells, "active": mgr.busy_cells(),
+                                        "active_at": {code: mgr.hub.name_of(key) for code, (key, _) in mgr.hub.busy().items()}
+                                        if mgr.is_one_of_many else {}})
 
 
 @websocket_api.websocket_command(

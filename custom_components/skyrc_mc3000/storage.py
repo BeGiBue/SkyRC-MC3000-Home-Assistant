@@ -210,6 +210,15 @@ def merge(shared: dict[str, Any], old: dict[str, Any]) -> tuple[dict[str, Any], 
     return out, taken
 
 
+def release(own: dict[str, Any], taken: set[str]) -> dict[str, Any]:
+    """Runs of batteries that were not taken over lose their number. The
+    common list may have another battery of that number."""
+    for sess in clean._dict(own.get("sessions")).values():
+        if isinstance(sess, dict) and sess.get("cell") not in taken:
+            sess["cell"] = None
+    return own
+
+
 def keep_aside(kept: dict[str, Any], key: str, value: Any) -> None:
     name, n = key, 2
     while name in kept and kept[name] != value:
@@ -238,7 +247,7 @@ async def move(hass, entry_id: str, old_key: str, old: dict[str, Any], shared: d
         for part in ("index", "pending"):
             merged.setdefault("curve_archive", {"index": {}, "pending": {}, "removed": []})[part].update(curves[part])
         own = wrap(deepcopy(old), entry_id, {})
-        merged.setdefault("devices", {})[entry_id] = own["devices"][entry_id]
+        merged.setdefault("devices", {})[entry_id] = release(own["devices"][entry_id], taken)
         payload = merged
     payload["moved"] = {**moved, entry_id: mark}
     await write_verified(hass, SHARED_KEY, payload)
@@ -263,12 +272,22 @@ def shares_batteries(shared: dict[str, Any], entry_id: str) -> bool:
     return any(k != entry_id for part in ("devices", "moved") for k in clean._dict(shared.get(part)))
 
 
-async def rescue(hass, entry_id: str, old_key: str) -> None:
+async def rescue(hass, entry_id: str, old_key: str, hub) -> None:
     """A charger is removed whose move had failed: its batteries stay too.
     Raises if they could not be taken over."""
-    await hass.async_add_executor_job(check_readable, Path(shared_store(hass).path))
     await hass.async_add_executor_job(check_readable, Path(shared_store(hass, old_key).path))
-    shared, old = await shared_store(hass).async_load(), await shared_store(hass, old_key).async_load()
+    old = await shared_store(hass, old_key).async_load()
+    if hub.live:  # the running chargers own the common file
+        if old and old.get("cells") and entry_id not in hub.moved:
+            if not old.get("curve_archive"):
+                raise HomeAssistantError("Umstellung aus einer Version vor 1.5 war nicht abgeschlossen")
+            await hub.merge(entry_id, old_key, old)
+            hub.managers[0].adopt()
+            await hub.save_now()
+        return
+    await hub.settle()
+    await hass.async_add_executor_job(check_readable, Path(shared_store(hass).path))
+    shared = await shared_store(hass).async_load()
     if await is_missing(hass, shared):
         raise HomeAssistantError(f"{SHARED_KEY} fehlt")  # the old file is not the latest state
     if old and old.get("cells") and entry_id not in clean._dict((shared or {}).get("moved")):
@@ -277,11 +296,16 @@ async def rescue(hass, entry_id: str, old_key: str) -> None:
         await move(hass, entry_id, old_key, old, shared)
 
 
-async def forget(hass, entry_id: str) -> None:
+async def forget(hass, entry_id: str, hub) -> None:
     """A charger was removed: drop its own part, keep batteries and history.
 
     "moved" stays. Without it a leftover old file could be taken over again.
     """
+    if hub.live:
+        if hub.devices.pop(entry_id, None) is not None:
+            hub.save()
+        return
+    await hub.settle()
     store = shared_store(hass)
     await hass.async_add_executor_job(check_readable, Path(store.path))
     stored = await store.async_load()

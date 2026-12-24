@@ -196,7 +196,7 @@ class Care:
     def _clear_done_pushes(self):
         """Remove the summary on phones and at the bell once all of its reminders are deleted."""
         open_keys = {x["key"] for x in self.mgr.reminders()}
-        busy = set(self.mgr.active_cells())  # a battery in use keeps its notice
+        busy = set(self.mgr.busy_cells())  # a battery in use keeps its notice
         keep = []
         pushes = self.state.get("pushes")
         for push in pushes if isinstance(pushes, list) else []:

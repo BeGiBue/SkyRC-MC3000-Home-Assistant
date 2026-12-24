@@ -110,7 +110,8 @@ def test_messages_never_half_german():
     from custom_components.skyrc_mc3000 import protocol, rules
 
     en = i18n.load_translator("en")
-    reasons = [*protocol.ERROR_TEXT_DE.values(), "Lader hat das Programm nicht übernommen", "Schacht ist nicht angelaufen",
+    reasons = [*protocol.ERROR_TEXT_DE.values(), "Lader hat das Programm nicht übernommen",
+               "Lader lädt, statt zu entladen", "Lader entlädt, statt zu laden", "Schacht ist nicht angelaufen",
                "Lader hat das Profil nicht übernommen: 900 mA statt 500 mA", "Vorgang wurde am Lader beendet"]
     reasons += [rules.voltage_reason(v, rules.MODELS[k]) for k in ("AA", "18") for v in (300, 2100, 4500)]
     texts = [f"{r}. Gestoppt." for r in reasons] + [f"Schacht 1: {r}. Gestoppt." for r in reasons]

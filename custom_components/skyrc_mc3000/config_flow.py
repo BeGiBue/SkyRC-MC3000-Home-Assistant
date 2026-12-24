@@ -17,6 +17,7 @@ from homeassistant.helpers import device_registry as dr
 from .const import CONF_ADDRESS, CONF_ENTITY_PREFIX, DEVICE_NAMES, DOMAIN, NAME, PRODUCT_CODE, SERVICE_UUID
 
 MANUAL = "manual"
+CONF_NAME = "name"
 ADDRESS_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 
 
@@ -41,6 +42,16 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
         self._discovered: dict[str, str] = {}
         self._address: str | None = None
 
+    def _name_field(self) -> dict[Any, Any]:
+        """A further charger gets a name of its own; one alone needs none."""
+        titles = {e.title for e in self._async_current_entries(include_ignore=False)}
+        if not titles:
+            return {}
+        number = 2
+        while f"{NAME} {number}" in titles:
+            number += 1
+        return {vol.Optional(CONF_NAME, default=f"{NAME} {number}"): str}
+
     async def async_step_bluetooth(self, discovery_info: BluetoothServiceInfoBleak) -> ConfigFlowResult:
         await self.async_set_unique_id(discovery_info.address.upper())
         self._abort_if_unique_id_configured()
@@ -53,17 +64,22 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         assert self._address
         if user_input is not None:
-            return self.async_create_entry(title=NAME, data={CONF_ADDRESS: self._address})
+            return self.async_create_entry(title=self._title(user_input), data={CONF_ADDRESS: self._address})
         self._set_confirm_only()
         return self.async_show_form(
-            step_id="confirm", description_placeholders={"address": self._address}
+            step_id="confirm", data_schema=vol.Schema(self._name_field()),
+            description_placeholders={"address": self._address},
         )
+
+    @staticmethod
+    def _title(user_input: dict[str, Any]) -> str:
+        return str(user_input.get(CONF_NAME) or "").strip()[:40] or NAME
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             if user_input[CONF_ADDRESS] == MANUAL:
                 return await self.async_step_manual()
-            return await self._create(user_input[CONF_ADDRESS])
+            return await self._create(user_input[CONF_ADDRESS], self._title(user_input))
 
         # The charger may send its name only on request. Ask the proxies for
         # a short active sweep first (Home Assistant 2026.6 and newer).
@@ -83,7 +99,7 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
         options = {**self._discovered, MANUAL: manual}
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): vol.In(options)}),
+            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): vol.In(options), **self._name_field()}),
         )
 
     async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -93,17 +109,17 @@ class MC3000ConfigFlow(ConfigFlow, domain=DOMAIN):
             if not ADDRESS_RE.match(address):
                 errors[CONF_ADDRESS] = "invalid_address"
             else:
-                return await self._create(address)
+                return await self._create(address, self._title(user_input))
         return self.async_show_form(
             step_id="manual",
-            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): str}),
+            data_schema=vol.Schema({vol.Required(CONF_ADDRESS): str, **self._name_field()}),
             errors=errors,
         )
 
-    async def _create(self, address: str) -> ConfigFlowResult:
+    async def _create(self, address: str, title: str) -> ConfigFlowResult:
         await self.async_set_unique_id(address, raise_on_progress=False)
         self._abort_if_unique_id_configured()
-        return self.async_create_entry(title=NAME, data={CONF_ADDRESS: address})
+        return self.async_create_entry(title=title, data={CONF_ADDRESS: address})
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Replace the Bluetooth connection without changing the storage key."""

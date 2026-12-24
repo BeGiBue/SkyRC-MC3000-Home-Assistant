@@ -47,9 +47,9 @@ Inoffizielle Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit
 3. Im Panel „SkyRC Ladegerät“ die Handys für Nachrichten wählen, Akkutypen anlegen und Akkus nummerieren, z. B. 16 × AA ab AA01.
 4. Karte „SkyRC MC3000“ ins Dashboard einfügen.
 
-### Einen Lader auswählen oder wechseln
+### Mehrere Ladegeräte oder ein neues Gerät
 
-Aktiviere nur einen MC3000. Sind mehrere aktiviert, bleiben beim Start alle pausiert. Deaktiviere unter „Einstellungen → Geräte & Dienste“ die übrigen Einträge und starte Home Assistant neu. Lösche keinen Eintrag. Für einen Gerätetausch beende alle Vorgänge und gib beim aktiven Eintrag unter „Neu konfigurieren“ die Bluetooth-Adresse des neuen MC3000 ein. Akkus und Verlauf bleiben erhalten.
+Mehrere Ladegeräte sind eine **Betafunktion**, bitte [meldet uns](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues), wie es läuft. Alle teilen sich Akkus, Programme und Regeln. Im Panel wechselst du oben zwischen den Geräten, jede Dashboard-Karte zeigt eines davon. Für einen Gerätetausch beende alle Vorgänge und gib beim Eintrag unter „Neu konfigurieren“ die Bluetooth-Adresse des neuen MC3000 ein. Akkus und Verlauf bleiben erhalten.
 
 ## Akkunummern
 

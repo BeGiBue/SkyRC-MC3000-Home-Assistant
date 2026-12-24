@@ -21,6 +21,10 @@ start:
       example: "AA"
       selector:
         text:
+    entry_id:
+      selector:
+        config_entry:
+          integration: skyrc_mc3000
 stop:
   fields:
     slots:
@@ -30,3 +34,7 @@ stop:
         select:
           multiple: true
           options: ["1", "2", "3", "4"]
+    entry_id:
+      selector:
+        config_entry:
+          integration: skyrc_mc3000

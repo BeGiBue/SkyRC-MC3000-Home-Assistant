@@ -73,6 +73,22 @@ class Mode(IntEnum):
     CYCLE = 4
 
 
+# The charger numbers the programs it offers for a chemistry. NiZn has no
+# break-in, so the later ones move up by one (seen in public issue #6: 3 ran a
+# cycle, 4 did nothing). Only the bytes to and from the charger differ.
+_NIZN_CODES = {Mode.DISCHARGE: 2, Mode.CYCLE: 3}
+_NIZN_MODES = {code: mode for mode, code in _NIZN_CODES.items()}
+
+
+def mode_code(chem: int, mode: int) -> int:
+    """Number of a program as this chemistry needs it."""
+    if chem != Chem.NIZN:
+        return int(mode)
+    if mode == Mode.STORAGE:
+        raise ValueError("NiZn has neither storage nor break-in")
+    return _NIZN_CODES.get(mode, int(mode))
+
+
 # Cycle modes (non break-in)
 CYCLE_C_D = 0
 CYCLE_C_D_C = 1
@@ -274,6 +290,15 @@ class ProfileParams:
         return asdict(self)
 
 
+def wrong_direction(mode: int, status: int) -> str | None:
+    """The charger does the opposite of a plain charge or discharge."""
+    if mode == Mode.DISCHARGE and status == STATUS_CHARGE:
+        return "Lader lädt, statt zu entladen"
+    if mode == Mode.CHARGE and status == STATUS_DISCHARGE:
+        return "Lader entlädt, statt zu laden"
+    return None
+
+
 def build_profile(slot_mask: int, p: ProfileParams) -> bytes:
     if not 0 < slot_mask <= 0x0F:
         raise ValueError("invalid slot mask")
@@ -282,7 +307,7 @@ def build_profile(slot_mask: int, p: ProfileParams) -> bytes:
     buf[1] = Op.SET_PROFILE
     buf[2] = slot_mask
     buf[3] = _u8(p.chem)
-    buf[4] = _u8(p.mode)
+    buf[4] = _u8(mode_code(p.chem, p.mode))
     _u16(buf, 5, p.capacity_mah)
     _u16(buf, 7, p.charge_ma)
     _u16(buf, 9, p.discharge_ma)
@@ -322,6 +347,7 @@ class SlotStatus:
     temp_c: int
     ir_mohm: int | None
     led: int
+    mode_code: int | None = None  # as the charger sent it, see mode_code()
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -367,7 +393,7 @@ def parse_status(data: bytes) -> SlotStatus:
     return SlotStatus(
         slot=data[2],
         chem=data[3],
-        mode=data[4],
+        mode=int(_NIZN_MODES.get(data[4], data[4])) if data[3] == Chem.NIZN else data[4],
         count=data[5],
         status=data[6],
         time_s=_rd16(data, 7),
@@ -377,6 +403,7 @@ def parse_status(data: bytes) -> SlotStatus:
         temp_c=data[15],
         ir_mohm=None if ir in (0, 1, 0xFFFF) else ir,
         led=data[18],
+        mode_code=data[4],
     )
 
 

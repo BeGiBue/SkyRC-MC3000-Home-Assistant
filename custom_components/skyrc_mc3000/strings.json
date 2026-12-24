@@ -3,19 +3,24 @@
   "flow_title": "{name}",
   "step": {
    "confirm": {
-    "description": "Set up charger {address}?"
+    "description": "Set up charger {address}?",
+    "data": {
+     "name": "Name"
+    }
    },
    "user": {
     "title": "Pick a charger",
     "data": {
-     "address": "Device"
+     "address": "Device",
+     "name": "Name"
     }
    },
    "manual": {
     "title": "Enter address",
     "description": "Bluetooth address of the charger, e.g. AA:BB:CC:DD:EE:FF. You can find it in the Bluetooth overview of Home Assistant.",
     "data": {
-     "address": "Bluetooth address"
+     "address": "Bluetooth address",
+     "name": "Name"
     }
    },
    "reconfigure": {
@@ -112,6 +117,10 @@
     "model": {
      "name": "Type without number",
      "description": "AA, AAP, AAA, AAAP, 18 or 21."
+    },
+    "entry_id": {
+     "name": "Charger",
+     "description": "Only needed with several chargers."
     }
    }
   },
@@ -122,6 +131,10 @@
     "slots": {
      "name": "Slots",
      "description": "Slots 1–4."
+    },
+    "entry_id": {
+     "name": "Charger",
+     "description": "Only needed with several chargers."
     }
    }
   }
@@ -130,8 +143,11 @@
   "damaged_data": {
    "message": "The saved battery data is damaged or missing. The charger does not start, so that nothing gets overwritten. Restore a Home Assistant backup."
   },
-  "multiple_chargers": {
-   "message": "Multiple MC3000 entries are enabled. All are paused at startup. In Settings → Devices & services, disable all entries except the charger you want and restart Home Assistant. Do not delete any entries."
+  "storage_busy": {
+   "message": "Another charger has not finished moving its battery data. Home Assistant tries again by itself."
+  },
+  "storage_full": {
+   "message": "The battery data could not be saved. Check disk space and write permissions. Home Assistant tries again by itself."
   }
  }
 }

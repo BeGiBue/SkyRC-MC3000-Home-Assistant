@@ -101,7 +101,7 @@ def show(st) -> str:
     return (
         f"Schacht {st.slot + 1}: {st.status_text:<12} {st.voltage_mv / 1000:5.2f} V "
         f"{st.current_ma:5d} mA {st.capacity_mah:5d} mAh {st.temp_c:3d} °C "
-        f"Typ {p.CHEM_NAMES.get(st.chem, st.chem)} Modus {st.mode}"
+        f"Typ {p.CHEM_NAMES.get(st.chem, st.chem)} Modus {st.mode} (Nummer am Lader {st.mode_code})"
     )
 
 

@@ -46,6 +46,7 @@ const RULE_CHOICES = {
   cycle_mode: { 0: "C>D (laden, entladen)", 1: "C>D>C (laden, entladen, laden)", 2: "D>C (entladen, laden)", 3: "D>C>D (entladen, laden, entladen)" },
   breakin_mode: { 1: "D>C>D (nach Norm IEC 61951, endet leer)", 0: "C>D>C (Formierladung, endet voll)" },
 };
+const CSS_ESC = (s) => (window.CSS?.escape ? window.CSS.escape(s) : s);
 const codeOf = (key, n) => `${key}${/\d$/.test(key) ? "-" : ""}${String(n).padStart(2, "0")}`;
 // Rules that apply to every chemistry; the per-chemistry ones come from the
 // backend (config_get "chemistries").
@@ -96,6 +97,7 @@ const CELL_FILTERS = {
 };
 
 const GROUP_KEY = D + ".cell_groups";
+const CHARGER_KEY = D + ".charger"; // last charger chosen in this browser
 const SORT_KEY = D + ".cell_sort";
 const LEVELS = {retire:"Ausmustern empfohlen",check:"Nachprüfung empfohlen",limited:"Eingeschränkt verwendbar",normal:"Unauffällig"};
 const collator = new Intl.Collator("de",{numeric:true,sensitivity:"base"});
@@ -150,6 +152,14 @@ const CSS = `
 /* one width for all tabs, so the tab bar and content never move */
 .wrap{max-width:1400px;margin:0 auto;padding:16px}
 #ctl{max-width:520px}
+/* switch between several chargers, on top of "Lader" and "Einstellungen" */
+.chargers{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chargers:empty{display:none}
+.chargers button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:48px;min-width:120px;max-width:100%;padding:8px 14px;font:inherit;text-align:left;cursor:pointer;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.chargers button b{font-weight:500}
+.chargers button small{font-size:12px;color:var(--muted)}
+.chargers button span.run{color:var(--petrol-text)}.chargers button span.bad{color:var(--alarm)}
+.chargers button.on{border-color:var(--petrol);box-shadow:inset 0 0 0 1px var(--petrol)}
 @media(min-width:900px){#ctl{max-width:none}}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
 .tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:14px 14px 11px;color:inherit;opacity:.75;font-size:15px;cursor:pointer;white-space:nowrap;font-family:inherit}
@@ -279,6 +289,7 @@ class MC3000Panel extends HTMLElement {
     this._grouped = true;
     this._closedGroups = new Set();
     this._picked = new Set();
+    this._chargers = [];
     this.attachShadow({ mode: "open" });
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
     // folds of "Programme & Regeln" stay open or closed over re-renders
@@ -317,6 +328,75 @@ class MC3000Panel extends HTMLElement {
     };
     this._connection?.addEventListener?.("ready", this._onReady);
     this._load(true);
+    this._findChargers();
+  }
+
+  /* ------------------------------------------------- several chargers */
+  async _findChargers(load = true) {
+    // The card may report its list first. The remembered choice counts then too.
+    this._finding = (this._finding || 0) + 1;
+    const found = await this._hass.callWS({type: `${D}/chargers`}).catch(() => null);
+    this._finding--;
+    const chargers = found?.chargers || this._chargers; // no answer: nothing changes
+    if (chargers.length < 2) return this._setChargers(chargers, load);
+    let last = null;
+    try { last = localStorage.getItem(CHARGER_KEY); } catch { /* not remembered */ }
+    const ready = chargers.filter((c) => c.loaded);
+    // The one in view stays, also while it restarts: nobody shall operate
+    // another charger without having chosen it.
+    const pick = (chargers.find((c) => c.entry_id === this._entry) || chargers.find((c) => c.entry_id === last) || ready[0] || chargers[0]).entry_id;
+    // the first one is shown already
+    const shown = this._entry || chargers[0].entry_id;
+    this._entry = pick;
+    this._setChargers(chargers);
+    if (pick !== shown) {
+      this._card = null;
+      if (load) this._load(true);
+    }
+  }
+  async _isGone() {
+    const gone = this._entry;
+    await this._findChargers(false);
+    return this._entry !== gone;
+  }
+  _setChargers(list, load = true) {
+    // a second one was added: without a choice the first one is in view
+    if (list.length > 1 && !this._entry && !this._finding) this._entry = list[0].entry_id;
+    if (list.length < 2 && this._entry) {
+      this._entry = undefined;
+      if (this._chargers.length > 1) this._card = null; // the one in view may be the deleted one
+      if (load && !this._card && this._tab === "control") {
+        this._chargers = list;
+        return this._load(true);
+      }
+    }
+    this._chargers = list;
+    this._fillChargers();
+  }
+  _fillChargers() {
+    const box = this.shadowRoot.getElementById("chargers");
+    if (!box) return;
+    const html = this._chargers.length < 2 ? "" : this._chargers.map((c) => {
+      const parts = [];
+      if (c.running) parts.push(["run", T(c.running === 1 ? "1 Schacht läuft" : "{n} Schächte laufen", {n: c.running})]);
+      if (!c.loaded) parts.push(["bad", T("nicht bereit")]);
+      else if (!c.connected) parts.push([c.running ? "bad" : "", T("nicht verbunden")]);
+      if (c.errors) parts.push(["bad", T(c.errors === 1 ? "1 Fehlermeldung" : "{n} Fehlermeldungen", {n: c.errors})]);
+      if (!parts.length) parts.push(["", T("bereit")]);
+      const on = c.entry_id === this._entry;
+      return `<button class="${on ? "on" : ""}" aria-pressed="${on}" data-a="charger" data-k="${esc(c.entry_id)}"><b>${esc(c.name)}</b><small>${parts.map(([kind, text]) => `<span class="${kind}">${esc(text)}</span>`).join(" · ")}</small></button>`;
+    }).join("");
+    if (box.dataset.html === html) return; // keeps the focus while values arrive
+    const focus = box.contains(this.shadowRoot.activeElement) && this.shadowRoot.activeElement.dataset.k;
+    box.dataset.html = html;
+    box.innerHTML = html;
+    if (focus) box.querySelector(`[data-k="${CSS_ESC(focus)}"]`)?.focus({preventScroll: true});
+  }
+  _chargerBox() {
+    if (this._edit || !["control", "settings"].includes(this._tab)) return "";
+    const name = this._chargers.find((c) => c.entry_id === this._entry)?.name;
+    return `<div class="chargers" id="chargers" role="group" aria-label="${esc(T("Ladegerät"))}"></div>${this._tab === "settings" && name && this._chargers.length > 1
+      ? `<p class="muted">${esc(T("Steckdose, Geräteeinstellungen und Zurücksetzen gelten für „{name}“, alles andere für alle Ladegeräte.", {name}))}</p>` : ""}`;
   }
   set hass(h) {
     const changed = !this._hass || this._connection !== h.connection;
@@ -354,9 +434,7 @@ class MC3000Panel extends HTMLElement {
     if (this._card) this._card.hass = h;
     if (changed && this.isConnected) this._connect();
   }
-  set panel(p) {
-    this._entry = p?.config?.entry_id;
-  }
+  set panel(p) {} // set by Home Assistant, nothing in it is needed
   set narrow(n) {
     this._narrow = n;
   }
@@ -399,6 +477,7 @@ class MC3000Panel extends HTMLElement {
         this._bulkConfirm = false;
         for (const code of this._picked) if (!known.has(code)) this._picked.delete(code);
         this._active = cells.active;
+        this._activeAt = cells.active_at || {};
       }
       if (cfg) this._cfg = cfg;
       if (rem) {
@@ -409,6 +488,12 @@ class MC3000Panel extends HTMLElement {
       if (svc) this._svc = svc.services;
     } catch (e) {
       if (key !== this._loadingKey) return;
+      // the charger in view was deleted meanwhile: go on with another one
+      if (this._entry && !keep) {
+        const gone = await this._isGone();
+        if (key !== this._loadingKey) return; // another tab was opened meanwhile
+        if (gone) return this._load();
+      }
       if (keep) return this._syncError(e.message);
       this._err = e.message;
     }
@@ -478,7 +563,8 @@ class MC3000Panel extends HTMLElement {
       <div class="top"><div class="tabs">${this._narrow ? `<button class="menu" data-a="menu" aria-label="${esc(T("Menü"))}">☰</button>` : ""}${tabs
         .map(([k, l]) => `<button class="${this._tab === k && !this._edit ? "on" : ""}" data-a="tab" data-k="${k}">${esc(l)}</button>`)
         .join("")}</div>${this._edit ? feedback : ""}</div>
-      <div class="wrap"${this._saving && this._edit ? " inert" : ""}>${this._edit ? "" : feedback}${body}</div>`;
+      <div class="wrap"${this._saving && this._edit ? " inert" : ""}>${this._edit ? "" : feedback}${this._chargerBox()}${body}</div>`;
+    this._fillChargers();
     const manual = this.shadowRoot.getElementById("manual");
     if (manual) {
       this.shadowRoot.querySelector(".tabs .on").scrollIntoView({block: "nearest", inline: "nearest"});
@@ -722,6 +808,7 @@ class MC3000Panel extends HTMLElement {
         const button = this.shadowRoot.querySelector('[data-a="tab"][data-k="rem"]');
         if (button) button.textContent = detail ? `${T("Erinnerungen")} (${detail})` : T("Erinnerungen");
       });
+      this._card.addEventListener("chargers", ({detail}) => detail ? this._setChargers(detail) : this._findChargers());
       this._card.setConfig({ panel:true, ...(this._entry ? { entry_id: this._entry } : {}) });
     }
     slot.appendChild(this._card);
@@ -898,7 +985,7 @@ class MC3000Panel extends HTMLElement {
     const running = c.code in (this._active || {});
     const state = c.weak ? "schwach" : !c.last_test ? "kein Test" : c.last_test.estimated ? "Schätzung" : "ok";
     return `<span style="display:inline-flex;flex-direction:column;gap:6px;align-items:start">
-      ${running ? `<span class="tag t-run">${esc(T("Schacht"))} ${this._active[c.code]+1}</span>` : ""}
+      ${running ? `<span class="tag t-run">${this._activeAt?.[c.code] ? esc(this._activeAt[c.code]) + " · " : ""}${esc(T("Schacht"))} ${this._active[c.code]+1}</span>` : ""}
       <span class="tag ${c.weak ? "t-weak" : state === "ok" ? "t-ok" : "muted"}">${esc(T(state))}</span></span>`;
   }
 
@@ -1711,7 +1798,7 @@ class MC3000Panel extends HTMLElement {
       <div class="grid"><label class="f">${esc(T("Wartezeit (Minuten)"))}<input type="number" data-n="plug_off_delay_min" value="${s.plug_off_delay_min ?? 2}"></label></div>
       <p class="muted">${esc(T("Läuft noch ein Schacht oder schlägt das Speichern fehl, bleibt das Ladegerät an. Bei einem Fehler oder Verbindungsabbruch bietet die Nachricht in der HA-App „Ladegerät ausschalten“ an. Fehler bleiben in der Karte stehen, bis du sie bestätigst. Den Button gibt es nur bei Diensten der HA-App (notify.mobile_app_…), nicht bei Gruppen."))}</p>
       <label class="chk"><input type="checkbox" data-b="emergency_button" ${s.emergency_button !== false ? "checked" : ""}>${esc(T("Not-Aus-Knopf anzeigen (Karte und Tab „Lader“)"))}</label>
-      <p class="muted">${esc(T("Ausgeblendet schaltest du das Ladegerät über „Ausschalten“ oben in der Karte ab. Meldet die Steckdose keinen Zustand, fehlt auch „Ausschalten“. Einen ausgelösten Not-Aus entriegelst du erst, wenn der Knopf wieder eingeblendet ist."))}</p>
+      <p class="muted">${esc(T("Ausgeblendet schaltest du das Ladegerät über „Ausschalten“ oben in der Karte ab. Meldet die Steckdose keinen Zustand, fehlt auch „Ausschalten“. Einen ausgelösten Not-Aus entriegelst du erst, wenn der Knopf wieder eingeblendet ist."))}${this._chargers.length > 1 ? ` <b>${esc(T("Gilt für alle Ladegeräte."))}</b>` : ""}</p>
       <div class="bar" style="margin-top:16px"><button class="b p" data-a="settings-save">${esc(T("Speichern"))}</button></div></div>
       ${this._unlabeledCard()}
       <div class="card"><h2>${esc(T("Messdaten"))}</h2>
@@ -1917,6 +2004,18 @@ class MC3000Panel extends HTMLElement {
         case "leave-no":
           this.shadowRoot.querySelector("#leave")?.remove();
           return;
+        case "charger":
+        case "charger-yes": {
+          if (el.dataset.k === this._entry) return;
+          if (a === "charger" && this._unsaved()) return this._askLeave("charger-yes", T("Verwerfen und wechseln"), el.dataset.k);
+          this._entry = el.dataset.k;
+          try { localStorage.setItem(CHARGER_KEY, this._entry); } catch { /* not remembered */ }
+          this._ask = this._card = this._cfg = this._plugBox = this._plugDraft = null;
+          this._plugDirty = false;
+          await this._load();
+          this.shadowRoot.querySelector("#chargers .on")?.focus({preventScroll: true});
+          return;
+        }
         case "leave-yes":
         case "tab":
           if (a === "tab" && this._unsaved()) return this._askLeave("leave-yes", T("Verwerfen und wechseln"), el.dataset.k);

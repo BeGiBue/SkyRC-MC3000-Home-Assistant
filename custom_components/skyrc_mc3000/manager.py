@@ -22,6 +22,7 @@ from . import protocol as p
 from . import rules as r
 from .client import ChargerNotConnected, MC3000Client
 from .plug import Plug
+from .shared import ChargerData, StorageBusy, hub_of
 from .archive import CurveArchive
 from .migration import prepare_history, protect_legacy, resistance_dates
 from .const import (
@@ -164,12 +165,13 @@ class MC3000Manager:
         self.entry_id = entry_id
         self.title = title
         self.client: MC3000Client = client_factory(self._on_disconnect)
-        self._store: Store[dict[str, Any]] = storage.shared_store(hass)
+        self.hub = hub_of(hass)  # what all chargers have in common
+        self._store: Store[dict[str, Any]] = self.hub.store
         # file of version 1.x, written only if its move into the common one failed
         self._old_store = storage.shared_store(hass, f"{DOMAIN}.{entry_id}")
-        # the rest of the common file; None: the old file is in use
-        self._others: dict[str, Any] | None = {}
+        self._shared = True  # False: the old file is in use
         self._load_notes: list[str] = []
+        self._aside = 0  # batteries of an old file that could not be taken over
         # Only used to import the old combined file or after a failed migration.
         self._curves_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.{entry_id}.curves"
@@ -179,7 +181,7 @@ class MC3000Manager:
         self._legacy_curves = None
         self._archive = None
         self._curve_task = None
-        self.data: dict[str, Any] = {}
+        self.data: ChargerData | dict[str, Any] = {}
         self.statuses: dict[int, p.SlotStatus] = {}
         self.basic: p.BasicSettings | None = None
         self.version: dict[str, str] = {}
@@ -190,7 +192,7 @@ class MC3000Manager:
         self._start_lock = asyncio.Lock()
         # slots stopped by the user while a start is in progress
         self._cancelled: set[int] = set()
-        self._health_cache: dict[str, dict[str, dict[str, Any]]] = {}
+        self._health_cache = self.hub.health_cache
         self.closed = False
         self._flushed = False  # after the last write on unload nothing may follow
         self._hurry = False
@@ -208,11 +210,14 @@ class MC3000Manager:
         self.diagnostic_events: deque[tuple[float, str, int | None]] = deque(maxlen=10)
         # last start the charger did not carry out, for the diagnostics only
         self.failed_start: dict[str, Any] | None = None
+        self.last_start: dict[str, Any] | None = None  # the last one that worked
         self._start_trace: dict[int, dict[str, Any]] = {}
+        self._reserved: dict[str, tuple[str, int]] = {}  # batteries of the start going on
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
-        self.care = care.Care(self)
+        self._care = care.Care(self)
         self._stopping = False
+        self._running = False
         self._wake = asyncio.Event()
         self._banner_seq = 0
         # error banners mirrored to the HA notifications and phone pushes
@@ -229,42 +234,155 @@ class MC3000Manager:
     # ------------------------------------------------------------ lifecycle
 
     async def async_load(self) -> None:
-        self.device.texts = await self.hass.async_add_executor_job(device.languages)
-        self._health_cache.clear()
-        self._single_result = True
-        stored = await self._load_common()
-        if stored is None:
-            stored = await self._load_old()
-        if self._single_result:
-            state = stored.setdefault("curve_archive", {"index": {}, "pending": {}, "removed": []})
-            self._archive = CurveArchive(self.hass, self._store.key, state, self._save_main)
-        self.data = {
-            "single_result": self._single_result,
-            **({"curve_archive": state} if self._archive else {}),
-            "cells": stored.get("cells", {}),
-            "rules": clean.rules(stored.get("rules")),
-            "settings": clean.settings(stored.get("settings"), DEFAULT_SETTINGS),
+        # Nothing may wait before the lock: Home Assistant sets the entries up
+        # in the order they were added, and the first one's batteries count.
+        async with self.hub.lock:
+            self.device.texts = await self.hass.async_add_executor_job(device.languages)
+            self.hub.detach(self)  # loaded again
+            hub = self.hub = hub_of(self.hass)
+            await hub.settle()
+            if hub.solo not in (None, self):
+                raise StorageBusy("Ein anderes Ladegerät arbeitet noch mit der Datei der Version 1.x")
+            self._store, self._health_cache = hub.store, hub.health_cache
+            self._single_result = True
+            if hub.live:
+                await self._join()
+            else:
+                stored = await self._load_common()
+                if stored is None:
+                    stored = await self._load_old()
+                self._take(stored)
+            if self._shared:
+                hub.attach(self)
+            else:
+                hub.solo = self
+            if "merged" in self._load_notes and len(hub.managers) > 1:
+                try:
+                    await hub.save_now()  # after a crash it would be merged again
+                except HomeAssistantError:
+                    _LOGGER.exception("Die übernommenen Akkus sind noch nicht gespeichert")
+                    hub.save()
+
+    async def _join(self) -> None:
+        """Other chargers are running: use their batteries, add those of an old file."""
+        hub = self.hub
+        known = self.entry_id in hub.moved
+        try:
+            await self.hass.async_add_executor_job(storage.check_readable, Path(self._old_store.path))
+        except (OSError, ValueError, KeyError, TypeError):
+            if not known:
+                raise
+            _LOGGER.warning("Die Datei der Version 1.x ist beschädigt. Sie wird nicht mehr gebraucht.")
+            old = None
+        else:
+            if not known:
+                await self.hass.async_add_executor_job(
+                    protect_legacy, Path(self._old_store.path), Path(self._curves_store.path))
+            old = await self._old_store.async_load()
+        hub.check()
+        if known:
+            if old and hub.moved[self.entry_id] != storage.fingerprint(old):
+                self._load_notes.append("kept")
+                hub.moved[self.entry_id] = storage.fingerprint(old)
+        elif old or await self._curves_store.async_load():
+            old = await self._read_old()
+            if not self._single_result:
+                self._load_notes.clear()
+                raise StorageBusy("Die Akkudaten der Version 1.x konnten nicht vorbereitet werden")
+            aside = len(clean._dict(hub.common.get("damaged")).get("cells") or {})
+            await hub.merge(self.entry_id, self._old_store.key, old)
+            self._load_notes.append("merged")
+            # nothing may come in between: the batteries of the old file are not checked yet
+            self._take(self._whole(hub.devices.get(self.entry_id, {})))
+            hub.refresh()
+            self._aside = len(clean._dict(self.data.get("damaged")).get("cells") or {}) - aside
+            return
+        hub.check()
+        own = hub.devices.get(self.entry_id, {})
+        settings = clean.settings(own.get("settings"), DEFAULT_SETTINGS)
+        self._archive = hub.archive
+        self.data = ChargerData({
+            **self._own_part(own), "sessions": clean.sessions(clean._dict(own.get("sessions"))),
+            "settings": {k: settings[k] for k in storage.DEVICE_SETTINGS},
+        }, hub.common)
+        self._after_load()
+
+    def _whole(self, own: dict[str, Any]) -> dict[str, Any]:
+        common = self.hub.common
+        return {**common, **own, "settings": {**common.get("settings", {}), **own.get("settings", {})}}
+
+    def adopt(self) -> None:
+        """Batteries of a removed charger were added: check them like after loading."""
+        own = self.data.own  # the runs going on stay the same objects
+        self._take(self._whole(own))
+        self.data = ChargerData(own, self.hub.common)
+        for m in self.hub.managers:
+            m.data = ChargerData(m.data.own, self.hub.common)
+        self.hub.refresh()
+        self.hub.save()
+
+    @staticmethod
+    def _own_part(stored: dict[str, Any]) -> dict[str, Any]:
+        return {
             "sessions": stored.get("sessions", {}),
-            # finished runs without battery ID per program (decision 18.12.2026); the
-            # old list of recent unlabeled charges ("unlabeled") is dropped
-            "unlabeled_stats": _stats(stored.get("unlabeled_stats")),
-            "care": clean._dict(stored.get("care")),
-            "reminder_sent": clean._dict(stored.get("reminder_sent")),
-            "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
             "flags": stored.get("flags", []),
             "plug": clean._dict(stored.get("plug")),
             # error notices stay until confirmed in the card (also over restarts)
             "errors": clean.errors(stored.get("errors")),
             # last banner number, so a restart never reuses one (old pushes carry it)
             "error_seq": stored["error_seq"] if type(stored.get("error_seq")) is int else 0,
+        }
+
+    def _after_load(self) -> None:
+        self._banner_seq = max([b.get("id", 0) for b in self.data["errors"]] + [self.data["error_seq"]])
+        switch = self.data["settings"]["plug_switch"]
+        # Only those that run already: of two in the file the first one keeps it.
+        if self.hub.plug_owner(switch, self, loaded=True):
+            # one socket for two chargers: switching off after one run would cut the other
+            for key in ("plug_switch", "plug_power", "plug_energy"):
+                self.data["settings"][key] = ""
+            self.data["settings"]["plug_auto_off"] = False
+            self._load_notes.append("plug")
+
+    def _take(self, stored: dict[str, Any]) -> None:
+        """Check the loaded data and work with them from now on."""
+        self._health_cache.clear()
+        if self._single_result:
+            state = stored.setdefault("curve_archive", {"index": {}, "pending": {}, "removed": []})
+            if self._shared:
+                if self.hub.archive is None or self.hub.archive.state is not state:
+                    self.hub.archive = CurveArchive(self.hass, self._store.key, state, self.hub.save_now)
+                self._archive = self.hub.archive
+            else:
+                self._archive = CurveArchive(self.hass, self._store.key, state, self._save_main)
+        data = {
+            "single_result": self._single_result,
+            **({"curve_archive": state} if self._archive else {}),
+            "cells": stored.get("cells", {}),
+            "rules": clean.rules(stored.get("rules")),
+            "settings": clean.settings(stored.get("settings"), DEFAULT_SETTINGS),
+            # finished runs without battery ID per program (decision 18.12.2026); the
+            # old list of recent unlabeled charges ("unlabeled") is dropped
+            "unlabeled_stats": _stats(stored.get("unlabeled_stats")),
+            "care": clean._dict(stored.get("care")),
+            "reminder_sent": clean._dict(stored.get("reminder_sent")),
+            "types": stored.get("types") or [dict(t) for t in r.DEFAULT_TYPES],
             # batteries and types that could not be used (see clean.py), kept as they were
             **({"damaged": stored["damaged"]} if isinstance(stored.get("damaged"), dict) else {}),
             # former fixed values per battery (F13), kept unused until released
             **({"override_backup": stored["override_backup"]} if stored.get("override_backup") else {}),
         }
-        settings = self.data["settings"]
-        settings["care_intervals"] = care.intervals(settings)
-        self._banner_seq = max([b.get("id", 0) for b in self.data["errors"]] + [self.data["error_seq"]])
+        data["settings"]["care_intervals"] = care.intervals(data["settings"])
+        if self._shared:
+            common = self.hub.common
+            settings = data.pop("settings")
+            common.clear()
+            common.update(data)
+            self.data = ChargerData(self._own_part(stored), common)
+            self.data["settings"] = settings
+        else:
+            self.data = {**data, **self._own_part(stored)}
+        self._after_load()
         good, bad = clean.types(self.data["types"])
         self.data["types"] = good or [dict(t) for t in r.DEFAULT_TYPES]
         if bad:
@@ -309,8 +427,7 @@ class MC3000Manager:
                 await self.hass.async_add_executor_job(storage.check_readable, Path(self._old_store.path))
             except (OSError, ValueError, KeyError, TypeError):
                 _LOGGER.warning("Die Datei der Version 1.x ist beschädigt. Sie wird nicht mehr gebraucht.")
-                stored, self._others = storage.unwrap(shared, self.entry_id)
-                return stored
+                return self._unwrap(shared)
         else:
             # before Home Assistant reads the old file: it puts a damaged one aside
             await self.hass.async_add_executor_job(
@@ -327,11 +444,15 @@ class MC3000Manager:
             # the common list must not lose the batteries of the others.
             self._load_notes.append("kept")
             shared["moved"] = {**moved, self.entry_id: storage.fingerprint(old)}
-        stored, self._others = storage.unwrap(shared, self.entry_id)
+        return self._unwrap(shared)
+
+    def _unwrap(self, shared: dict[str, Any]) -> dict[str, Any]:
+        stored, others = storage.unwrap(shared, self.entry_id)
+        self.hub.devices, self.hub.moved = others["devices"], others["moved"]
         return stored
 
-    async def _load_old(self) -> dict[str, Any]:
-        """Data of version 1.x, taken over into the common file if possible."""
+    async def _read_old(self) -> dict[str, Any]:
+        """File of version 1.x with its curves in single files."""
         stored = await self._old_store.async_load() or {}
         state = stored.get("curve_archive")
         if state is None:
@@ -373,6 +494,12 @@ class MC3000Manager:
                             _LOGGER.warning("Alte Kurvendatei konnte nicht entfernt werden.")
         if self._single_result:
             stored["curve_archive"] = state
+        return stored
+
+    async def _load_old(self) -> dict[str, Any]:
+        """Data of version 1.x, taken over into the common file if possible."""
+        stored = await self._read_old()
+        if self._single_result:
             try:
                 shared = await self._store.async_load()
                 again = shared is not None and self.entry_id in clean._dict(shared.get("moved"))
@@ -385,19 +512,20 @@ class MC3000Manager:
                     self._load_notes.append("again")
                 elif shared is not None:
                     self._load_notes.append("merged")
-                stored, self._others = storage.unwrap(payload, self.entry_id)
-                return stored
+                return self._unwrap(payload)
         self._store = self._old_store
-        self._others = None
+        self._shared = False
         return stored
 
     @property
     def uses_shared_storage(self) -> bool:
-        return self._others is not None
+        return self._shared
 
     def _tell_load_notes(self) -> None:
         texts = {
-            "merged": self.t("Die Akkus dieses Ladegeräts sind jetzt in der gemeinsamen Akkuliste. Für alle Akkus gelten die gemeinsamen Regeln und Programme. Prüfe vor dem nächsten Laden Ladeströme und Spannungsgrenzen unter „Programme & Regeln“."),  # noqa: E501
+            "plug": self.t("„{name}“ hatte dieselbe Steckdose wie ein anderes Ladegerät. Sie wurde dort entfernt, sonst würde das Ausschalten auch das andere Ladegerät treffen. Ordne unter „Einstellungen“ eine eigene Steckdose zu.", name=self.name),  # noqa: E501
+            "merged": self.t("Die Akkus von „{name}“ sind jetzt in der gemeinsamen Akkuliste. Für alle Akkus gelten die gemeinsamen Regeln und Programme. Prüfe vor dem nächsten Laden Ladeströme und Spannungsgrenzen unter „Programme & Regeln“.", name=self.name)
+            + (" " + (self.t("Ein Akku wurde nicht übernommen, zum Beispiel wegen doppelter Nummer. Der Tab „Akkus“ zeigt ihn.") if self._aside == 1 else self.t("{n} Akkus wurden nicht übernommen, zum Beispiel wegen doppelter Nummern. Der Tab „Akkus“ zeigt sie.", n=self._aside)) if self._aside > 0 else ""),  # noqa: E501
             "kept": self.t("Zwischenzeitlich lief eine Version vor 2.0. Bei mehreren Ladegeräten gelten weiter die Akkudaten aus 2.0. Ladungen und Tests aus der älteren Version sind nicht enthalten."),  # noqa: E501
             "failed": self.t("Die Akkudaten konnten nicht in den gemeinsamen Speicher umziehen. Die Integration arbeitet mit der bisherigen Datei weiter und versucht es beim nächsten Start erneut. Prüfe den freien Speicherplatz."),  # noqa: E501
             "again": self.t("Zwischenzeitlich lief eine Version vor 2.0 und hat Akkudaten geändert. Es gelten jetzt die Daten aus dieser Version. Ladungen und Tests, die du vorher mit 2.0 erfasst hast, fehlen. Brauchst du sie zurück, spiele ein Home-Assistant-Backup aus dieser Zeit ein."),  # noqa: E501
@@ -492,11 +620,14 @@ class MC3000Manager:
     def _save(self) -> None:
         if self._flushed:
             return  # unloaded: a new instance owns the file now
-        self._store.async_delay_save(self._payload, 2)
+        if self._shared:
+            self.hub.save(self)
+        else:
+            self._store.async_delay_save(self._payload, 2)
 
     def _payload(self) -> dict[str, Any]:
-        if self._others is not None:
-            return storage.wrap(self.data, self.entry_id, self._others)
+        if self._shared:
+            return self.hub.payload()
         return self.data | {"sessions": {str(k): v for k, v in self.data["sessions"].items()}}
 
     async def async_start(self) -> None:
@@ -513,8 +644,31 @@ class MC3000Manager:
         self._task = self.hass.async_create_background_task(
             self._run(), f"{DOMAIN}_poll_{self.entry_id}"
         )
-        self.care.start()
+        self._running = True
+        if self.hub.leader in (None, self):
+            self._care.start()
         self._start_error_sync()
+
+    @property
+    def care(self) -> care.Care:
+        """Reminders are common, the first charger looks after them."""
+        return (self.hub.leader or self)._care
+
+    def lead(self) -> None:
+        """The charger that looked after the reminders is gone."""
+        if self._running and not self.closed:
+            self._care.start()
+
+    @property
+    def name(self) -> str:
+        return self.hub.names().get(self.entry_id, self.title)
+
+    @property
+    def is_one_of_many(self) -> bool:
+        return len(self.hub.names()) > 1
+
+    def detach(self) -> None:
+        self.hub.detach(self)
 
     async def async_stop(self) -> None:
         self._stopping = True
@@ -527,7 +681,7 @@ class MC3000Manager:
             unsub()
         self._error_unsubs.clear()
         self._wake.set()
-        self.care.stop()
+        self._care.stop()
         self.device.clear()
         if self.predictor.task:
             self.predictor.task.cancel()
@@ -539,10 +693,12 @@ class MC3000Manager:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         await self.client.disconnect()
-        try:
-            await self.flush()
-        finally:
-            self._flushed = True
+        async with self.hub.lock:
+            try:
+                await self.flush()
+            finally:
+                self._flushed = True
+                self.detach()
 
     @callback
     def wake(self) -> None:
@@ -552,6 +708,11 @@ class MC3000Manager:
 
     @callback
     def notify(self) -> None:
+        self._notify_listeners()
+
+    @callback
+    def push(self) -> None:
+        """Something changed at another charger."""
         self._notify_listeners()
 
     def _overlap_warning(self, slot: int, model: r.BatteryModel, cell: str | None) -> str | None:
@@ -692,6 +853,9 @@ class MC3000Manager:
     async def _save_main(self):
         if self._flushed:
             return  # unloaded: a new instance owns the file now
+        if self._shared:
+            await self.hub.save_now()
+            return
         payload = deepcopy(self._payload())
         await self._store.async_save(payload)
         # Read through a fresh Store, not a pending delayed save in memory.
@@ -741,8 +905,8 @@ class MC3000Manager:
 
     @callback
     def _notify_listeners(self) -> None:
-        if (care_ := getattr(self, "care", None)) is not None:
-            care_.changed()
+        if self._running:
+            self.care.changed()
         for cb in list(self._listeners):
             try:
                 cb()
@@ -893,6 +1057,10 @@ class MC3000Manager:
             if s.get("cell")
         }
 
+    def busy_cells(self) -> dict[str, int]:
+        """Like active_cells, for all chargers."""
+        return {code: slot for code, (_, slot) in self.hub.busy(apart=self).items()} | self.active_cells()
+
     @staticmethod
     def _track_discharge(sess: dict[str, Any], st: p.SlotStatus, now: float, gap: float) -> None:
         """Test, cycle and break-in: keep the amount of the last full discharge.
@@ -955,6 +1123,19 @@ class MC3000Manager:
                 sess.pop("unverified")
                 sess.pop("late_reads", None)
                 self._save()
+        # Only with the number that was sent: a program started by hand at the
+        # charger meanwhile is not ours to stop. Without it the run is from
+        # 2.0.0b2 or older, which sent the plain number for NiZn as well.
+        mode = (sess.get("params") or {}).get("mode")
+        same = st.mode_code == sess.get("mode_code", mode) if st.mode_code is not None else st.mode == mode
+        wrong = mode is not None and same and p.wrong_direction(mode, st.status)
+        if wrong and not self._start_lock.locked():
+            if sess.get("wrong_way"):  # twice in a row: no stray reading
+                self._stop_mismatch(slot, sess, wrong)
+                return
+            sess["wrong_way"] = True
+        else:
+            sess.pop("wrong_way", None)
         if not sess.get("seen_working") and not st.is_working:
             # Not running yet: an error or DONE now is the previous run's
             # status. Verification after START decides; drop a session
@@ -1030,6 +1211,8 @@ class MC3000Manager:
         lo, hi = r.chemistry_of(model).running_window
         if st.chem != params.get("chem", st.chem) or st.mode != params.get("mode", st.mode):
             return "Lader hat das Programm nicht übernommen", True
+        if wrong := p.wrong_direction(params.get("mode", st.mode), st.status):
+            return wrong, True
         discharging = st.status == p.STATUS_DISCHARGE
         # a discharge may rightly end below the window of a charge
         if st.voltage_mv > hi or (st.voltage_mv < lo and not discharging):
@@ -1095,7 +1278,8 @@ class MC3000Manager:
             runs = self._legacy_curves.setdefault(code, {}).setdefault(kind, [])
             runs.append(run)
             del runs[:-2]
-        self.predictor.invalidate(cell["model"])
+        for m in self.hub.managers or [self]:
+            m.predictor.invalidate(cell["model"])
         self._queue_curves()
 
     def forecast(self, slot: int) -> dict[str, Any] | None:
@@ -1414,7 +1598,8 @@ class MC3000Manager:
             from homeassistant.components import persistent_notification
 
             persistent_notification.async_create(
-                self.hass, self.t.msg(b["text"]), title=self.t("SkyRC MC3000: Fehler"),
+                self.hass, self.t.msg(b["text"]),
+                title=self.t("{name}: Fehler", name=self.name) if self.is_one_of_many else self.t("SkyRC MC3000: Fehler"),
                 notification_id=self._error_tag(b["id"]),
             )
         except Exception:  # noqa: BLE001 - the banner stays the source
@@ -1536,6 +1721,8 @@ class MC3000Manager:
         url = self.data["settings"].get("notify_url") or "/mc3000"
         # texts are German in the code; pushes follow the system language
         title, message = self.t.msg(title), self.t.msg(message)
+        if urgent and self.is_one_of_many:
+            title = f"{self.name} · {title}"  # reminders concern no single charger
         if i18n.is_command(message):
             message += "."  # a battery type of that name must not control the phone
         hint = self.t.msg(hint) if hint else hint
@@ -1592,6 +1779,7 @@ class MC3000Manager:
             self.active_cells(),
             self.data["rules"],
         )
+        elsewhere = self.hub.busy(apart=self)
         # a slot with a session (running, or a stop still pending) is busy
         for pl in plans:
             m = r.MODELS.get(pl.model) if pl.model else None
@@ -1610,6 +1798,12 @@ class MC3000Manager:
                 warn = self._overlap_warning(pl.slot, m, pl.cell)
                 if warn:
                     pl.warnings.insert(0, warn)
+            if pl.ok and pl.cell and (used := elsewhere.get(pl.cell)):
+                # decision 23.12.2026: never the same battery in two chargers
+                pl.ok = False
+                pl.params = None
+                pl.reason = f"{pl.cell} läuft schon in {self.hub.name_of(used[0])}, Schacht {used[1] + 1}"
+                continue
             sess = self.data["sessions"].get(pl.slot)
             if pl.ok and sess is not None:
                 pl.ok = False
@@ -1641,6 +1835,11 @@ class MC3000Manager:
                 try:
                     return await self._start(requests, action, extra)
                 finally:
+                    for code, mark in self._reserved.items():
+                        # loaded again meanwhile, the battery may be reserved anew
+                        if self.hub.starting.get(code) is mark:
+                            del self.hub.starting[code]
+                    self._reserved = {}
                     self._cancelled.clear()
                     self._start_trace.clear()
         finally:
@@ -1651,6 +1850,9 @@ class MC3000Manager:
         self, requests: list[dict[str, Any]], action: str, extra: dict[str, Any] | None
     ) -> list[dict[str, Any]]:
         plans = self.plan(requests, action)
+        # taken from here on, a start at another charger must not slip in between
+        self._reserved = {pl.cell: (self.entry_id, pl.slot) for pl in plans if pl.ok and pl.cell}
+        self.hub.starting.update(self._reserved)
         test_factors = {k: self.data["rules"][k] for k in ("capacity_cut_factor", "time_limit_factor")} if action in (r.ACTION_TEST, *r.MEASURING_ACTIONS) else None
         results: list[dict[str, Any]] = []
         started_mask = 0
@@ -1664,7 +1866,9 @@ class MC3000Manager:
                 continue
             trace = self._start_trace[pl.slot] = {
                 "time": time.time(), "slot": pl.slot + 1, "action": action, "model": pl.model,
-                "params": pl.params.to_dict(), "acknowledged": False, "started": None, "readings": [],
+                # with the number of the program as it is sent
+                "params": {**pl.params.to_dict(), "mode_code": p.mode_code(pl.params.chem, pl.params.mode)},
+                "acknowledged": False, "started": None, "readings": [],
                 "start_acknowledged": False, "unanswered": 0,
                 "before": self._reading(self.statuses.get(pl.slot)),
             }
@@ -1701,6 +1905,7 @@ class MC3000Manager:
                 "started": time.time(),
                 "unverified": True,  # until the live values were compared
                 "params": pl.params.to_dict(),
+                "mode_code": p.mode_code(pl.params.chem, pl.params.mode),
                 **({"test_factors": test_factors} if test_factors else {}),
                 "energy_start": self.plug.energy_wh(),
                 "energy_shared": bool(self.data["sessions"]),
@@ -1775,6 +1980,7 @@ class MC3000Manager:
                 await self._abort_start(slot, res, "Schacht ist nicht angelaufen")
 
     async def _verify_loop(self, pending: set[int], by_slot: dict, power_limited: bool) -> None:
+        turned: set[int] = set()  # slots that did the opposite in the last reading
         for attempt in range(VERIFY_TRIES):
             await asyncio.sleep(VERIFY_INTERVAL_S)
             last_try = attempt == VERIFY_TRIES - 1
@@ -1829,8 +2035,16 @@ class MC3000Manager:
                         reason = "Schacht ist nicht angelaufen"
                 elif st.is_working:
                     lo, hi = r.chemistry_of(model).running_window
+                    wrong = p.wrong_direction(pl.params.mode, st.status)
+                    if not wrong:
+                        turned.discard(slot)
                     if st.chem != int(pl.params.chem) or st.mode != int(pl.params.mode):
                         reason = "Lader hat das Programm nicht übernommen"
+                    elif wrong:
+                        if slot not in turned and not last_try:
+                            turned.add(slot)  # look again: may be a stray reading
+                            continue
+                        reason = wrong
                     elif not lo <= st.voltage_mv <= hi:
                         reason = r.voltage_reason(st.voltage_mv, model)
                     else:
@@ -1858,6 +2072,7 @@ class MC3000Manager:
                 if reason:
                     await self._abort_start(slot, res, reason)
                     continue
+                self._note_start(slot)
                 sess = self.data["sessions"].get(slot)
                 if sess is not None:
                     sess.pop("unverified", None)
@@ -1876,7 +2091,7 @@ class MC3000Manager:
 
     @staticmethod
     def _reading(st: p.SlotStatus | None) -> dict[str, Any] | None:
-        fields = ("status", "chem", "mode", "count", "time_s", "voltage_mv", "current_ma", "capacity_mah")
+        fields = ("status", "chem", "mode", "mode_code", "count", "time_s", "voltage_mv", "current_ma", "capacity_mah")
         return {k: getattr(st, k) for k in fields} if st else None
 
     def _trace_reading(self, slot: int, st: p.SlotStatus) -> None:
@@ -1885,6 +2100,11 @@ class MC3000Manager:
                 "after_s": round(time.time() - (trace["started"] or trace["time"]), 1),
                 **self._reading(st),
             })
+
+    def _note_start(self, slot: int) -> None:
+        """Keep the last start that worked for the diagnostics, too."""
+        if trace := self._start_trace.pop(slot, None):
+            self.last_start = {k: v for k, v in trace.items() if k != "model"}
 
     def _note_failed_start(self, slot: int, reason: str) -> None:
         """Keep the last failed start for the diagnostics, without own names.
@@ -2154,7 +2374,7 @@ class MC3000Manager:
 
     def delete_cells(self, codes: list[str]) -> list[str]:
         """Delete cells. Refuses cells that are running right now."""
-        active = self.active_cells()
+        active = self.busy_cells()
         wanted = [c if c in self.data["cells"] else r.canonical(c) for c in codes]
         missing = [c for c in wanted if c not in self.data["cells"]]
         if missing:
@@ -2168,7 +2388,8 @@ class MC3000Manager:
                 self.data["reminder_sent"].pop(f"{kind}:{c}", None)
                 self.data["care"].get("later", {}).pop(f"{kind}:{c}", None)
             self._health_cache.pop(removed["model"], None)
-            self.predictor.invalidate(removed["model"])
+            for m in self.hub.managers or [self]:
+                m.predictor.invalidate(removed["model"])
             if self._archive:
                 self._archive.discard(c)
             else:
@@ -2277,7 +2498,7 @@ class MC3000Manager:
         from homeassistant.helpers import entity_registry as er
 
         ent = er.async_get(self.hass).async_get(entity_id)
-        return ent is not None and ent.config_entry_id == self.entry_id
+        return ent is not None and ent.platform == DOMAIN
 
     def save_config(self, rules: dict[str, Any] | None, settings: dict[str, Any] | None) -> None:
         if rules:
@@ -2314,6 +2535,9 @@ class MC3000Manager:
                         raise ValueError(f"{k}: {ENTITY_SETTINGS[k]}.… erwartet")
                     if v and self._own_entity(v):
                         raise ValueError(f"{v} gehört zu dieser Integration und kann nicht die Steckdose sein")
+                    if k == "plug_switch" and (owner := self.hub.plug_owner(v, self)):
+                        # switching off after one run would cut the other charger
+                        raise ValueError(f"{v} gehört schon zu „{self.hub.name_of(owner)}“. Jedes Ladegerät braucht eine eigene Steckdose.")
                     new[k] = v
                 elif k == "chemistries":
                     if not isinstance(v, list) or not all(x in r.CHEMISTRIES for x in v):
@@ -2345,7 +2569,8 @@ class MC3000Manager:
                     if not lo <= val <= hi:
                         raise ValueError(f"{k}: {val} liegt nicht zwischen {lo} und {hi}")
                     new[k] = val
-        if settings and self.plug.locked and new.get("plug_switch") != self.plug.switch:
+        # without a plug it could never be unlocked, so one may be assigned then
+        if settings and self.plug.locked and self.plug.switch and new.get("plug_switch") != self.plug.switch:
             raise ValueError("Steckdose erst nach Entriegeln des Not-Aus wechseln.")
         # assign only after both parts passed the checks
         if rules:
@@ -2427,7 +2652,7 @@ class MC3000Manager:
     def reminders(self) -> list[dict[str, Any]]:
         now = time.time()
         out: list[dict[str, Any]] = []
-        active = self.active_cells()
+        active = self.busy_cells()
         for code, c in sorted(self.data["cells"].items()):
             if code in active:
                 continue
@@ -2479,7 +2704,11 @@ class MC3000Manager:
                     "nominal_mah": int(params.get("capacity_mah", 0) / self.data["rules"]["capacity_cut_factor"]) if params else None,
                 }
             slots.append({"slot": slot, "status": d, "session": sv})
+        chargers = self.hub.overview()
         return {
+            "entry_id": self.entry_id,
+            "chargers": chargers,
+            "name": self.name if chargers else None,
             "connected": self.connected,
             "error": self.last_error,
             "version": self.version,

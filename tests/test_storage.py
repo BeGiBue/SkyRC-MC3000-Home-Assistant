@@ -10,6 +10,7 @@ from custom_components.skyrc_mc3000 import storage
 from custom_components.skyrc_mc3000.archive import CurveArchive
 from custom_components.skyrc_mc3000.const import DOMAIN
 from custom_components.skyrc_mc3000.manager import MC3000Manager
+from custom_components.skyrc_mc3000.shared import HUB
 
 from .test_integration import _custom, setup  # noqa: F401 (fixtures)
 
@@ -38,7 +39,10 @@ def _put(hass_storage, key, data):
     hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": deepcopy(data)}
 
 
-async def _load(hass, entry="one"):
+async def _load(hass, entry="one", beside=False):
+    """Like after a restart of Home Assistant; beside: while others are running."""
+    if not beside:
+        hass.data.pop(HUB, None)
     mgr = MC3000Manager(hass, entry, lambda cb: None)
     await mgr.async_load()
     return mgr
@@ -319,7 +323,7 @@ async def test_removing_a_charger_whose_move_failed_keeps_its_batteries(hass, se
 
 
 async def test_removing_an_unused_second_entry(hass, setup, hass_storage):
-    """The running charger owns the common file, nothing may write past it."""
+    """Its batteries stay (decision 23.12.2026), taken over by the running charger."""
     from homeassistant.config_entries import ConfigEntryDisabler
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -329,7 +333,7 @@ async def test_removing_an_unused_second_entry(hass, setup, hass_storage):
     _put(hass_storage, f"{DOMAIN}.{entry.entry_id}", _old({"AA05": _cell()}))
     assert await hass.config_entries.async_remove(entry.entry_id)
     assert await hass.config_entries.async_reload(setup.entry_id)
-    assert set(setup.runtime_data.data["cells"]) == {"AA01"}
+    assert set(setup.runtime_data.data["cells"]) == {"AA01", "AA05"}
     assert f"{DOMAIN}.{entry.entry_id}" in hass_storage  # not lost either
 
 

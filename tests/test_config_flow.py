@@ -35,18 +35,24 @@ async def test_manual_address(hass: HomeAssistant):
     assert res["data"] == {"address": "AA:BB:CC:DD:EE:FF"}
 
 
-async def test_single_charger(hass):
+async def test_several_chargers_can_be_added(hass):
+    """Each one once, every further one with a name of its own."""
     flow = hass.config_entries.flow
     with patch("custom_components.skyrc_mc3000.config_flow.async_discovered_service_info", return_value=[]), \
-         patch("homeassistant.components.bluetooth.async_request_active_scan", AsyncMock(), create=True):
-        first, second = [
-            await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-            for _ in range(2)
-        ]
-        res = await flow.async_configure(first["flow_id"], {"address": "AA:BB:CC:DD:EE:01"})
-        assert res["type"] is FlowResultType.CREATE_ENTRY
-        assert second["flow_id"] not in {f["flow_id"] for f in flow.async_progress()}
-        for source in (config_entries.SOURCE_USER, config_entries.SOURCE_BLUETOOTH):
-            res = await flow.async_init(DOMAIN, context={"source": source})
-            assert res["reason"] == "single_instance_allowed"
-        assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+         patch("homeassistant.components.bluetooth.async_request_active_scan", AsyncMock(), create=True), \
+         patch("custom_components.skyrc_mc3000.async_setup_entry", return_value=True):
+        titles = []
+        for number in (1, 2, 3):
+            res = await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+            fields = {str(k): k for k in res["data_schema"].schema}
+            assert ("name" in fields) is (number > 1)
+            data = {"address": f"AA:BB:CC:DD:EE:0{number}"}
+            if number == 3:
+                data["name"] = "  Keller "
+            res = await flow.async_configure(res["flow_id"], data)
+            assert res["type"] is FlowResultType.CREATE_ENTRY
+            titles.append(res["title"])
+        assert titles == ["SkyRC MC3000", "SkyRC MC3000 2", "Keller"]
+        res = await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        res = await flow.async_configure(res["flow_id"], {"address": "AA:BB:CC:DD:EE:02"})
+        assert res["reason"] == "already_configured"

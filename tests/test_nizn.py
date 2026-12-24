@@ -1,5 +1,7 @@
 """NiZn programs (public issue #6)."""
+from dataclasses import replace
 import json
+from time import time as mgr_time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -14,7 +16,6 @@ from .test_integration import _custom, _poll, setup  # noqa: F401 (fixtures)
 
 @pytest.mark.parametrize("name", list(r.CHEM_BY_NAME))
 def test_keep_voltage(name):
-    """The charger can ignore a profile with 0 in this field."""
     key, chem = r.CHEM_BY_NAME[name]
     c = r.CHEMISTRIES[key]
     model = r.BatteryModel(key="x", label="x", family=c.family, chem=chem, default_mah=1600, chemistry=key)
@@ -23,8 +24,130 @@ def test_keep_voltage(name):
         keep = int.from_bytes(raw[24:26], "big")
         if name == "nizn":
             assert keep == 1200
-        else:  # RAM is unchanged, nobody reported a problem with it
+        else:
             assert keep == 0 if name == "ram" else keep > 0
+
+
+@pytest.mark.parametrize("name", list(r.CHEM_BY_NAME))
+def test_program_numbers(name):
+    """NiZn has no break-in, the charger counts the later programs one less (#6)."""
+    key, chem = r.CHEM_BY_NAME[name]
+    c = r.CHEMISTRIES[key]
+    model = r.BatteryModel(key="x", label="x", family=c.family, chem=chem, default_mah=1600, chemistry=key)
+    for action in c.actions:
+        params = r.compute_params(model, 1600, action)
+        raw = p.build_profile(1, params)
+        assert raw[3] == chem
+        want = {p.Mode.DISCHARGE: 2, p.Mode.CYCLE: 3} if name == "nizn" else {}
+        assert raw[4] == want.get(params.mode, params.mode)
+        # the answer of the charger means the same program again
+        frame = bytes([p.HEADER, p.Op.STATUS, 0, raw[3], raw[4], 0, 1]) + bytes(13)
+        st = p.parse_status(frame)
+        assert (st.chem, st.mode, st.mode_code) == (chem, params.mode, raw[4])
+
+
+def test_nizn_never_gets_the_number_of_a_missing_program():
+    model = r.BatteryModel(key="x", label="x", family=r.FAMILY_LI, chem=p.Chem.NIZN, default_mah=1600, chemistry="nizn")
+    params = r.compute_params(model, 1600, "charge")
+    params.mode = p.Mode.STORAGE
+    with pytest.raises(ValueError):
+        p.build_profile(1, params)
+
+
+@pytest.mark.parametrize(("action", "status", "text"), [
+    ("discharge", p.STATUS_CHARGE, "Lader lädt, statt zu entladen"),
+    ("charge", p.STATUS_DISCHARGE, "Lader entlädt, statt zu laden"),
+])
+async def test_opposite_of_the_program_is_stopped(hass, setup, action, status, text):  # noqa: F811
+    """At the start and later on, whatever number the charger reports."""
+    mgr, fake = setup.runtime_data, FakeClient.instances[-1]
+    mgr.save_cell("AA01", {})
+    await _poll(hass, setup)
+    start = fake.start
+    request = [{"slot": 0, "cell": "AA01"}]
+
+    async def opposite(mask):
+        await start(mask)
+        fake.slots[0].status = status
+
+    fake.start = opposite
+    res = (await mgr.start(request, action))[0]
+    assert not res["ok"] and res["reason"] == f"{text}. Gestoppt."
+    assert not mgr.data["sessions"] and fake.slots[0].status == p.STATUS_STANDBY
+    # a single stray reading at the start does not matter
+    read, right = fake.get_status, {"charge": p.STATUS_CHARGE, "discharge": p.STATUS_DISCHARGE}[action]
+
+    async def once(slot):
+        got = await read(slot)
+        if slot == 0 and got.status == status:
+            fake.slots[0].status = right
+        return got
+
+    fake.get_status = once
+    assert (await mgr.start(request, action))[0]["ok"]
+    fake.start, fake.get_status = start, read
+    right = fake.slots[0].status
+    for now in (status, right, status, right):  # single stray readings
+        mgr._track(0, None, replace(fake.slots[0], status=now))
+    assert not mgr.data["sessions"][0].get("stop_pending") and not mgr.data["errors"]
+    fake.slots[0].status = status
+    for _ in range(4):
+        await _poll(hass, setup)
+    assert text in mgr.data["errors"][-1]["text"]
+    assert fake.slots[0].status == p.STATUS_STANDBY and mgr.data["cells"]["AA01"]["history"][-1]["result"] == "stopped"
+
+
+async def test_program_started_by_hand_is_left_alone(hass, setup):  # noqa: F811
+    mgr, fake = setup.runtime_data, FakeClient.instances[-1]
+    mgr.save_cell("AA01", {})
+    await _poll(hass, setup)
+    assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
+    fake.slots[0].status, fake.slots[0].mode = p.STATUS_DISCHARGE, p.Mode.DISCHARGE
+    for _ in range(3):
+        await _poll(hass, setup)
+    assert fake.slots[0].status == p.STATUS_DISCHARGE and not mgr.data["errors"]
+
+
+async def test_nizn_cycle_started_by_hand_is_left_alone(hass, setup):  # noqa: F811
+    """It has the number that 2.0.0b2 sent for a discharge."""
+    mgr = setup.runtime_data
+    model = r.BatteryModel(key="x", label="x", family=r.FAMILY_LI, chem=p.Chem.NIZN, default_mah=1600, chemistry="nizn")
+    params = r.compute_params(model, 1600, "discharge").to_dict()
+    st = p.SlotStatus(0, p.Chem.NIZN, p.Mode.CYCLE, 0, p.STATUS_CHARGE, 60, 1700, 800, 10, 24, None, 0, 3)
+    with patch.dict(r.MODELS, {"x": model}):
+        for code, stopped in ((2, False), (None, True)):
+            sess = {"cell": None, "model": "x", "action": "discharge", "started": mgr_time(), "params": params,
+                    "seen_working": True, **({"mode_code": code} if code else {})}
+            mgr.data["sessions"][0] = sess
+            for _ in range(3):
+                mgr._track(0, None, st)
+            assert bool(sess.get("stop_pending")) is stopped
+        mgr.data["sessions"].clear()
+
+
+async def test_running_nizn_discharge_of_beta_2_is_stopped(hass, setup):  # noqa: F811
+    """Confirmed before the update, in fact it is a cycle."""
+    mgr, fake = setup.runtime_data, FakeClient.instances[-1]
+    model = r.BatteryModel(key="x", label="x", family=r.FAMILY_LI, chem=p.Chem.NIZN, default_mah=1600, chemistry="nizn")
+    params = r.compute_params(model, 1600, "discharge").to_dict()
+    with patch.dict(r.MODELS, {"x": model}):
+        mgr.data["sessions"][0] = {"cell": None, "model": "x", "action": "discharge", "started": mgr_time(), "params": params, "seen_working": True}
+        st = fake.slots[0]
+        st.chem, st.mode, st.mode_code, st.status, st.voltage_mv, st.current_ma = p.Chem.NIZN, p.Mode.CYCLE, 3, p.STATUS_CHARGE, 1700, 800
+        for _ in range(4):
+            await _poll(hass, setup)
+        assert st.status == p.STATUS_STANDBY and "statt zu entladen" in mgr.data["errors"][-1]["text"]
+
+
+async def test_nizn_run_with_the_old_number_is_stopped(hass, setup):  # noqa: F811
+    """Started as "Entladen" before the update, the charger runs a cycle."""
+    model = r.BatteryModel(key="x", label="x", family=r.FAMILY_LI, chem=p.Chem.NIZN, default_mah=1600, chemistry="nizn")
+    params = r.compute_params(model, 1600, "discharge")
+    raw = bytes([p.HEADER, p.Op.STATUS, 0, p.Chem.NIZN, 3, 0, p.STATUS_CHARGE, 0, 9, 6, 164, 1, 44]) + bytes(7)
+    st = p.parse_status(raw)
+    with patch.dict(r.MODELS, {"x": model}):
+        sess = {"params": params.to_dict(), "model": "x", "action": "discharge"}
+        assert setup.runtime_data._late_check(sess, st) == ("Lader hat das Programm nicht übernommen", True)
 
 
 @pytest.mark.parametrize("name", ["liion", "lihv", "lifepo4", "lto", "naion"])
@@ -63,7 +186,7 @@ async def test_failed_start_in_diagnostics(hass, setup):  # noqa: F811
     assert failed["time"]
     assert (failed["slot"], failed["program"], failed["reason"]) == (1, "test", "Schacht ist nicht angelaufen")
     assert failed["program_acknowledged"] is True
-    assert failed["sent"] == fake.written[0].to_dict()
+    assert failed["sent"] == {**fake.written[0].to_dict(), "mode_code": 1}
     assert failed["start_acknowledged"] is False and failed["unanswered_reads"] == 0
     assert failed["before"]["voltage_mv"] == 1280 and failed["before"]["status"] == p.STATUS_STANDBY
     assert len(failed["readings"]) > 1
@@ -76,6 +199,12 @@ async def test_failed_start_in_diagnostics(hass, setup):  # noqa: F811
     assert (await mgr.start([{"slot": 0, "cell": "AA01"}], "charge"))[0]["ok"]
     assert (await _failed(hass, setup))[0] == failed
     assert mgr._start_trace == {}
+    good = (await async_get_config_entry_diagnostics(hass, setup))["since_setup"]["last_successful_start"]
+    assert good["program"] == "charge" and "reason" not in good and "model" not in good
+    assert good["sent"]["mode_code"] == 0 and good["readings"][-1]["status"] == p.STATUS_CHARGE
+    text = json.dumps(good)
+    for secret in ("AA01", "Personal note", setup.unique_id, setup.entry_id):
+        assert secret not in text
 
 
 async def test_failed_start_hides_own_names_and_addresses(hass, setup):  # noqa: F811

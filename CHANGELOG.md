@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0b3
+
+- Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)
+- Mehrere Ladegeräte: gemeinsame Akkuliste, Programme, Regeln und Erinnerungen, Umschalter oben in den Tabs „Lader“ und „Einstellungen“
+- Name, smarte Steckdose und Geräteeinstellungen je Ladegerät, Nachrichten nennen das Ladegerät
+- Ein Akku lässt sich nicht in zwei Ladegeräten zugleich starten
+- Weitere Ladegeräte, die bisher pausiert waren, starten nach dem Update. Ihre Akkus kommen in die gemeinsame Liste, bei doppelten Nummern gilt der zuerst eingerichtete Eintrag
+- Dashboard-Karte je Ladegerät
+- NiZn: andere Programmnummern für Kapazitätstest, „Zyklus“ und „Entladen“ zum Ausprobieren, bitte Rückmeldung (#6)
+- Lädt der Lader bei „Entladen“ oder entlädt er beim Laden, wird der Vorgang gestoppt und gemeldet
+- Diagnosedatei: auch der letzte erfolgreiche Start und die gesendete Programmnummer
+- **Eigene Automationen anpassen**, sobald ein zweites Ladegerät eingerichtet ist: „Laden starten“ und „Stoppen“ brauchen dann die Geräteauswahl
+- **Mehrere Ladegeräte sind eine Betafunktion.** Bitte [meldet uns](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues), wie es läuft
+
 ## 2.0.0b2
 
 - Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)

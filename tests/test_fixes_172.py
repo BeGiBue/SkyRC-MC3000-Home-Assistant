@@ -209,7 +209,8 @@ async def test_valid_store_passes_unchanged(hass, setup):
                                      history=[{"ts": 1}], cycles=3)
     before = deepcopy(mgr.data["cells"])
     assert clean.cells(deepcopy(before)) == (before, {})
-    assert clean.settings(mgr.data["settings"], manager_module.DEFAULT_SETTINGS) == mgr.data["settings"]
+    settings = dict(mgr.data["settings"])
+    assert clean.settings(settings, manager_module.DEFAULT_SETTINGS) == settings
     assert clean.rules(mgr.data["rules"]) == mgr.data["rules"]
     assert clean.types(mgr.data["types"]) == (mgr.data["types"], [])
 
@@ -318,7 +319,8 @@ async def test_late_check(hass, setup):
     assert "3000 mA statt 700 mA" in _late(mgr, _st(charge, 1400, 3000))[0]
     assert "passt nicht" in _late(mgr, _st(charge, 3600, 700))[0]
     assert "passt nicht" in _late(mgr, _st(charge, 300, 700))[0]
-    assert _late(mgr, _st(discharge, 780, 400)) == (None, True)  # low end of a discharge
+    assert _late(mgr, _st(discharge, 780, 400, mode=1), params={"chem": 6, "mode": 1, "charge_ma": 700, "discharge_ma": 400}) == (None, True)  # low end of a discharge
+    assert _late(mgr, _st(discharge, 1300, 400)) == ("Lader entlädt, statt zu laden", True)
     assert "Programm" in _late(mgr, _st(charge, 1400, 700, mode=3))[0]
     assert "Programm" in _late(mgr, _st(charge, 1400, 700, chem=0))[0]
 

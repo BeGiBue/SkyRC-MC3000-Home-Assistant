@@ -88,6 +88,7 @@ async def test_switch_and_restore(hass, hass_storage, tmp_path, monkeypatch, fai
     import json
     from homeassistant.helpers.storage import Store
     from custom_components.skyrc_mc3000.manager import MC3000Manager
+    from custom_components.skyrc_mc3000.shared import HUB
     from custom_components.skyrc_mc3000.archive import CurveArchive
 
     monkeypatch.setattr(Store, "path", property(lambda obj: str(tmp_path / obj.key)))
@@ -115,6 +116,7 @@ async def test_switch_and_restore(hass, hass_storage, tmp_path, monkeypatch, fai
         migrated = manager.data["cells"]["AA01"]
         assert migrated == {**cell, "history": cell["history"][-1:], "ir_ts": [100]}
         await manager.flush()
+        hass.data.pop(HUB)  # Home Assistant starts again
         again = MC3000Manager(hass, "migration", lambda cb: None)
         original = Store.async_load
         reads = []

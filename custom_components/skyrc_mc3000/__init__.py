@@ -12,7 +12,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
@@ -29,6 +29,7 @@ from .const import (
     STATIC_URL,
 )
 from .manager import MC3000Manager
+from .shared import StorageBusy, hub_of
 from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,15 +55,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bool:
-    # Older installs can already have several entries. Never load a second
-    # model catalog, even when entries are set up in parallel.
-    active = hass.config_entries.async_entries(
-        DOMAIN, include_ignore=False, include_disabled=False
-    )
-    if len(active) > 1:
-        raise ConfigEntryError(
-            translation_domain=DOMAIN, translation_key="multiple_chargers"
-        )
     address: str = entry.data[CONF_ADDRESS]
 
     def device_getter():
@@ -74,11 +66,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
     manager = MC3000Manager(hass, entry.entry_id, factory, entry.title)
     try:
         await manager.async_load()
+    except StorageBusy as err:
+        raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key=err.key) from err
     except (ValueError, KeyError, TypeError) as err:
         # Never start with an empty list instead: the owner would not notice.
         _LOGGER.exception("Die gespeicherten Akkudaten sind beschädigt")
         raise ConfigEntryError(translation_domain=DOMAIN, translation_key="damaged_data") from err
     entry.runtime_data = manager
+    entry.async_on_unload(manager.detach)  # also if the setup fails further down
 
     # Ask for active scanning for this one device. Since HA 2026.6, proxies in
     # "Auto" mode then scan actively for it now and then. Every advertisement
@@ -110,7 +105,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> bo
             sidebar_title=i18n.panel_title(hass),
             sidebar_icon="mdi:battery-charging-high",
             require_admin=True,
-            config={"entry_id": entry.entry_id},
+            config={},  # the panel asks for the chargers itself
         )
     except ValueError:
         pass  # panel already registered by another entry
@@ -156,10 +151,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> b
 
 async def async_remove_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> None:
     """Batteries and history stay, also without any charger (decision 23.12.2026)."""
-    others = [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]
-    if not any(e.state is ConfigEntryState.LOADED for e in others):  # a running charger owns the file
+    async with hub_of(hass).lock:  # the same lock for every hub
         try:
-            await storage.rescue(hass, entry.entry_id, f"{DOMAIN}.{entry.entry_id}")
+            # only now: while waiting another hub may have taken over
+            await storage.rescue(hass, entry.entry_id, f"{DOMAIN}.{entry.entry_id}", hub_of(hass))
         except Exception:  # noqa: BLE001 - the old file stays in any case
             _LOGGER.exception("Die Akkudaten des entfernten Ladegeräts konnten nicht übernommen werden")
             t = await i18n.async_translator(hass)
@@ -167,22 +162,31 @@ async def async_remove_entry(hass: HomeAssistant, entry: MC3000ConfigEntry) -> N
                 hass,
                 t("Die Akkudaten des entfernten Ladegeräts konnten nicht in den gemeinsamen Speicher übernommen werden. Nach dem erneuten Einrichten kann die Akkuliste leer oder veraltet sein. Richte das Ladegerät noch nicht neu ein, sondern spiele ein Home-Assistant-Backup ein."),  # noqa: E501
                 title=t("SkyRC MC3000: Akkudaten"), notification_id=f"{DOMAIN}_storage_removed")
-    await storage.forget(hass, entry.entry_id)
+        await storage.forget(hass, entry.entry_id, hub_of(hass))
 
 
-def get_manager(hass: HomeAssistant, entry_id: str | None = None) -> MC3000Manager:
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+def get_manager(hass: HomeAssistant, entry_id: str | None = None, *, exact: bool = False) -> MC3000Manager:
+    """Manager of a charger; without an ID the first one that is set up.
+
+    Never the next one while the first is restarting: a start or stop would
+    reach the wrong charger. With exact, several chargers need an ID.
+    """
+    entries = hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False)
+    if entry_id is None and exact and len(entries) > 1:
+        raise HomeAssistantError("Mehrere Ladegeräte sind eingerichtet. Bitte eines auswählen.")
     for e in entries:
         if entry_id in (None, e.entry_id):
-            return e.runtime_data
-    raise HomeAssistantError("Kein MC3000 eingerichtet")
+            if e.state is ConfigEntryState.LOADED:
+                return e.runtime_data
+            break
+    raise HomeAssistantError("Kein MC3000 eingerichtet" if len(entries) < 2 else "Dieses Ladegerät ist nicht bereit")
 
 
 def _register_services(hass: HomeAssistant) -> None:
     slot = vol.All(vol.Coerce(int), vol.Range(min=1, max=4))
 
     async def start(call: ServiceCall) -> dict:
-        mgr = get_manager(hass, call.data.get("entry_id"))
+        mgr = get_manager(hass, call.data.get("entry_id"), exact=True)
         cells = call.data.get("cells") or []
         reqs = []
         for i, s in enumerate(call.data["slots"]):
@@ -198,7 +202,7 @@ def _register_services(hass: HomeAssistant) -> None:
         return {"results": res}
 
     async def stop(call: ServiceCall) -> None:
-        mgr = get_manager(hass, call.data.get("entry_id"))
+        mgr = get_manager(hass, call.data.get("entry_id"), exact=True)
         # stop every slot, even if one of them does not confirm
         failed = []
         for s in call.data["slots"]:

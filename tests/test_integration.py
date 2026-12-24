@@ -488,22 +488,6 @@ def test_deep_discharge_hint():
     assert "Tiefentladen" not in r.voltage_reason(300, ni)
 
 
-async def test_multiple_active_entries_stop_before_load(hass):
-    from custom_components.skyrc_mc3000 import async_setup_entry
-    from homeassistant.exceptions import ConfigEntryError
-
-    entries = [MockConfigEntry(domain=DOMAIN, data={"address": addr}, unique_id=addr)
-               for addr in ("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02")]
-    for item in entries:
-        item.add_to_hass(hass)
-    with patch("custom_components.skyrc_mc3000.MC3000Manager") as manager:
-        for item in entries:
-            with pytest.raises(ConfigEntryError) as exc:
-                await async_setup_entry(hass, item)
-            assert exc.value.translation_key == "multiple_chargers"
-        manager.assert_not_called()
-
-
 async def test_replace_charger_keeps_history(hass, setup):
     from homeassistant.helpers import entity_registry as er
 

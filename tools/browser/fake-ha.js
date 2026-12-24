@@ -45,6 +45,7 @@ window.hass = {
         return {};
       case "cell_resistance": return {cell:structuredClone(cell), values:[], dates:[]};
       case "cell_preview": return window.longPreview || {};
+      case "chargers": return {chargers:window.chargers || []};
       case "cells": return {cells:[cell],active:{}};
       case "config_get": return config;
       case "reminders": return reminders;

@@ -57,8 +57,9 @@ ALL_ACTIONS = tuple(ACTION_LABEL)
 CYCLE_PATTERNS = {0: "C>D", 1: "C>D>C", 2: "D>C", 3: "D>C>D"}
 # break-in follows the norm: only the discharge end may be changed per cell
 BREAKIN_EDITABLE = ("discharge_cut_mv",)
-# NiZn has no storage voltage. The charger can ignore a profile with 0 in this
-# field (seen by others with NiMH). As low as 1.2 V it never recharges by itself.
+# NiZn has no storage voltage. The only cycle seen to run with values of ours
+# had 1.2 V here (public issue #6), so it stays until 0 has been tried as well.
+# That low the charger never recharges by itself.
 NIZN_KEEP_MV = 1200
 # break-in discharge end: 1.0 V per IEC 61951, adjustable around it
 BREAKIN_CUT_MV = 1000

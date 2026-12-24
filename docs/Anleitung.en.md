@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 2.0.0b2
+# SkyRC MC3000 · User guide · 2.0.0b3
 
 [Back to the project](../README.md)
 
@@ -45,9 +45,17 @@ The card and panel follow the language of your Home Assistant user account. Phon
 
 <a name="s003"></a>
 
-### Select or replace a charger
+### Several chargers or a new device
 
-Enable only one MC3000. If several entries are enabled at startup, all remain paused. Disable the other entries under Settings → Devices & services and restart Home Assistant. Keep the entries intact. To replace a charger, end all active operations, select Reconfigure on the active entry and enter the new MC3000’s Bluetooth address. Your battery records and history stay with the entry.
+Support for several chargers is a beta feature. It has only been checked with simulated devices. Tell us on GitHub how it works for you.
+
+Add another charger under Settings → Devices & services and give it a name. You can then switch between the devices at the top of the Charger and Settings tabs. The switch also shows where slots are running and where there is an error message.
+
+Batteries, history, battery types, programs, rules, reminders and recipients apply to all chargers. Name, smart plug and device settings belong to the individual device. A battery that is already running in one charger cannot be started in another. This also applies while the first device is out of reach or disabled in Home Assistant, because it keeps charging on its own. Reconnect or enable it again so the integration can end the run. Delete its entry only if the device has failed for good. The battery is then free. Its data is kept, but the plug assignment and open messages of that device are lost. Messages name the charger in the title. With several devices, the Start and Stop actions require you to choose one.
+
+If further entries were paused until now, they start after the update. Their batteries join the common list. If an ID exists twice, the entry you set up first counts. The integration sets the other battery aside and the Batteries tab points it out.
+
+To replace a charger, end all active operations, select Reconfigure on its entry and enter the new MC3000’s Bluetooth address. Batteries and history are kept, even if you delete a charger.
 
 <a name="s004"></a>
 
@@ -73,7 +81,7 @@ Insert AA01 and select its slot under “Charger”. Tap “Enter battery IDs”
 
 ### Download diagnostics
 
-Go to Settings → Devices & services, open the SkyRC MC3000 entry and choose Download diagnostics from its menu. Where available, the file includes firmware and hardware versions, connection status and the last reported signal strength in dBm with its time. While connected, the charger sends no signal to measure, so the value is from shortly before. The receiver (local or proxy) identifies where the last Bluetooth signal arrived. The connection itself may use a different route. UTC timestamps, disconnects and up to ten recent polling or charger errors cover the period since the integration last loaded. If a program does not start, the file also shows the last failed attempt with slot, battery chemistry, the program values sent, the charger’s confirmations and its readings before and after. The integration omits names, addresses, notes and battery IDs from its report. Review the entire file before sharing it.
+Go to Settings → Devices & services, open the SkyRC MC3000 entry and choose Download diagnostics from its menu. Where available, the file includes firmware and hardware versions, connection status and the last reported signal strength in dBm with its time. While connected, the charger sends no signal to measure, so the value is from shortly before. The receiver (local or proxy) identifies where the last Bluetooth signal arrived. The connection itself may use a different route. UTC timestamps, disconnects and up to ten recent polling or charger errors cover the period since the integration last loaded. If a program does not start, the file also shows the last failed attempt with slot, battery chemistry, the program values sent, the charger’s confirmations and its readings before and after. The same details are included for the last successful start. The integration omits names, addresses, notes and battery IDs from its report. Review the entire file before sharing it.
 
 <a name="kapitel-2"></a>
 <a name="c02"></a>
@@ -503,6 +511,8 @@ The display reflects the switch state in Home Assistant. It cannot prove that po
 
 Under “Settings → Smart plug” you can hide the “E-STOP” button. This applies to the card and the “Charger” tab together. You can still switch off with “Turn off” at the top of the card, which asks first while a slot is running and waits until results are saved. The emergency stop does not wait. While hidden, the button appears nowhere until you show it again. If the plug reports no state, “Turn off” is missing too. In that case, disconnect the power on site. If the emergency stop is engaged when you hide the button, switching on stays locked. Show the button again to unlock.
 
+With several chargers, each one needs a plug of its own. A shared plug cannot be assigned because switching off after one run would also affect the other device.
+
 ![Assign a smart plug](assets/anleitung-plug.en.svg)
 
 <a name="s037"></a>
@@ -543,6 +553,8 @@ Setup, layout and automatic return
 Edit your dashboard and choose Add card → SkyRC MC3000. Select the charger, enter the title and save the card.
 
 Control the slots directly from the card. Open the sidebar panel for the battery list, rules and settings. In narrow layouts, open a slot to see its chart.
+
+With several chargers, choose the right one under Charger in the card editor. Without a choice, the card shows the one that was set up first. You can add a card for each device. If you delete that device and set it up again, it moves to the end. Then choose it in the card.
 
 ![Add the dashboard card](assets/anleitung-slots.en.svg)
 

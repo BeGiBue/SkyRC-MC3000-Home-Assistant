@@ -453,6 +453,7 @@ class MC3000Card extends HTMLElement {
         }
         this._subFailed = 0;
         this._error = null;
+        if (this._config.panel) this.dispatchEvent(new CustomEvent("chargers", {detail:s.chargers || []}));
         if (s.reminder_count != null) this.dispatchEvent(new CustomEvent("reminder-count", {detail:s.reminder_count}));
         if (s.plug?.emergency_revision !== this._state?.plug?.emergency_revision ||
             s.plug?.emergency_pending_on !== this._state?.plug?.emergency_pending_on ||
@@ -472,6 +473,8 @@ class MC3000Card extends HTMLElement {
         if (key !== this._subscriptionKey) return;
         this._error = e.message || this._t("Integration nicht gefunden");
         this._subFailed = Date.now();
+        // deleted or not ready: the panel asks which chargers there are
+        if (this._config.panel) this.dispatchEvent(new CustomEvent("chargers"));
         this._detachSubscription();
         this._render();
       });
@@ -479,7 +482,9 @@ class MC3000Card extends HTMLElement {
   }
   _ws(type, extra = {}) {
     const msg = { type: `${DOMAIN}/${type}`, ...extra };
-    if (this._config?.entry_id) msg.entry_id = this._config.entry_id;
+    // always the charger that is shown, also if the card names none
+    const entry = this._state?.entry_id || this._config?.entry_id;
+    if (entry) msg.entry_id = entry;
     return this._hass.callWS(msg);
   }
 
@@ -780,7 +785,7 @@ class MC3000Card extends HTMLElement {
     dialog.className = "cut";
     const title = unlock ? this._t("Not-Aus entriegeln?") : this._t("Ladegerät sofort abschalten?");
     dialog.setAttribute("aria-label", title);
-    dialog.innerHTML = `<section><strong>${title}</strong>
+    dialog.innerHTML = `<section><strong>${this._state.name ? `${esc(this._state.name)}: ` : ""}${title}</strong>
       <div>${unlock ? this._t("Die Steckdose bleibt aus. Einschalten ist danach wieder möglich.")
         : this._t("Alle Schächte verlieren sofort den Strom. Laufende Vorgänge brechen ab.")}</div>
       <button autofocus>${this._t("Abbrechen")}</button>
@@ -881,15 +886,16 @@ class MC3000Card extends HTMLElement {
   _main(st) {
     const v = this._view;
     const off = st.plug?.on === false;
-    const conn = `${off ? this._t("ausgeschaltet") : st.connected ? this._t("verbunden") : this._t("nicht verbunden")}${
+    // several chargers and an own title: say which one it is
+    const conn = `${this._config.title && st.name ? `${esc(st.name)} · ` : ""}${off ? this._t("ausgeschaltet") : st.connected ? this._t("verbunden") : this._t("nicht verbunden")}${
       st.beep === false && !off ? this._t(" · Töne aus") : ""}`;
     let html;
     if (this._wide)
-      html = `<div class="top"><span class="ttl">${esc(this._config.title ?? this._t("Ladegerät"))}</span><span class="m">${conn}${this._plugLine(st)}</span></div>`;
+      html = `<div class="top"><span class="ttl">${esc(this._config.title ?? st.name ?? this._t("Ladegerät"))}</span><span class="m">${conn}${this._plugLine(st)}</span></div>`;
     else {
       // narrow (TouchKio, phone): title and power button in one row, status in one line below
       const pl = this._plugLine(st, true);
-      html = `<div class="top narrow"><span class="ttl">${esc(this._config.title ?? this._t("Ladegerät"))}</span>${pl.btn}</div><div class="m stl">${conn}${pl.text}</div>`;
+      html = `<div class="top narrow"><span class="ttl">${esc(this._config.title ?? st.name ?? this._t("Ladegerät"))}</span>${pl.btn}</div><div class="m stl">${conn}${pl.text}</div>`;
     }
     html += this._plugNotes(st);
     if (off)

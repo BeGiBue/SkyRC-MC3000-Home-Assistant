@@ -1,9 +1,11 @@
 """Simulated Home Assistant browser checks. Run from repository root."""
 from pathlib import Path
+from os import environ
 from shutil import which
 from playwright.sync_api import sync_playwright
 from check_forms import setup, forms
 from touch import touch_flow
+from chargers import several_chargers
 
 ROOT = Path("custom_components/skyrc_mc3000/frontend")
 DEVICES = [
@@ -268,7 +270,7 @@ def check(page, panel, width, four_slots=False):
         fits()
 
     page.wait_for_function("listeners.size===1 && subscription.panel")
-    assert page.evaluate(r"commands.every(m=>/\/(logs|curve)$/.test(m.type))")
+    assert page.evaluate(r"commands.every(m=>/\/(logs|curve|chargers)$/.test(m.type))")
     check_position()
     hit("emergency")
     page.keyboard.press("Escape")
@@ -459,6 +461,10 @@ def check(page, panel, width, four_slots=False):
     if samples:
         print("Chromium JS heap (bytes)", samples, flush=True)
         assert samples[-1] < samples[0] + 4 * 1024 * 1024, samples
+    page.emulate_media(color_scheme="light")
+    page.evaluate("document.body.style.removeProperty('--primary-text-color')")
+    shots = environ.get("MC3000_SHOTS")
+    several_chargers(page, hit, fits, f"{shots}/{width}" if shots else None)
 
 
 def reset_dialog(page):

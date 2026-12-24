@@ -30,19 +30,18 @@ def read_signal(hass: HomeAssistant, address: str) -> dict[str, Any] | None:
     return {"rssi_dbm": info.rssi, "receiver": receiver, "time": time.time() - age}
 
 
-def failed_start(manager: Any) -> dict[str, Any] | None:
-    """The last start the charger did not carry out: values sent and answers.
+def start_report(trace: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A start of a program: values sent and answers of the charger.
 
     No battery number, note or name of an own battery type.
     """
-    trace = manager.failed_start
     if trace is None:
         return None
     return {
         "time": _timestamp(trace["time"]),
         "slot": trace["slot"],
         "program": trace["action"],
-        "reason": trace["reason"],
+        **({"reason": trace["reason"]} if "reason" in trace else {}),
         "sent": trace["params"],
         "program_acknowledged": trace["acknowledged"],
         "start_acknowledged": trace["start_acknowledged"],
@@ -78,6 +77,7 @@ async def async_get_config_entry_diagnostics(
                 {"time": _timestamp(ts), "reason": reason, "slot": slot}
                 for ts, reason, slot in manager.diagnostic_events
             ],
-            "last_failed_start": failed_start(manager),
+            "last_failed_start": start_report(manager.failed_start),
+            "last_successful_start": start_report(manager.last_start),
         },
     }

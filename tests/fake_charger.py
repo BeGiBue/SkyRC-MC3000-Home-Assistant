@@ -67,6 +67,8 @@ class FakeClient:
                     st.voltage_mv = self.live_voltage[s]
                 if s in self.stored and (self.accept_modes or s in self.ignore_write):
                     st.chem, st.mode, st.current_ma = self.stored[s]
+                    if st.mode == p.Mode.DISCHARGE and s in self.written:
+                        st.status, st.current_ma = p.STATUS_DISCHARGE, self.written[s].discharge_ma
 
     async def stop(self, mask):
         for s in range(4):

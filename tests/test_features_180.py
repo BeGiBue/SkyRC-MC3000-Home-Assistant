@@ -218,7 +218,7 @@ async def test_same_number_set_aside_twice_keeps_both(hass, setup):
     mgr.data["damaged"] = {"cells": {"AA08": old}, "types": {"0": {"key": "WEG", "chem": "eneloop"}}}
     mgr.data["cells"]["AA08"] = new
     for _ in range(3):  # stable over restarts
-        await mgr._store.async_save(mgr.data)
+        await mgr._store.async_save(mgr._payload())
         await mgr.async_load()
         kept = mgr.data["damaged"]["cells"]
         assert [c["note"] for c in kept.values()] == ["neu", "alt"] and "AA08" not in mgr.data["cells"]
@@ -227,7 +227,7 @@ async def test_same_number_set_aside_twice_keeps_both(hass, setup):
     # once the type is back the newer entry is used, the older one is kept
     for c in kept.values():
         c["model"] = "AA"
-    await mgr._store.async_save(mgr.data)
+    await mgr._store.async_save(mgr._payload())
     await mgr.async_load()
     assert mgr.data["cells"]["AA08"]["note"] == "neu"
     assert [c["note"] for c in mgr.data["damaged"]["cells"].values()] == ["alt"]
