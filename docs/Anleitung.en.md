@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 2.0.0b1
+# SkyRC MC3000 · User guide · 2.0.0b2
 
 [Back to the project](../README.md)
 
@@ -73,7 +73,7 @@ Insert AA01 and select its slot under “Charger”. Tap “Enter battery IDs”
 
 ### Download diagnostics
 
-Go to Settings → Devices & services, open the SkyRC MC3000 entry and choose Download diagnostics from its menu. Where available, the file includes firmware and hardware versions, connection status and the last reported signal strength in dBm with its time. While connected, the charger sends no signal to measure, so the value is from shortly before. The receiver (local or proxy) identifies where the last Bluetooth signal arrived. The connection itself may use a different route. UTC timestamps, disconnects and up to ten recent polling or charger errors cover the period since the integration last loaded. The integration omits names, addresses, notes and battery data from its report. Review the entire file before sharing it.
+Go to Settings → Devices & services, open the SkyRC MC3000 entry and choose Download diagnostics from its menu. Where available, the file includes firmware and hardware versions, connection status and the last reported signal strength in dBm with its time. While connected, the charger sends no signal to measure, so the value is from shortly before. The receiver (local or proxy) identifies where the last Bluetooth signal arrived. The connection itself may use a different route. UTC timestamps, disconnects and up to ten recent polling or charger errors cover the period since the integration last loaded. If a program does not start, the file also shows the last failed attempt with slot, battery chemistry, the program values sent, the charger’s confirmations and its readings before and after. The integration omits names, addresses, notes and battery IDs from its report. Review the entire file before sharing it.
 
 <a name="kapitel-2"></a>
 <a name="c02"></a>

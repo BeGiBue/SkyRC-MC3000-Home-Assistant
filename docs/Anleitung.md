@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b1
+# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b2
 
 [Zur Projektübersicht](../README.md)
 
@@ -73,7 +73,7 @@ Tippe auf „Akkunummern eingeben“, wähle AA und gib 01 ein. Wähle das gewü
 
 ### Diagnose herunterladen
 
-Öffne unter „Einstellungen → Geräte & Dienste“ den Eintrag SkyRC MC3000 und wähle im Menü „Diagnose herunterladen“. Die Datei enthält, soweit verfügbar, Firmware, Hardware, Verbindungsstatus und die letzte gemeldete Signalstärke in dBm mit Uhrzeit. Während der Verbindung sendet das Ladegerät kein Signal zum Messen, dann gilt der Wert von kurz davor. Der Empfänger (lokal oder Proxy) bezieht sich auf das zuletzt empfangene Bluetooth-Signal. Der tatsächliche Verbindungsweg kann abweichen. Zeitpunkte in UTC, Abbrüche und bis zu zehn aktuelle Fehler der Statusabfrage und des Laders gelten seit dem letzten Laden der Integration. Namen, Adressen, Notizen und Akkudaten werden vom Integrationsbericht ausgelassen. Prüfe die gesamte Datei vor der Weitergabe.
+Öffne unter „Einstellungen → Geräte & Dienste“ den Eintrag SkyRC MC3000 und wähle im Menü „Diagnose herunterladen“. Die Datei enthält, soweit verfügbar, Firmware, Hardware, Verbindungsstatus und die letzte gemeldete Signalstärke in dBm mit Uhrzeit. Während der Verbindung sendet das Ladegerät kein Signal zum Messen, dann gilt der Wert von kurz davor. Der Empfänger (lokal oder Proxy) bezieht sich auf das zuletzt empfangene Bluetooth-Signal. Der tatsächliche Verbindungsweg kann abweichen. Zeitpunkte in UTC, Abbrüche und bis zu zehn aktuelle Fehler der Statusabfrage und des Laders gelten seit dem letzten Laden der Integration. Startet ein Programm nicht, steht dort auch der letzte Fehlversuch mit Schacht, Akkuchemie, gesendeten Programmwerten, den Bestätigungen des Laders und seinen Messwerten davor und danach. Namen, Adressen, Notizen und Akkunummern werden vom Integrationsbericht ausgelassen. Prüfe die gesamte Datei vor der Weitergabe.
 
 <a name="kapitel-2"></a>
 <a name="c02"></a>

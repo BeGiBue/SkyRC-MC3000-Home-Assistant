@@ -57,6 +57,9 @@ ALL_ACTIONS = tuple(ACTION_LABEL)
 CYCLE_PATTERNS = {0: "C>D", 1: "C>D>C", 2: "D>C", 3: "D>C>D"}
 # break-in follows the norm: only the discharge end may be changed per cell
 BREAKIN_EDITABLE = ("discharge_cut_mv",)
+# NiZn has no storage voltage. The charger can ignore a profile with 0 in this
+# field (seen by others with NiMH). As low as 1.2 V it never recharges by itself.
+NIZN_KEEP_MV = 1200
 # break-in discharge end: 1.0 V per IEC 61951, adjustable around it
 BREAKIN_CUT_MV = 1000
 BREAKIN_CUT_RANGE = (900, 1100)
@@ -686,7 +689,7 @@ def compute_params(
             # datasheet cut-off (Samsung 30Q: 100 mA)
             charge_term_ma=max(int(r.get(f"{ck}_term_ma", 100)), charge // 10),
             discharge_term_ma=dis,
-            keep_mv=int(r.get(f"{ck}_storage_mv", 0)),
+            keep_mv=int(r.get(f"{ck}_storage_mv", NIZN_KEEP_MV if ck == "nizn" else 0)),
             temp_cut_c=temp,
         )
 
@@ -752,6 +755,11 @@ def compute_params(
         0 if action == ACTION_BREAKIN else time_limit(p, action, cap, float(r["time_limit_factor"]))
     )
     validate_params(model, p)
+    if action == ACTION_STORAGE:
+        # SkyRC's own programs send the storage voltage as the charge end
+        # voltage. Checked above against the narrower storage range.
+        p.charge_cut_mv = p.keep_mv
+        p.discharge_cut_mv = min(p.discharge_cut_mv, p.keep_mv)  # own test end above it
     return p
 
 

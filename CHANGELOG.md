@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0b2
+
+- Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)
+- NiZn: Kapazitätstest startet nicht, geänderter Wert in allen NiZn-Programmen zum Ausprobieren (#6)
+- „Lagerspannung“: Zielspannung geht jetzt wie in den Programmen von SkyRC als Ladeschluss an den Lader
+- Diagnosedatei: letzter fehlgeschlagener Start mit gesendeten Werten, Bestätigungen und Antworten des Laders (#6)
+- **Mehrere Ladegeräte sind eine Betafunktion.** Noch nicht nutzbar, bitte nur eines aktivieren. Der Umschalter folgt in einer späteren Beta, danach bitten wir um [Rückmeldung](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues), wie es läuft
+
 ## 2.0.0b1
 
 - **Vor dem Update ein Backup anlegen** (Einstellungen → System → Backups). Zurück auf 1.9 ist möglich, dort fehlen dann alle Ladungen und Tests seit dem Update

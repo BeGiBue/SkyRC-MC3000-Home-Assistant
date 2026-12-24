@@ -16,6 +16,7 @@ from .const import CHAR_UUID
 _LOGGER = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = 3.0
+START_ACK_S = 1.0  # the checks after a start begin only then
 
 
 class ChargerNotConnected(Exception):
@@ -162,9 +163,19 @@ class MC3000Client:
         async with self._lock:
             await self._write(p.cmd_stop(mask))
 
-    async def start(self, mask: int) -> None:
+    async def start(self, mask: int) -> bool:
+        """Start the slots; True if the charger acknowledged the command.
+
+        Only for the diagnostics: without an ack the slot may run as well.
+        """
         async with self._lock:
+            self._drain()
             await self._write(p.cmd_start(mask))
+            try:
+                await self._wait(lambda d: p.is_ack(d, p.Op.START, mask) is not None, START_ACK_S)
+            except Exception:  # noqa: BLE001 - the command is out, the caller checks the slots
+                return False
+            return True
 
     async def write_profile(self, slot: int, params: p.ProfileParams) -> bool | None:
         """Stop the slot, then write the 40-byte profile as two chunks.

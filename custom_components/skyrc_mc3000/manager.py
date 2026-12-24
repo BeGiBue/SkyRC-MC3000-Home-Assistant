@@ -112,7 +112,10 @@ def _now() -> float:
     return time.time()
 
 
-def _current_verdict(chemistry: str, st: p.SlotStatus, want_ma: int, power_limited: bool) -> str:
+STORAGE_NEAR_MV = 100  # so close to the storage voltage a run may end at once
+
+
+def _current_verdict(chemistry: str, st: p.SlotStatus, want_ma: int, power_limited: bool, storage_mv: int = 0) -> str:
     """'ok', 'wait' (still ramping), 'high' or 'low' for the live current."""
     c = r.CHEMISTRIES[chemistry]
     have = st.current_ma
@@ -122,7 +125,11 @@ def _current_verdict(chemistry: str, st: p.SlotStatus, want_ma: int, power_limit
         return "ok"
     if power_limited:
         return "ok"
-    if c.cv_mv and st.status == p.STATUS_CHARGE and st.voltage_mv >= c.cv_mv:
+    cv_mv = c.cv_mv
+    if cv_mv and storage_mv:
+        # the charge to the storage voltage ends earlier, so does its last phase
+        cv_mv = storage_mv - (c.charge_mv[0] - cv_mv)
+    if cv_mv and st.status == p.STATUS_CHARGE and st.voltage_mv >= cv_mv:
         return "ok"  # constant-voltage phase, current falls on purpose
     if c.soft_mv and st.status == p.STATUS_CHARGE and st.voltage_mv < c.soft_mv and have > 0:
         # deeply discharged: the charger's own soft charge uses a small current
@@ -199,6 +206,9 @@ class MC3000Manager:
         self.disconnect_count = 0
         self.last_disconnect_at: float | None = None
         self.diagnostic_events: deque[tuple[float, str, int | None]] = deque(maxlen=10)
+        # last start the charger did not carry out, for the diagnostics only
+        self.failed_start: dict[str, Any] | None = None
+        self._start_trace: dict[int, dict[str, Any]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
         self.care = care.Care(self)
@@ -1027,7 +1037,8 @@ class MC3000Manager:
         if st.status == p.STATUS_PAUSE:
             return None, False  # no current to compare yet
         want = params.get("discharge_ma" if discharging else "charge_ma")
-        verdict = _current_verdict(model.chemistry, st, int(want), False) if want else "ok"
+        storage_mv = int(params.get("charge_cut_mv") or 0) if sess.get("action") == r.ACTION_STORAGE else 0
+        verdict = _current_verdict(model.chemistry, st, int(want), False, storage_mv) if want else "ok"
         if verdict == "high":
             return f"Lader hat das Profil nicht übernommen: {st.current_ma} mA statt {want} mA", True
         sess["late_reads"] = int(sess.get("late_reads", 0)) + 1
@@ -1631,6 +1642,7 @@ class MC3000Manager:
                     return await self._start(requests, action, extra)
                 finally:
                     self._cancelled.clear()
+                    self._start_trace.clear()
         finally:
             # a failed start must not swallow a planned switch-off
             self.plug.check()
@@ -1650,16 +1662,25 @@ class MC3000Manager:
                 continue
             if not pl.ok or pl.params is None:
                 continue
+            trace = self._start_trace[pl.slot] = {
+                "time": time.time(), "slot": pl.slot + 1, "action": action, "model": pl.model,
+                "params": pl.params.to_dict(), "acknowledged": False, "started": None, "readings": [],
+                "start_acknowledged": False, "unanswered": 0,
+                "before": self._reading(self.statuses.get(pl.slot)),
+            }
             try:
                 ack = await self.client.write_profile(pl.slot, pl.params)
+                trace["acknowledged"] = bool(ack)
             except (ChargerNotConnected, TimeoutError) as err:
                 res["ok"] = False
                 res["reason"] = f"Lader antwortet nicht ({err})"
+                self._note_failed_start(pl.slot, "Lader antwortet nicht")
                 continue
             except Exception as err:  # noqa: BLE001 - never leave a half-written start behind
                 _LOGGER.exception("Profile for slot %s failed", pl.slot + 1)
                 res["ok"] = False
                 res["reason"] = f"Programm konnte nicht geschrieben werden ({err})"
+                self._note_failed_start(pl.slot, "Programm konnte nicht geschrieben werden")
                 continue
             if self.plug.locked:
                 res.update(ok=False, reason="Notabschaltung")
@@ -1667,6 +1688,7 @@ class MC3000Manager:
             if ack is False:
                 res["ok"] = False
                 res["reason"] = "Lader hat das Programm abgelehnt"
+                self._note_failed_start(pl.slot, res["reason"])
                 continue
             started_mask |= 1 << pl.slot
             for other in self.data["sessions"].values():
@@ -1703,8 +1725,15 @@ class MC3000Manager:
                         sess = self.data["sessions"].pop(pl.slot, None)
                 self._save()
                 return results
+            for slot, trace in self._start_trace.items():
+                if started_mask & (1 << slot):
+                    trace["started"] = time.time()
+            self._save()  # a crash while waiting for the ack must not lose the runs
             try:
-                await self.client.start(started_mask)
+                acknowledged = await self.client.start(started_mask)
+                for slot, trace in self._start_trace.items():
+                    if started_mask & (1 << slot):
+                        trace["start_acknowledged"] = bool(acknowledged)
             except Exception as err:  # noqa: BLE001
                 # START may or may not have reached the charger: stop to be sure
                 for pl, res in zip(plans, results):
@@ -1764,6 +1793,7 @@ class MC3000Manager:
                         # "empty" or an error may be a wrong reading while it still charges
                         if not await self._stop_slot(slot):
                             self._remember_stop(slot, pl)
+                        self._note_failed_start(slot, res["reason"])
                     continue
                 if slot in self._cancelled or slot not in self.data["sessions"]:
                     # stopped by the user meanwhile: make sure it really stops
@@ -1777,8 +1807,11 @@ class MC3000Manager:
                     st = await self.client.get_status(slot)
                 except Exception:  # noqa: BLE001 - unreachable for now, look again
                     _LOGGER.debug("Verify read of slot %s failed", slot + 1, exc_info=True)
+                    if slot in self._start_trace:
+                        self._start_trace[slot]["unanswered"] += 1
                     continue
                 self.statuses[slot] = st
+                self._trace_reading(slot, st)
                 model = r.MODELS[pl.model]
                 reason = None
                 if st.is_error:
@@ -1787,7 +1820,10 @@ class MC3000Manager:
                     # A full battery ends at once. But DONE can also be the
                     # previous run's status if START was lost, so only accept
                     # it for a plain charge whose run time was reset.
-                    if pl.action not in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO) or st.time_s > 120:
+                    # A battery already at the storage voltage ends at once, too.
+                    at_target = (pl.action == r.ACTION_STORAGE
+                                 and abs(st.voltage_mv - pl.params.charge_cut_mv) <= STORAGE_NEAR_MV)
+                    if (pl.action not in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO) and not at_target) or st.time_s > 120:
                         if not last_try:
                             continue
                         reason = "Schacht ist nicht angelaufen"
@@ -1803,7 +1839,8 @@ class MC3000Manager:
                             if st.status == p.STATUS_DISCHARGE
                             else pl.params.charge_ma
                         )
-                        verdict = _current_verdict(model.chemistry, st, want, power_limited)
+                        storage_mv = pl.params.charge_cut_mv if pl.action == r.ACTION_STORAGE else 0
+                        verdict = _current_verdict(model.chemistry, st, want, power_limited, storage_mv)
                         if verdict in ("wait", "soft") and not last_try:
                             continue
                         if verdict == "soft":
@@ -1837,9 +1874,35 @@ class MC3000Manager:
         })["stop_pending"] = True
         self._save()
 
+    @staticmethod
+    def _reading(st: p.SlotStatus | None) -> dict[str, Any] | None:
+        fields = ("status", "chem", "mode", "count", "time_s", "voltage_mv", "current_ma", "capacity_mah")
+        return {k: getattr(st, k) for k in fields} if st else None
+
+    def _trace_reading(self, slot: int, st: p.SlotStatus) -> None:
+        if trace := self._start_trace.get(slot):
+            trace["readings"].append({
+                "after_s": round(time.time() - (trace["started"] or trace["time"]), 1),
+                **self._reading(st),
+            })
+
+    def _note_failed_start(self, slot: int, reason: str) -> None:
+        """Keep the last failed start for the diagnostics, without own names.
+
+        Exception texts can hold the Bluetooth address and stand in brackets,
+        voltage reasons name the battery type.
+        """
+        if trace := self._start_trace.pop(slot, None):
+            model = r.MODELS.get(trace.pop("model"))
+            if model:
+                reason = reason.replace(model.label, r.chemistry_of(model).label)
+            self.failed_start = {**trace, "reason": reason.partition(" (")[0]}
+
     async def _abort_start(self, slot: int, res: dict[str, Any], reason: str) -> None:
         res["ok"] = False
-        if not await self._stop_slot(slot):
+        stopped = await self._stop_slot(slot)
+        self._note_failed_start(slot, reason)  # the stop comes first
+        if not stopped:
             # keep the session so the poll loop retries the stop
             sess = self.data["sessions"].get(slot)
             if sess is not None:
