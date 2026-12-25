@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 2.0.0b4
+# SkyRC MC3000 · User guide · 2.0.0b5
 
 [Back to the project](../README.md)
 
@@ -41,7 +41,7 @@ Switch on the MC3000 and close the SkyRC app. The charger accepts only one Bluet
 
 You need Home Assistant 2025.6 or later and a Bluetooth receiver within range. If you use an ESPHome proxy, it must support active connections. Open “SkyRC Charger” in the sidebar. If Home Assistant itself is set to German, the entry is called “SkyRC Ladegerät”.
 
-The card and panel follow the language of your Home Assistant user account. Phone notifications, entries under Notifications and the name in the sidebar follow the system language. German and English are available, all other languages show English.
+The card and panel follow the language of your Home Assistant user account. Phone notifications, entries under Notifications and the name in the sidebar follow the system language. German, English, Spanish, French, Italian and Ukrainian are available, all other languages show English. This guide is available in German and English.
 
 <a name="s003"></a>
 

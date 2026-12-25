@@ -76,11 +76,11 @@ function dueText(d, short = false) {
   const parts = [];
   if (d.charge_ts) parts.push(`${esc(T("Lagerung prüfen"))} ${when(d.charge_ts)}`);
   if (!d.test_ts) {
-    if (d.test_charges_left != null) parts.push(d.test_charges_left ? esc(T("Test nach {n} Lad.", { n: d.test_charges_left })) : `Test ${now_}`);
+    if (d.test_charges_left != null) parts.push(d.test_charges_left ? esc(T("Test nach {n} Lad.", { n: d.test_charges_left })) : `${esc(T("Test"))} ${now_}`);
     return parts.join(short ? " · " : "<br>") || "–";
   }
-  let t = `Test ${when(d.test_ts)}`;
-  if (d.test_charges_left === 0) t = `Test ${now_}`;
+  let t = `${esc(T("Test"))} ${when(d.test_ts)}`;
+  if (d.test_charges_left === 0) t = `${esc(T("Test"))} ${now_}`;
   else if (d.test_charges_left != null && d.test_ts > now)
     t += short ? ` <span class="muted">/ ${esc(T("{n} Lad.", { n: d.test_charges_left }))}</span>` : ` <span class="muted">${esc(T(d.test_charges_left === 1 ? "oder nach {n} Ladung" : "oder nach {n} Ladungen", { n: d.test_charges_left }))}</span>`;
   parts.push(t);

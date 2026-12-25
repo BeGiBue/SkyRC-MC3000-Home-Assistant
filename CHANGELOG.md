@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0b5
+
+- Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)
+- Oberfläche, Nachrichten und Einrichtung auf Spanisch, Französisch, Italienisch und Ukrainisch, die Anleitung erscheint dort auf Englisch
+- Die neuen Übersetzungen hat noch kein Muttersprachler gelesen, Korrekturen sind willkommen
+- **Mehrere Ladegeräte sind eine Betafunktion.** Bitte [meldet uns](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues), wie es läuft
+
 ## 2.0.0b4
 
 - Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)

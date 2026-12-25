@@ -1,0 +1,153 @@
+{
+ "config": {
+  "flow_title": "{name}",
+  "step": {
+   "confirm": {
+    "description": "Configurer le chargeur {address} ?",
+    "data": {
+     "name": "Nom"
+    }
+   },
+   "user": {
+    "title": "Choisir un chargeur",
+    "data": {
+     "address": "Appareil",
+     "name": "Nom"
+    }
+   },
+   "manual": {
+    "title": "Saisir l’adresse",
+    "description": "Adresse Bluetooth du chargeur, p. ex. AA:BB:CC:DD:EE:FF. Vous la trouverez dans l’aperçu Bluetooth de Home Assistant.",
+    "data": {
+     "address": "Adresse Bluetooth",
+     "name": "Nom"
+    }
+   },
+   "reconfigure": {
+    "title": "Remplacer le chargeur",
+    "description": "Chargeur actuel : {address}. Terminez tous les processus. Saisissez l’adresse Bluetooth du nouveau MC3000. Les batteries et l’historique sont conservés.",
+    "data": {
+     "address": "Nouvelle adresse Bluetooth"
+    }
+   }
+  },
+  "abort": {
+   "already_configured": "Ce chargeur est déjà configuré.",
+   "not_supported": "Cet appareil n’est pas un MC3000.",
+   "not_idle": "L’entrée doit être chargée et tous les processus doivent être terminés."
+  },
+  "error": {
+   "invalid_address": "Adresse non valide. Format : AA:BB:CC:DD:EE:FF"
+  }
+ },
+ "entity": {
+  "sensor": {
+   "status": {
+    "name": "État emplacement {slot}",
+    "state": {
+     "standby": "En attente",
+     "charging": "Charge",
+     "discharging": "Décharge",
+     "resting": "Pause",
+     "done": "Terminé",
+     "input_volt_low": "Tension d’entrée basse",
+     "input_volt_high": "Tension d’entrée élevée",
+     "adc_error": "Erreur de mesure",
+     "connection_break": "Contact interrompu",
+     "check_volt": "Vérifier la tension",
+     "capacity_cut": "Limite de capacité",
+     "time_cut": "Limite de temps",
+     "system_temp_high": "Chargeur trop chaud",
+     "battery_temp_high": "Batterie trop chaude",
+     "short_circuit": "Court-circuit",
+     "reverse_polarity": "Polarité inversée",
+     "error": "Erreur"
+    }
+   },
+   "voltage": {
+    "name": "Tension emplacement {slot}"
+   },
+   "current": {
+    "name": "Courant emplacement {slot}"
+   },
+   "capacity": {
+    "name": "Capacité emplacement {slot}"
+   },
+   "temperature": {
+    "name": "Température emplacement {slot}"
+   },
+   "resistance": {
+    "name": "Résistance interne emplacement {slot}"
+   },
+   "cell": {
+    "name": "Batterie emplacement {slot}"
+   },
+   "finish": {
+    "name": "Heure de fin emplacement {slot}"
+   }
+  },
+  "binary_sensor": {
+   "connected": {
+    "name": "Connecté"
+   }
+  },
+  "switch": {
+   "beep": {
+    "name": "Sons"
+   }
+  }
+ },
+ "services": {
+  "start": {
+   "name": "Démarrer",
+   "description": "Écrit le programme adapté et démarre les emplacements.",
+   "fields": {
+    "slots": {
+     "name": "Emplacements",
+     "description": "Emplacements 1–4."
+    },
+    "action": {
+     "name": "Action",
+     "description": "charge (douce), fast (normale), turbo (rapide), storage (stockage), test (test de capacité), discharge (décharge), cycle ou breakin. Avec un numéro de batterie, les programmes de son type de batterie s’appliquent."
+    },
+    "cells": {
+     "name": "Numéros de batterie",
+     "description": "Un numéro par emplacement, dans le même ordre."
+    },
+    "model": {
+     "name": "Type sans numéro",
+     "description": "AA, AAP, AAA, AAAP, 18 ou 21."
+    },
+    "entry_id": {
+     "name": "Chargeur",
+     "description": "Nécessaire uniquement avec plusieurs chargeurs."
+    }
+   }
+  },
+  "stop": {
+   "name": "Arrêter",
+   "description": "Arrête les emplacements.",
+   "fields": {
+    "slots": {
+     "name": "Emplacements",
+     "description": "Emplacements 1–4."
+    },
+    "entry_id": {
+     "name": "Chargeur",
+     "description": "Nécessaire uniquement avec plusieurs chargeurs."
+    }
+   }
+  }
+ },
+ "exceptions": {
+  "damaged_data": {
+   "message": "Les données enregistrées des batteries sont endommagées ou absentes. Le chargeur ne démarre pas, afin que rien ne soit écrasé. Restaurez une sauvegarde de Home Assistant."
+  },
+  "storage_busy": {
+   "message": "Un autre chargeur n’a pas encore fini de déplacer ses données de batteries. Home Assistant réessaiera automatiquement."
+  },
+  "storage_full": {
+   "message": "Les données des batteries n’ont pas pu être enregistrées. Vérifiez l’espace disque et les droits d’écriture. Home Assistant réessaiera automatiquement."
+  }
+ }
+}

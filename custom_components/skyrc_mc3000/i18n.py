@@ -96,7 +96,7 @@ class Translator:
         self._words = set(_GERMAN_WORDS)
         for key in self._entries:
             self._words.update(re.findall(r"(?<![A-Za-zÄÖÜäöüß])[a-zäöüß]{3,}", _NAME.sub(" ", key)))
-        self._decimal = "," if language.split("-")[0].lower() in ("de", "fr", "es", "it", "nl", "pt", "pl", "cs", "da", "sv", "nb", "fi") else "."
+        self._decimal = "," if language.split("-")[0].lower() in ("de", "fr", "es", "it", "nl", "pt", "pl", "cs", "da", "sv", "nb", "fi", "uk") else "."
 
     def msg(self, text: str | None) -> str | None:
         """Finished German text (a stored message): translated completely or not at all."""

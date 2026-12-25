@@ -12,7 +12,7 @@ from .test_integration import setup, _custom  # noqa: F401
 @pytest.mark.parametrize("kind,language,word,opcode", [
     ("factory", "de-DE", "zurücksetzen", 0x65),
     ("calibration", "en", "calibration", 0x66),
-    ("factory", "fr", "reset", 0x65),  # no French texts: English, as in the panel
+    ("factory", "cy", "reset", 0x65),  # no Welsh texts: English, as in the panel
 ])
 async def test_device_reset(hass, setup, hass_ws_client, kind, language, word, opcode):
     mgr = setup.runtime_data

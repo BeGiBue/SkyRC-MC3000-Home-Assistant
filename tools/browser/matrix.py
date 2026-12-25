@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright
 from check_forms import setup, forms
 from touch import touch_flow
 from chargers import several_chargers
+from languages import further_languages
 
 ROOT = Path("custom_components/skyrc_mc3000/frontend")
 DEVICES = [
@@ -121,11 +122,11 @@ def check(page, panel, width, four_slots=False):
     assert button.inner_text() == "E-STOP"
     hit("emergency")
     assert confirm.inner_text() == "Turn off now"
-    language("fr")
+    language("cy")
     assert not confirm.is_visible()
     assert not page.evaluate("commands.some(m => m.confirmed)")
     fits()
-    assert button.inner_text() == "E-STOP"  # no French file: English fallback
+    assert button.inner_text() == "E-STOP"  # no Welsh file: English fallback
     language("de")
     assert button.inner_text() == "NOT-AUS"
     if width == 480:
@@ -544,6 +545,7 @@ def check(page, panel, width, four_slots=False):
     page.emulate_media(color_scheme="light")
     page.evaluate("document.body.style.removeProperty('--primary-text-color')")
     shots = environ.get("MC3000_SHOTS")
+    further_languages(page, hit, fits, f"{shots}/{width}" if shots else None)
     several_chargers(page, hit, fits, f"{shots}/{width}" if shots else None)
 
 

@@ -1,4 +1,4 @@
-# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b4
+# SkyRC MC3000 · Bedienungsanleitung · 2.0.0b5
 
 [Zur Projektübersicht](../README.md)
 
@@ -41,7 +41,7 @@ Schalte den MC3000 ein und schließe die SkyRC-App. Der Lader lässt nur eine Bl
 
 Du brauchst Home Assistant ab 2025.6 und Bluetooth in Reichweite. Ein ESPHome-Proxy muss aktive Verbindungen unterstützen. Öffne danach „SkyRC Ladegerät“ in der Seitenleiste. Ist Home Assistant nicht auf Deutsch eingestellt, heißt der Eintrag „SkyRC Charger“.
 
-Karte und Panel folgen der Sprache deines Benutzerkontos in Home Assistant. Handy-Nachrichten, Meldungen unter Benachrichtigungen und der Name in der Seitenleiste folgen der Sprache des Systems. Verfügbar sind Deutsch und Englisch, alle anderen Sprachen zeigen Englisch.
+Karte und Panel folgen der Sprache deines Benutzerkontos in Home Assistant. Handy-Nachrichten, Meldungen unter Benachrichtigungen und der Name in der Seitenleiste folgen der Sprache des Systems. Verfügbar sind Deutsch, Englisch, Spanisch, Französisch, Italienisch und Ukrainisch, alle anderen Sprachen zeigen Englisch. Diese Anleitung gibt es auf Deutsch und Englisch.
 
 <a name="s003"></a>
 

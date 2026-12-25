@@ -200,6 +200,7 @@
   "NOT-AUS\nAKTIV": "E-STOP\nLOCKED",
   "ERNEUT\nAUS": "RETRY\nOFF",
   "Lagerung prüfen": "Check storage",
+  "Test": "Test",
   "Test nach {n} Lad.": "Test after {n} chg.",
   "{n} Lad.": "{n} chg.",
   "oder nach {n} Ladung": "or after {n} charge",

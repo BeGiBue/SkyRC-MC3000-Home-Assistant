@@ -9,6 +9,22 @@
     "en": {
       "name": "English",
       "locale": "en-GB"
+    },
+    "es": {
+      "name": "Español",
+      "locale": "es-ES"
+    },
+    "fr": {
+      "name": "Français",
+      "locale": "fr-FR"
+    },
+    "it": {
+      "name": "Italiano",
+      "locale": "it-IT"
+    },
+    "uk": {
+      "name": "Українська",
+      "locale": "uk-UA"
     }
   }
 }

@@ -1,0 +1,153 @@
+{
+ "config": {
+  "flow_title": "{name}",
+  "step": {
+   "confirm": {
+    "description": "Configurare il caricabatterie {address}?",
+    "data": {
+     "name": "Nome"
+    }
+   },
+   "user": {
+    "title": "Scegli un caricabatterie",
+    "data": {
+     "address": "Dispositivo",
+     "name": "Nome"
+    }
+   },
+   "manual": {
+    "title": "Inserisci indirizzo",
+    "description": "Indirizzo Bluetooth del caricabatterie, ad es. AA:BB:CC:DD:EE:FF. Lo trovi nella panoramica Bluetooth di Home Assistant.",
+    "data": {
+     "address": "Indirizzo Bluetooth",
+     "name": "Nome"
+    }
+   },
+   "reconfigure": {
+    "title": "Sostituisci caricabatterie",
+    "description": "Caricabatterie attuale: {address}. Termina tutti i processi. Inserisci l’indirizzo Bluetooth del nuovo MC3000. Le batterie e la cronologia vengono conservate.",
+    "data": {
+     "address": "Nuovo indirizzo Bluetooth"
+    }
+   }
+  },
+  "abort": {
+   "already_configured": "Questo caricabatterie è già configurato.",
+   "not_supported": "Questo dispositivo non è un MC3000.",
+   "not_idle": "La voce deve essere caricata e tutti i processi devono essere terminati."
+  },
+  "error": {
+   "invalid_address": "Indirizzo non valido. Formato: AA:BB:CC:DD:EE:FF"
+  }
+ },
+ "entity": {
+  "sensor": {
+   "status": {
+    "name": "Stato slot {slot}",
+    "state": {
+     "standby": "In attesa",
+     "charging": "In carica",
+     "discharging": "In scarica",
+     "resting": "Pausa",
+     "done": "Terminato",
+     "input_volt_low": "Tensione di ingresso bassa",
+     "input_volt_high": "Tensione di ingresso alta",
+     "adc_error": "Errore di misura",
+     "connection_break": "Contatto interrotto",
+     "check_volt": "Controlla la tensione",
+     "capacity_cut": "Limite di capacità",
+     "time_cut": "Limite di tempo",
+     "system_temp_high": "Caricabatterie troppo caldo",
+     "battery_temp_high": "Batteria troppo calda",
+     "short_circuit": "Cortocircuito",
+     "reverse_polarity": "Polarità invertita",
+     "error": "Errore"
+    }
+   },
+   "voltage": {
+    "name": "Tensione slot {slot}"
+   },
+   "current": {
+    "name": "Corrente slot {slot}"
+   },
+   "capacity": {
+    "name": "Capacità slot {slot}"
+   },
+   "temperature": {
+    "name": "Temperatura slot {slot}"
+   },
+   "resistance": {
+    "name": "Resistenza interna slot {slot}"
+   },
+   "cell": {
+    "name": "Batteria slot {slot}"
+   },
+   "finish": {
+    "name": "Ora di fine slot {slot}"
+   }
+  },
+  "binary_sensor": {
+   "connected": {
+    "name": "Connesso"
+   }
+  },
+  "switch": {
+   "beep": {
+    "name": "Suoni"
+   }
+  }
+ },
+ "services": {
+  "start": {
+   "name": "Avvia",
+   "description": "Scrive il programma adatto e avvia gli slot.",
+   "fields": {
+    "slots": {
+     "name": "Slot",
+     "description": "Slot 1–4."
+    },
+    "action": {
+     "name": "Azione",
+     "description": "charge (delicata), fast (normale), turbo (rapida), storage (stoccaggio), test (test di capacità), discharge (scarica), cycle (ciclo) o breakin. Con un numero di batteria valgono i programmi del suo tipo di batteria."
+    },
+    "cells": {
+     "name": "Numeri di batteria",
+     "description": "Un numero per slot, nello stesso ordine."
+    },
+    "model": {
+     "name": "Tipo senza numero",
+     "description": "AA, AAP, AAA, AAAP, 18 o 21."
+    },
+    "entry_id": {
+     "name": "Caricabatterie",
+     "description": "Necessario solo con più caricabatterie."
+    }
+   }
+  },
+  "stop": {
+   "name": "Ferma",
+   "description": "Ferma gli slot.",
+   "fields": {
+    "slots": {
+     "name": "Slot",
+     "description": "Slot 1–4."
+    },
+    "entry_id": {
+     "name": "Caricabatterie",
+     "description": "Necessario solo con più caricabatterie."
+    }
+   }
+  }
+ },
+ "exceptions": {
+  "damaged_data": {
+   "message": "I dati salvati delle batterie sono danneggiati o mancanti. Il caricabatterie non si avvia, così nulla viene sovrascritto. Ripristina un backup di Home Assistant."
+  },
+  "storage_busy": {
+   "message": "Un altro caricabatterie non ha ancora finito di spostare i suoi dati delle batterie. Home Assistant riproverà automaticamente."
+  },
+  "storage_full": {
+   "message": "Non è stato possibile salvare i dati delle batterie. Controlla lo spazio su disco e i permessi di scrittura. Home Assistant riproverà automaticamente."
+  }
+ }
+}

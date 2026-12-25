@@ -9,7 +9,7 @@ globalThis.fetch = async (u) => {
   return fs.existsSync(f) ? { ok: true, json: async () => JSON.parse(fs.readFileSync(f, "utf8")) } : { ok: false };
 };
 const { translator, safeEntry, Translator } = await import(path.join(root, "custom_components/skyrc_mc3000/frontend/mc3000-i18n.js") + "?v=test");
-const en = await translator("en-US"), fr = await translator("fr"), de = await translator("de-DE");
+const en = await translator("en-US"), fr = await translator("cy"), de = await translator("de-DE");
 const cases = [
   [en.msg("Schacht 1 (AA01): Kontakt zum Akku unterbrochen."), "Slot 1 (AA01): Battery contact lost."],
   [en.msg("Schacht 2 (AA02) ist fertig. Test: 85 % (geschätzt), schwach. Das Ladegerät schaltet sich in 2 min ab."),

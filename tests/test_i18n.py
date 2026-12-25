@@ -29,7 +29,7 @@ def test_fallback_chain():
     assert en("Entladen", context="Programm") == "Discharge"
     assert en("Entladen") == "Discharging"
     assert en("Gibt es nicht") == "Gibt es nicht"  # missing entry: German
-    assert i18n.load_translator("fr")("Bereit") == "Ready"  # no French file: English
+    assert i18n.load_translator("cy")("Bereit") == "Ready"  # no Welsh file: English
     de = i18n.load_translator("de-AT")
     assert de is i18n.GERMAN and de("Akku {i} von {n}", i=1, n=4) == "Akku 1 von 4"
 

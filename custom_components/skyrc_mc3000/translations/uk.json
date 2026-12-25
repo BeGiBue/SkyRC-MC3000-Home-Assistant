@@ -1,0 +1,153 @@
+{
+ "config": {
+  "flow_title": "{name}",
+  "step": {
+   "confirm": {
+    "description": "Налаштувати зарядний пристрій {address}?",
+    "data": {
+     "name": "Назва"
+    }
+   },
+   "user": {
+    "title": "Вибрати зарядний пристрій",
+    "data": {
+     "address": "Пристрій",
+     "name": "Назва"
+    }
+   },
+   "manual": {
+    "title": "Ввести адресу",
+    "description": "Адреса Bluetooth зарядного пристрою, напр. AA:BB:CC:DD:EE:FF. Її можна знайти в огляді Bluetooth у Home Assistant.",
+    "data": {
+     "address": "Адреса Bluetooth",
+     "name": "Назва"
+    }
+   },
+   "reconfigure": {
+    "title": "Замінити зарядний пристрій",
+    "description": "Поточний зарядний пристрій: {address}. Завершіть усі процеси. Введіть адресу Bluetooth нового MC3000. Акумулятори та історію буде збережено.",
+    "data": {
+     "address": "Нова адреса Bluetooth"
+    }
+   }
+  },
+  "abort": {
+   "already_configured": "Цей зарядний пристрій уже налаштовано.",
+   "not_supported": "Цей пристрій не є MC3000.",
+   "not_idle": "Запис має бути завантажено, а всі процеси завершено."
+  },
+  "error": {
+   "invalid_address": "Недійсна адреса. Формат: AA:BB:CC:DD:EE:FF"
+  }
+ },
+ "entity": {
+  "sensor": {
+   "status": {
+    "name": "Стан, слот {slot}",
+    "state": {
+     "standby": "Очікує",
+     "charging": "Йде заряд",
+     "discharging": "Йде розряд",
+     "resting": "Пауза",
+     "done": "Готово",
+     "input_volt_low": "Низька вхідна напруга",
+     "input_volt_high": "Висока вхідна напруга",
+     "adc_error": "Помилка вимірювання",
+     "connection_break": "Контакт перервано",
+     "check_volt": "Перевірте напругу",
+     "capacity_cut": "Межа ємності",
+     "time_cut": "Межа часу",
+     "system_temp_high": "Зарядний пристрій перегрівся",
+     "battery_temp_high": "Акумулятор перегрівся",
+     "short_circuit": "Коротке замикання",
+     "reverse_polarity": "Неправильна полярність",
+     "error": "Помилка"
+    }
+   },
+   "voltage": {
+    "name": "Напруга, слот {slot}"
+   },
+   "current": {
+    "name": "Струм, слот {slot}"
+   },
+   "capacity": {
+    "name": "Ємність, слот {slot}"
+   },
+   "temperature": {
+    "name": "Температура, слот {slot}"
+   },
+   "resistance": {
+    "name": "Внутрішній опір, слот {slot}"
+   },
+   "cell": {
+    "name": "Акумулятор, слот {slot}"
+   },
+   "finish": {
+    "name": "Час завершення, слот {slot}"
+   }
+  },
+  "binary_sensor": {
+   "connected": {
+    "name": "Зв’язок"
+   }
+  },
+  "switch": {
+   "beep": {
+    "name": "Звуки"
+   }
+  }
+ },
+ "services": {
+  "start": {
+   "name": "Запустити",
+   "description": "Записує відповідну програму та запускає слоти.",
+   "fields": {
+    "slots": {
+     "name": "Слоти",
+     "description": "Слоти 1–4."
+    },
+    "action": {
+     "name": "Дія",
+     "description": "charge (м’який заряд), fast (звичайний), turbo (швидкий), storage (зберігання), test (тест ємності), discharge (розряд), cycle (цикл) або breakin. З номером акумулятора діють програми його типу."
+    },
+    "cells": {
+     "name": "Номери акумуляторів",
+     "description": "По одному номеру на слот, у тому самому порядку."
+    },
+    "model": {
+     "name": "Тип без номера",
+     "description": "AA, AAP, AAA, AAAP, 18 або 21."
+    },
+    "entry_id": {
+     "name": "Зарядний пристрій",
+     "description": "Потрібно лише за кількох зарядних пристроїв."
+    }
+   }
+  },
+  "stop": {
+   "name": "Зупинити",
+   "description": "Зупиняє слоти.",
+   "fields": {
+    "slots": {
+     "name": "Слоти",
+     "description": "Слоти 1–4."
+    },
+    "entry_id": {
+     "name": "Зарядний пристрій",
+     "description": "Потрібно лише за кількох зарядних пристроїв."
+    }
+   }
+  }
+ },
+ "exceptions": {
+  "damaged_data": {
+   "message": "Збережені дані акумуляторів пошкоджено або вони відсутні. Зарядний пристрій не запускається, щоб нічого не було перезаписано. Відновіть резервну копію Home Assistant."
+  },
+  "storage_busy": {
+   "message": "Інший зарядний пристрій ще не завершив перенесення своїх даних акумуляторів. Home Assistant автоматично спробує знову."
+  },
+  "storage_full": {
+   "message": "Не вдалося зберегти дані акумуляторів. Перевірте місце на диску та права на запис. Home Assistant автоматично спробує знову."
+  }
+ }
+}

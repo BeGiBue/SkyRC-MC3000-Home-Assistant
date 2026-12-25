@@ -72,7 +72,7 @@
       [
         "Schalte den MC3000 ein und schließe die SkyRC-App. Der Lader lässt nur eine Bluetooth-Verbindung zu. Öffne in Home Assistant „Einstellungen → Geräte & Dienste“ und bestätige den gefundenen Lader. Falls er fehlt, wähle „Integration hinzufügen“ und suche nach SkyRC MC3000.",
         "Du brauchst Home Assistant ab 2025.6 und Bluetooth in Reichweite. Ein ESPHome-Proxy muss aktive Verbindungen unterstützen. Öffne danach „SkyRC Ladegerät“ in der Seitenleiste. Ist Home Assistant nicht auf Deutsch eingestellt, heißt der Eintrag „SkyRC Charger“.",
-        "Karte und Panel folgen der Sprache deines Benutzerkontos in Home Assistant. Handy-Nachrichten, Meldungen unter Benachrichtigungen und der Name in der Seitenleiste folgen der Sprache des Systems. Verfügbar sind Deutsch und Englisch, alle anderen Sprachen zeigen Englisch."
+        "Karte und Panel folgen der Sprache deines Benutzerkontos in Home Assistant. Handy-Nachrichten, Meldungen unter Benachrichtigungen und der Name in der Seitenleiste folgen der Sprache des Systems. Verfügbar sind Deutsch, Englisch, Spanisch, Französisch, Italienisch und Ukrainisch, alle anderen Sprachen zeigen Englisch. Diese Anleitung gibt es auf Deutsch und Englisch."
       ],
       null
     ],

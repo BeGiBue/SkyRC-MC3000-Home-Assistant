@@ -1,0 +1,153 @@
+{
+ "config": {
+  "flow_title": "{name}",
+  "step": {
+   "confirm": {
+    "description": "¿Configurar el cargador {address}?",
+    "data": {
+     "name": "Nombre"
+    }
+   },
+   "user": {
+    "title": "Seleccionar cargador",
+    "data": {
+     "address": "Dispositivo",
+     "name": "Nombre"
+    }
+   },
+   "manual": {
+    "title": "Introducir dirección",
+    "description": "Dirección Bluetooth del cargador, p. ej. AA:BB:CC:DD:EE:FF. La encontrarás en la vista general de Bluetooth de Home Assistant.",
+    "data": {
+     "address": "Dirección Bluetooth",
+     "name": "Nombre"
+    }
+   },
+   "reconfigure": {
+    "title": "Sustituir cargador",
+    "description": "Cargador actual: {address}. Termina todos los procesos. Introduce la dirección Bluetooth del nuevo MC3000. Las baterías y el historial se conservan.",
+    "data": {
+     "address": "Nueva dirección Bluetooth"
+    }
+   }
+  },
+  "abort": {
+   "already_configured": "Este cargador ya está configurado.",
+   "not_supported": "Este dispositivo no es un MC3000.",
+   "not_idle": "La entrada debe estar cargada y todos los procesos deben haber terminado."
+  },
+  "error": {
+   "invalid_address": "Dirección no válida. Formato: AA:BB:CC:DD:EE:FF"
+  }
+ },
+ "entity": {
+  "sensor": {
+   "status": {
+    "name": "Estado de la ranura {slot}",
+    "state": {
+     "standby": "En espera",
+     "charging": "Cargando",
+     "discharging": "Descargando",
+     "resting": "En pausa",
+     "done": "Terminado",
+     "input_volt_low": "Tensión de entrada baja",
+     "input_volt_high": "Tensión de entrada alta",
+     "adc_error": "Error de medición",
+     "connection_break": "Contacto interrumpido",
+     "check_volt": "Comprobar tensión",
+     "capacity_cut": "Límite de capacidad",
+     "time_cut": "Límite de tiempo",
+     "system_temp_high": "Cargador demasiado caliente",
+     "battery_temp_high": "Batería demasiado caliente",
+     "short_circuit": "Cortocircuito",
+     "reverse_polarity": "Polaridad invertida",
+     "error": "Error"
+    }
+   },
+   "voltage": {
+    "name": "Tensión de la ranura {slot}"
+   },
+   "current": {
+    "name": "Corriente de la ranura {slot}"
+   },
+   "capacity": {
+    "name": "Capacidad de la ranura {slot}"
+   },
+   "temperature": {
+    "name": "Temperatura de la ranura {slot}"
+   },
+   "resistance": {
+    "name": "Resistencia interna de la ranura {slot}"
+   },
+   "cell": {
+    "name": "Batería de la ranura {slot}"
+   },
+   "finish": {
+    "name": "Hora de fin de la ranura {slot}"
+   }
+  },
+  "binary_sensor": {
+   "connected": {
+    "name": "Conectado"
+   }
+  },
+  "switch": {
+   "beep": {
+    "name": "Sonidos"
+   }
+  }
+ },
+ "services": {
+  "start": {
+   "name": "Iniciar",
+   "description": "Escribe el programa adecuado e inicia las ranuras.",
+   "fields": {
+    "slots": {
+     "name": "Ranuras",
+     "description": "Ranuras 1–4."
+    },
+    "action": {
+     "name": "Acción",
+     "description": "charge (suave), fast (normal), turbo (rápida), storage (almacenamiento), test (prueba de capacidad), discharge (descarga), cycle (ciclo) o breakin. Con un número de batería valen los programas de su tipo de batería."
+    },
+    "cells": {
+     "name": "Números de batería",
+     "description": "Un número por ranura, en el mismo orden."
+    },
+    "model": {
+     "name": "Tipo sin número",
+     "description": "AA, AAP, AAA, AAAP, 18 o 21."
+    },
+    "entry_id": {
+     "name": "Cargador",
+     "description": "Solo es necesario con varios cargadores."
+    }
+   }
+  },
+  "stop": {
+   "name": "Detener",
+   "description": "Detiene las ranuras.",
+   "fields": {
+    "slots": {
+     "name": "Ranuras",
+     "description": "Ranuras 1–4."
+    },
+    "entry_id": {
+     "name": "Cargador",
+     "description": "Solo es necesario con varios cargadores."
+    }
+   }
+  }
+ },
+ "exceptions": {
+  "damaged_data": {
+   "message": "Los datos guardados de las baterías están dañados o faltan. El cargador no se inicia para que no se sobrescriba nada. Restaura una copia de seguridad de Home Assistant."
+  },
+  "storage_busy": {
+   "message": "Otro cargador todavía no ha terminado de trasladar sus datos de baterías. Home Assistant lo volverá a intentar automáticamente."
+  },
+  "storage_full": {
+   "message": "No se han podido guardar los datos de las baterías. Comprueba el espacio en el disco y los permisos de escritura. Home Assistant lo volverá a intentar automáticamente."
+  }
+ }
+}

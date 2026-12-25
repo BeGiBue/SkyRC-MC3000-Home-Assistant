@@ -24,7 +24,7 @@ Inoffizielle Steuerung des Akkuladegeräts SkyRC MC3000 für Home Assistant, mit
 - Akkus nach Typ gruppieren und sortieren, mit Bewertung von „unauffällig“ bis „ausmustern“
 - Nachrichten in der HA-App, wenn ein Akku fertig ist, bei Fehlern und zur Akkupflege
 - Optional eine smarte Steckdose, die das Ladegerät nach dem Laden abschaltet; bei Fehlern geht das auch direkt aus der Nachricht. Dazu ein Not-Aus-Knopf, der sich ausblenden lässt
-- Oberfläche, Nachrichten und Anleitung auf Deutsch und Englisch
+- Oberfläche und Nachrichten auf Deutsch, Englisch, Spanisch, Französisch, Italienisch und Ukrainisch, Anleitung auf Deutsch und Englisch
 
 <img src="docs/assets/screenshot-wide.png" alt="Breite Laderansicht: Schächte und Infotafel links, je Schacht ein Verlaufsdiagramm rechts">
 
