@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0b6
+
+- Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)
+- Entladen, „Lagerspannung“, Break-in und Zyklen mit Entladung am Anfang werden bei höherem Entladestrom nicht mehr kurz nach dem Start gestoppt (#9)
+- **Mehrere Ladegeräte sind eine Betafunktion.** Bitte [meldet uns](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues), wie es läuft
+
 ## 2.0.0b5
 
 - Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)

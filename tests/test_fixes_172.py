@@ -314,13 +314,21 @@ async def test_late_check(hass, setup):
     charge, discharge = p.STATUS_CHARGE, p.STATUS_DISCHARGE
     assert _late(mgr, _st(charge, 1400, 700)) == (None, True)
     assert _late(mgr, _st(charge, 1400, 200)) == (None, False)  # may still ramp up
-    assert _late(mgr, _st(charge, 1400, 200), late_reads=9) == (None, True)
+    assert _late(mgr, _st(charge, 1400, 200), late_reads=19) == (None, True)
     assert _late(mgr, _st(p.STATUS_PAUSE, 1400, 0)) == (None, False)
     assert "3000 mA statt 700 mA" in _late(mgr, _st(charge, 1400, 3000))[0]
     assert "passt nicht" in _late(mgr, _st(charge, 3600, 700))[0]
     assert "passt nicht" in _late(mgr, _st(charge, 300, 700))[0]
-    assert _late(mgr, _st(discharge, 780, 400, mode=1), params={"chem": 6, "mode": 1, "charge_ma": 700, "discharge_ma": 400}) == (None, True)  # low end of a discharge
-    assert _late(mgr, _st(discharge, 1300, 400)) == ("Lader entlädt, statt zu laden", True)
+    assert _late(mgr, _st(discharge, 780, 400, mode=1), params={"chem": 6, "mode": 1, "charge_ma": 700, "discharge_ma": 400}, late_reads=19) == (None, True)  # low end of a discharge
+    assert _late(mgr, _st(discharge, 1300, 400)) == (None, False)  # _track wants a second reading
+    low = {"chem": 6, "mode": 1, "discharge_ma": 400, "discharge_cut_mv": 1000}
+    assert "100 mA statt 400 mA" in _late(mgr, _st(discharge, 1250, 100, mode=1), params=low, late_reads=19)[0]
+    assert _late(mgr, _st(discharge, 1250, 100, mode=1), params=low, late_reads=5) == (None, False)
+    assert _late(mgr, _st(discharge, 1150, 100, mode=1), params=low, late_reads=19) == (None, True)  # close to its end
+    keep = {"chem": 0, "mode": 2, "discharge_ma": 700, "charge_cut_mv": 3800, "discharge_cut_mv": 2800}
+    for mv, stop in ((4050, True), (3950, False)):  # ends at the storage voltage
+        got = _late(mgr, _st(discharge, mv, 200, mode=2, chem=0), model="18", action=r.ACTION_STORAGE, params=keep, late_reads=19)
+        assert bool(got[0]) == stop and got[1], got
     assert "Programm" in _late(mgr, _st(charge, 1400, 700, mode=3))[0]
     assert "Programm" in _late(mgr, _st(charge, 1400, 700, chem=0))[0]
 
@@ -341,3 +349,53 @@ async def test_full_charge_then_discharge_counts_for_the_test(hass, setup):
     with patch.object(r, "charge_cycles", lambda *a: 0):
         cell = await _run(hass, setup, r.ACTION_CYCLE, 1500)
     assert cell["charges_since_test"] == 1
+
+
+async def _discharge(hass, setup, share):
+    """Start a discharge that shows share["now"] of the set current."""
+    mgr, fake = setup.runtime_data, FakeClient.instances[-1]
+    fake.slots[0].voltage_mv = 3900
+    await _poll(hass, setup)
+    read = fake.get_status
+
+    async def slow(slot):
+        st = await read(slot)
+        if slot == 0 and st.is_working:
+            st.current_ma = int(fake.written[0].discharge_ma * share["now"])
+        return st
+
+    fake.get_status = slow
+    return mgr, fake, (await mgr.start([{"slot": 0, "model": "18"}], r.ACTION_DISCHARGE))[0]
+
+
+@pytest.mark.parametrize("first", [454 / 700, 0.9])
+@pytest.mark.parametrize("later", [1, 3, 0.3])
+async def test_discharge_current_rises_slowly(hass, setup, first, later):
+    """Public #9: 454 of 700 mA after 14 s is no fault, a wrong current later still is."""
+    share = {"now": first}
+    mgr, fake, res = await _discharge(hass, setup, share)
+    assert res["ok"] and mgr.data["sessions"][0]["unverified"], res
+    share["now"] = 1  # the right current may be passed on the way up
+    await _poll(hass, setup)
+    assert mgr.data["sessions"][0]["unverified"]
+    share["now"] = later
+    for _ in range(20):
+        await _poll(hass, setup)
+    if later == 1:
+        assert "unverified" not in mgr.data["sessions"][0] and not mgr.data["errors"]
+        assert fake.slots[0].status == p.STATUS_DISCHARGE
+    else:
+        assert "nicht übernommen" in mgr.data["errors"][-1]["text"]
+        assert fake.slots[0].status == p.STATUS_STANDBY
+
+
+async def test_discharge_without_current_is_stopped(hass, setup):
+    _mgr, fake, res = await _discharge(hass, setup, {"now": 0})
+    assert not res["ok"] and ": 0 mA statt" in res["reason"]
+    assert fake.slots[0].status == p.STATUS_STANDBY
+
+
+async def test_low_discharge_current_at_the_power_limit(hass, setup):
+    with patch("custom_components.skyrc_mc3000.manager.POWER_LIMIT_W", 0):
+        mgr, _fake, res = await _discharge(hass, setup, {"now": 0.5})
+    assert res["ok"] and "unverified" not in mgr.data["sessions"][0]

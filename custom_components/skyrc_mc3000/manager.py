@@ -68,8 +68,10 @@ LOST_NOTIFY_S = 120
 STOP_CHECK_S = 0.5
 # reads without an answer in a row until the link counts as lost and is rebuilt
 SILENT_LIMIT = 3
-# readings with a low current until a check made up after a restart is settled
-LATE_READS = 10
+# readings until a check after the start is settled: low current or a discharge
+LATE_READS = 20
+# close to its end a discharge may rightly run with a lower current
+DISCHARGE_END_MV = 200
 # advice at the start, same wording as in the battery details
 LEVEL_WARNING = {"check": "Nachprüfung empfohlen", "limited": "Eingeschränkt verwendbar", "retire": "Ausmustern empfohlen"}
 
@@ -1114,7 +1116,8 @@ class MC3000Manager:
             return
         now = _now()
         if sess.get("unverified") and st.is_working and not self._start_lock.locked():
-            # Home Assistant went down before the start was checked: do it now
+            # Home Assistant went down before the start was checked, or the
+            # discharge current was still rising: do it now
             reason, settled = self._late_check(sess, st)
             if reason:
                 self._stop_mismatch(slot, sess, reason)
@@ -1211,8 +1214,8 @@ class MC3000Manager:
         lo, hi = r.start_window(model, self.data["rules"], running=True)
         if st.chem != params.get("chem", st.chem) or st.mode != params.get("mode", st.mode):
             return "Lader hat das Programm nicht übernommen", True
-        if wrong := p.wrong_direction(params.get("mode", st.mode), st.status):
-            return wrong, True
+        if p.wrong_direction(params.get("mode", st.mode), st.status):
+            return None, False  # _track stops it when a second reading says so
         discharging = st.status == p.STATUS_DISCHARGE
         # a discharge may rightly end below the window of a charge
         if st.voltage_mv > hi or (st.voltage_mv < lo and not discharging):
@@ -1225,7 +1228,11 @@ class MC3000Manager:
         if verdict == "high":
             return f"Lader hat das Profil nicht übernommen: {st.current_ma} mA statt {want} mA", True
         sess["late_reads"] = int(sess.get("late_reads", 0)) + 1
-        return None, verdict == "ok" or sess["late_reads"] >= LATE_READS
+        if (verdict == "wait" and discharging and sess["late_reads"] >= LATE_READS
+                and st.voltage_mv > (storage_mv or int(params.get("discharge_cut_mv") or 0)) + DISCHARGE_END_MV):
+            return f"Lader hat das Profil nicht übernommen: {st.current_ma} mA statt {want} mA", True
+        # a discharge rises slowly, it may pass the right current on its way up
+        return None, (verdict == "ok" and not discharging) or sess["late_reads"] >= LATE_READS
 
     def _stop_mismatch(self, slot: int, sess: dict[str, Any], reason: str) -> None:
         """Wrong program found after a restart: stop it (the poll loop repeats
@@ -1981,6 +1988,7 @@ class MC3000Manager:
 
     async def _verify_loop(self, pending: set[int], by_slot: dict, power_limited: bool) -> None:
         turned: set[int] = set()  # slots that did the opposite in the last reading
+        rising: set[int] = set()  # discharges, their current may still rise
         for attempt in range(VERIFY_TRIES):
             await asyncio.sleep(VERIFY_INTERVAL_S)
             last_try = attempt == VERIFY_TRIES - 1
@@ -2059,6 +2067,12 @@ class MC3000Manager:
                             continue
                         if verdict == "soft":
                             verdict = "ok"
+                        if (st.status == p.STATUS_DISCHARGE and st.current_ma > 0 and verdict in ("ok", "wait")
+                                and not power_limited):  # there a low current is right
+                            # A discharge ramps up more slowly than a charge: 454 of
+                            # 700 mA after 14 s (#9). The poll loop keeps watching.
+                            verdict = "ok"
+                            rising.add(slot)
                         if verdict != "ok":
                             reason = (
                                 f"Lader hat das Profil nicht übernommen: "
@@ -2075,7 +2089,8 @@ class MC3000Manager:
                 self._note_start(slot)
                 sess = self.data["sessions"].get(slot)
                 if sess is not None:
-                    sess.pop("unverified", None)
+                    if slot not in rising:
+                        sess.pop("unverified", None)
                     sess["seen_working"] = True
                     sess["last_seen"] = _now()
                     sess["last_status"] = st.status
