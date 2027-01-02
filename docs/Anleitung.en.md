@@ -1,4 +1,4 @@
-# SkyRC MC3000 · User guide · 2.0.0b6
+# SkyRC MC3000 · User guide · 2.0.0b7
 
 [Back to the project](../README.md)
 

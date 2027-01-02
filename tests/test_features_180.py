@@ -6,6 +6,7 @@ import pytest
 
 from custom_components.skyrc_mc3000 import i18n
 from custom_components.skyrc_mc3000 import protocol as p
+from custom_components.skyrc_mc3000 import rules as r
 
 from .fake_charger import FakeClient
 from .test_fixes_172 import _wait_for
@@ -253,3 +254,26 @@ async def test_battery_returns_only_with_its_own_chemistry(hass, setup, broken, 
         mgr = setup.runtime_data
         assert ("LF01" in mgr.data["cells"]) is back
         assert [u["code"] for u in mgr.damaged_view()["unfit"]] == ([] if back else ["LF01"])
+
+
+async def test_finished_slot_keeps_its_battery_until_taken_out(hass, setup):
+    mgr = setup.runtime_data
+    sess = {"cell": "AA01", "model": "AA", "action": "discharge", "params": {}, "seen_working": True,
+            "started": time.time() - 600, "last_seen": time.time(), "last_status": p.STATUS_DISCHARGE}
+
+    def read(status):
+        st = p.SlotStatus(slot=0, status=status, chem=6, mode=3, count=0, time_s=780, voltage_mv=1140, current_ma=0,
+                          capacity_mah=113, temp_c=22, ir_mohm=40, led=0)
+        mgr.statuses[0] = st
+        mgr._track(0, None, st)
+        return mgr.state()["slots"][0]
+
+    for end in (p.STATUS_DONE, 130):  # 130: an error of the charger
+        mgr.data["sessions"][0] = dict(sess)
+        assert read(p.STATUS_DISCHARGE)["last"] is None  # still running
+        slot = read(end)
+        assert slot["session"] is None
+        assert slot["last"] == {"cell": "AA01", "model_label": r.MODELS["AA"].label, "action_label": "Entladen"}
+        assert read(end)["last"]
+        assert read(p.STATUS_STANDBY)["last"] is None  # taken out or a new one put in
+        assert read(p.STATUS_DONE)["last"] is None

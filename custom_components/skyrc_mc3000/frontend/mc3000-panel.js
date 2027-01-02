@@ -1372,7 +1372,7 @@ class MC3000Panel extends HTMLElement {
       const row = y(i,4);
       h += `<path d="M47 ${row}H313" stroke="currentColor" opacity=".16"/>`;
       if (visibleCap) h += `<text x="41" y="${row+4}" text-anchor="end">${maxCap*i/4}</text>`;
-      if (visibleIR) h += `<text x="319" y="${row+4}">${maxIR*i/4}</text>`;
+      if (visibleIR) h += `<text x="319" y="${row+4}">${num_de(maxIR*i/4)}</text>`;
     }
     if (visibleCap) h += '<text x="41" y="13" text-anchor="end">mAh</text>';
     if (visibleIR) h += '<text x="319" y="13">mΩ</text>';

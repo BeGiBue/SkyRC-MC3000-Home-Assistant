@@ -24,6 +24,7 @@
   "Gestoppt, bevor der Schacht anlief": "Stopped before the slot started",
   "Gestoppt": "Stopped",
   "Schacht ist nicht angelaufen": "Slot failed to start",
+  "Akku ist schon leer, Entladen nicht nötig": "Battery is already empty, no need to discharge",
   "Lader hat das Programm nicht übernommen": "Charger did not apply the program",
   "Lader lädt, statt zu entladen": "Charger is charging instead of discharging",
   "Lader entlädt, statt zu laden": "Charger is discharging instead of charging",

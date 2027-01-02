@@ -199,6 +199,32 @@ def check(page, panel, width, four_slots=False):
         page.evaluate("state.slots[0].status.is_working=false; emit()")
         hit("home")
         fits()
+        # a finished run keeps battery and program until the battery is taken out
+        page.evaluate("""() => {
+          const s = state.slots[0];
+          window.before = [s.status.status_text, s.session];
+          s.status.status_text = "done";
+          s.session = null;
+          s.last = {cell:"AA01", model_label:"NiMH AA", action_label:"Entladen"};
+          emit();
+        }""")
+        assert "AA01" in page.locator('.s[data-slot="0"]').first.inner_text()
+        assert "mAh" in page.locator('.s[data-slot="0"]').first.inner_text()
+        hit("detail", '[data-slot="0"]')
+        detail = page.locator(".ov").first
+        detail.get_by_text("AA01 · NiMH AA").wait_for()
+        assert "Entladen" in detail.inner_text() and "unbekannt" not in detail.inner_text()
+        fits()
+        if environ.get("MC3000_SHOTS"):
+            page.screenshot(path=f"{environ['MC3000_SHOTS']}/{width}-finished.png")
+        if page.locator('.ov [data-a="home"]:visible').count():
+            hit("home")
+        page.evaluate("""() => {
+          const s = state.slots[0];
+          [s.status.status_text, s.session] = before;
+          delete s.last;
+          emit();
+        }""")
         hit("plug")
         for cmd in ("stop", "plug"):
             assert page.evaluate("cmd=>commands.some(m=>m.type.endsWith('/'+cmd))", cmd)
@@ -795,10 +821,11 @@ def plot_check(page):
     assert plot.locator("rect").count() == 0
     page.evaluate("""() => {
       const t = 1700000000;
-      panel._edit.resistance = {values:[42,100,44,47],dates:[t,t+86400,t+259200,t+345600]};
+      panel._edit.resistance = {values:[42,101,44,47],dates:[t,t+86400,t+259200,t+345600]};
       panel._render();
     }""")
     assert "Median 47 mΩ" in plot.inner_text()
+    assert "82,5" in plot.inner_text() and "82.5" not in plot.inner_text()  # axis
     plot.locator('[data-a="plot-prev"]').click()
     assert "Median 44 mΩ" in plot.inner_text()
     plot.locator('circle').first.click(force=True)

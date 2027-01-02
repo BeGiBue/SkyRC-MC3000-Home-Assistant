@@ -72,6 +72,9 @@ SILENT_LIMIT = 3
 LATE_READS = 20
 # close to its end a discharge may rightly run with a lower current
 DISCHARGE_END_MV = 200
+# up to this much above its end voltage a battery that will not discharge is empty
+EMPTY_NEAR_MV = 100
+NOT_STARTED = "Schacht ist nicht angelaufen"
 # advice at the start, same wording as in the battery details
 LEVEL_WARNING = {"check": "Nachprüfung empfohlen", "limited": "Eingeschränkt verwendbar", "retire": "Ausmustern empfohlen"}
 
@@ -190,6 +193,8 @@ class MC3000Manager:
         self.banners: list[dict[str, Any]] = []
         # chart of the last finished run per slot (memory only)
         self.last_logs: dict[int, dict[str, Any]] = {}
+        # battery and program of a finished run, until it is taken out (memory only)
+        self._last_runs: dict[int, dict[str, Any]] = {}
         # one start at a time: plan, write, start and verify belong together
         self._start_lock = asyncio.Lock()
         # slots stopped by the user while a start is in progress
@@ -1112,6 +1117,8 @@ class MC3000Manager:
         its counters are stored, and gaps in the readings are noted so that
         a capacity test is only counted if its discharge end was seen."""
         sess = self.data["sessions"].get(slot)
+        if not (st.occupied and (st.status == p.STATUS_DONE or st.is_error)):
+            self._last_runs.pop(slot, None)
         if not sess or sess.get("stop_pending"):
             return
         now = _now()
@@ -1340,6 +1347,15 @@ class MC3000Manager:
             sess["log"] = log[::2] if len(log) % 2 else log[::2] + [log[-1]]
             sess["log_scale"] = sess.get("log_scale", 1) * 2
 
+    @staticmethod
+    def _run_view(sess: dict[str, Any]) -> dict[str, Any]:
+        model = r.MODELS.get(sess.get("model"))
+        return {
+            "cell": sess.get("cell"),
+            "model_label": model.label if model else "",
+            "action_label": sess.get("label") or r.ACTION_LABEL.get(sess["action"], sess["action"]),
+        }
+
     def _keep_log(self, slot: int, sess: dict[str, Any] | None) -> None:
         if sess and sess.get("log"):
             self.last_logs[slot] = self._log_view(sess)
@@ -1380,6 +1396,8 @@ class MC3000Manager:
                                  p.ERROR_TEXT_DE.get(st.status_text, p.ERROR_TEXT_DE["error"]) if error else "")
         self._log_sample(sess, st, _now(), force=True)
         self._keep_log(slot, sess)
+        if not aborted:
+            self._last_runs[slot] = self._run_view(sess)
         now = time.time()
         action = sess["action"]
         code = sess.get("cell")
@@ -1904,6 +1922,7 @@ class MC3000Manager:
             started_mask |= 1 << pl.slot
             for other in self.data["sessions"].values():
                 other["energy_shared"] = True
+            self._last_runs.pop(pl.slot, None)
             self.data["sessions"][pl.slot] = {
                 "cell": pl.cell or None,
                 "model": pl.model,
@@ -1984,7 +2003,7 @@ class MC3000Manager:
             # whatever happened, nothing may keep running unchecked
             for slot in sorted(pending):
                 _pl, res = by_slot[slot]
-                await self._abort_start(slot, res, "Schacht ist nicht angelaufen")
+                await self._abort_start(slot, res, NOT_STARTED)
 
     async def _verify_loop(self, pending: set[int], by_slot: dict, power_limited: bool) -> None:
         turned: set[int] = set()  # slots that did the opposite in the last reading
@@ -2040,7 +2059,7 @@ class MC3000Manager:
                     if (pl.action not in (r.ACTION_CHARGE, r.ACTION_FAST, r.ACTION_TURBO) and not at_target) or st.time_s > 120:
                         if not last_try:
                             continue
-                        reason = "Schacht ist nicht angelaufen"
+                        reason = NOT_STARTED
                 elif st.is_working:
                     lo, hi = r.start_window(model, self.data["rules"], running=True)
                     wrong = p.wrong_direction(pl.params.mode, st.status)
@@ -2081,8 +2100,11 @@ class MC3000Manager:
                 else:
                     if not last_try:
                         continue  # not running yet, look again
-                    reason = "Schacht ist nicht angelaufen"
+                    reason = NOT_STARTED
                 pending.discard(slot)
+                if (reason == NOT_STARTED and pl.action == r.ACTION_DISCHARGE
+                        and 0 < st.voltage_mv <= pl.params.discharge_cut_mv + EMPTY_NEAR_MV):
+                    reason = "Akku ist schon leer, Entladen nicht nötig"
                 if reason:
                     await self._abort_start(slot, res, reason)
                     continue
@@ -2705,20 +2727,18 @@ class MC3000Manager:
                 d["error_text"] = p.ERROR_TEXT_DE.get(st.status_text) if st.is_error else None
             sv = None
             if sess:
-                m = r.MODELS.get(sess.get("model"))
                 params = sess.get("params", {})
                 sv = {
-                    "cell": sess.get("cell"),
+                    **self._run_view(sess),
                     "model": sess.get("model"),
-                    "model_label": m.label if m else "",
                     "action": sess["action"],
-                    "action_label": sess.get("label") or r.ACTION_LABEL.get(sess["action"], sess["action"]),
                     "started": sess.get("started"),
                     "finish": self.forecast(slot),
                     "stopping": bool(sess.get("stop_pending")),
                     "nominal_mah": int(params.get("capacity_mah", 0) / self.data["rules"]["capacity_cut_factor"]) if params else None,
                 }
-            slots.append({"slot": slot, "status": d, "session": sv})
+            last = None if sess or not st else self._last_runs.get(slot)
+            slots.append({"slot": slot, "status": d, "session": sv, "last": last})
         chargers = self.hub.overview()
         return {
             "entry_id": self.entry_id,

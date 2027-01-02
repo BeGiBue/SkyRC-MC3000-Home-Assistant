@@ -747,7 +747,8 @@ class MC3000Card extends HTMLElement {
     for (const s of this._slots()) {
       const st = s.status;
       const sess = s.session;
-      const title = sess ? `${esc(sess.cell || this._t("ohne Nr."))} · ${esc(this._tn(sess.model_label))} · ${esc(this._t(sess.action_label))}` : st?.occupied ? this._t(STATUS_DE[st.status_text]) || "" : this._t("leer");
+      const run = sess || s.last;  // a finished run keeps its name until the battery is taken out
+      const title = run ? `${esc(run.cell || this._t("ohne Nr."))} · ${esc(this._tn(run.model_label))} · ${esc(this._t(run.action_label))}` : st?.occupied ? this._t(STATUS_DE[st.status_text]) || "" : this._t("leer");
       const chart = dv ? this._chartFor(s.slot, dv, 170) : null;
       if (!chart && !sess && !st?.is_working) {
         h += `<div class="empty" role="button" tabindex="0" data-a="detail" data-slot="${s.slot}"><b style="font-weight:500">${this._t("Schacht")} ${s.slot + 1}</b><span class="m">${title}</span></div>`;
@@ -963,12 +964,13 @@ class MC3000Card extends HTMLElement {
       }
       if (err) cls = "err";
       if (s.session?.stopping) label = this._t("Stopp vorgemerkt");
+      const run = s.session || s.last;
+      if (run) sub = esc(run.cell || this._t("ohne Nr."));
       if (s.session) {
-        sub = esc(s.session.cell || this._t("ohne Nr."));
         const nom = s.session.nominal_mah;
         if (nom && st) pct = Math.min(100, Math.round((100 * st.capacity_mah) / nom));
       } else if (done && st) {
-        sub = `${st.capacity_mah} mAh`;
+        if (!run) sub = `${st.capacity_mah} mAh`;
         pct = 100;
       }
       const fin = s.session?.finish;
@@ -980,7 +982,7 @@ class MC3000Card extends HTMLElement {
         const t = st.time_s || 0;
         more = `<span class="c">${amp(st.current_ma, this._L)} · ${st.temp_c} °C</span>
           <span class="c">${st.ir_mohm ? st.ir_mohm + " mΩ · " : ""}${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")} h</span>`;
-        if (s.session) more = `<span class="c">${esc(this._t(s.session.action_label))}</span>` + more;
+        if (run) more = `<span class="c">${esc(this._t(run.action_label))}</span>` + more;
       }
       const idle = !s.session && !done && !err && !st?.is_working;
       h += `<div class="s ${cls} ${focus}${idle ? " idle" : ""}" ${border} role="button" tabindex="0" data-a="detail" data-slot="${s.slot}">
@@ -989,9 +991,9 @@ class MC3000Card extends HTMLElement {
         <span class="st ${err ? "bad" : ""}">${esc(label)}</span>
         <div class="bar"><i style="width:${pct}%"></i></div>
         <span class="c">${sub}</span>
-        <span class="c">${st && st.occupied && s.session ? st.capacity_mah + " mAh" : ""}</span>
+        <span class="c">${st && st.occupied && run ? st.capacity_mah + " mAh" : ""}</span>
         ${fin?.approx_ts ? `<strong style="font-size:12px">${this._t("Ca. ")}${clock(fin.approx_ts, this._L)}</strong>` : ""}
-        <span class="c">${rest}</span>${more}
+        <span class="c" style="white-space:normal">${rest}</span>${more}
       </div>`;
     }
     return h + `</div>`;
@@ -1185,9 +1187,10 @@ class MC3000Card extends HTMLElement {
     let h = `<div class="ov"><div class="top"><span class="ttl">${this._t("Schacht")} ${dv.slot + 1}</span>
       ${this._wide ? "" : `<button class="k" style="min-height:36px;padding:0 12px" data-a="home">${this._t("Schließen")}</button>`}</div>`;
     if (!st) return h + `<p class="m">${this._t("Keine Daten.")}</p></div>`;
+    const run = s.session || s.last;
     const rows = [
-      ["Akku", s.session ? `${s.session.cell || this._t("ohne Nr.")} · ${this._tn(s.session.model_label)}` : st.occupied ? this._t("unbekannt") : this._t("leer")],
-      ["Programm", this._t(s.session?.action_label) || "–"],
+      ["Akku", run ? `${run.cell || this._t("ohne Nr.")} · ${this._tn(run.model_label)}` : st.occupied ? this._t("unbekannt") : this._t("leer")],
+      ["Programm", this._t(run?.action_label) || "–"],
       ["Status", s.session?.stopping ? this._t("Stopp vorgemerkt") : this._t(STATUS_DE[st.status_text]) || this._t(st.error_text) || st.status_text],
       ["Spannung", st.stale ? this._t("erst nach dem Start") : volt(st.voltage_mv, this._L)],
       ["Strom", amp(st.current_ma, this._L)],

@@ -399,3 +399,23 @@ async def test_low_discharge_current_at_the_power_limit(hass, setup):
     with patch("custom_components.skyrc_mc3000.manager.POWER_LIMIT_W", 0):
         mgr, _fake, res = await _discharge(hass, setup, {"now": 0.5})
     assert res["ok"] and "unverified" not in mgr.data["sessions"][0]
+
+
+@pytest.mark.parametrize("status", [p.STATUS_DONE, p.STATUS_STANDBY])
+@pytest.mark.parametrize("action,mv,reason", [
+    (r.ACTION_DISCHARGE, 1020, "Akku ist schon leer, Entladen nicht nötig"),
+    (r.ACTION_DISCHARGE, 1250, "Schacht ist nicht angelaufen"),
+    (r.ACTION_TEST, 1020, "Schacht ist nicht angelaufen"),
+])
+async def test_empty_battery_needs_no_discharge(hass, setup, status, action, mv, reason):
+    mgr, fake = setup.runtime_data, FakeClient.instances[-1]
+    fake.slots[0].voltage_mv = mv
+    await _poll(hass, setup)
+
+    async def ends_at_once(mask):
+        fake.slots[0].status, fake.slots[0].time_s = status, 1
+
+    fake.start = ends_at_once
+    res = (await mgr.start([{"slot": 0, "model": "AA"}], action))[0]
+    assert not res["ok"] and res["reason"] == f"{reason}. Gestoppt."
+    assert not mgr.data["sessions"]

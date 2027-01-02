@@ -36,6 +36,8 @@ def further_languages(page, hit, fits, shot=None):
           state.slots.forEach((s, i) => {
             s.status.is_working = i < 2;
             s.status.status_text = ["charging", "discharging", "done", "standby"][i];
+            // ends tomorrow: the longest text, with the weekday
+            if (s.session?.finish) s.session.finish.ts = Date.now() / 1000 + 86400;
           });
           state.connected = true;
           state.plug = {...state.plug, on:true, emergency:false};

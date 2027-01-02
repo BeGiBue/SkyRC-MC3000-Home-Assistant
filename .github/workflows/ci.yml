@@ -1,16 +1,22 @@
 name: CI
 
+# Gespart werden Minuten in privaten Kopien: Dort hat der Pull Request denselben Stand schon geprüft, der Lauf nach dem
+# Zusammenführen entfällt. Im öffentlichen Repository läuft er weiter.
 on:
   push:
     branches: [main]
   pull_request:
+    # "ready_for_review": Entwürfe lösen keine Prüfungen aus, erst der fertige Vorschlag
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   tests:
+    if: ${{ !github.event.pull_request.draft && !(github.event_name == 'push' && github.event.repository.private) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,6 +49,7 @@ jobs:
           done
 
   hassfest:
+    if: ${{ !github.event.pull_request.draft && !(github.event_name == 'push' && github.event.repository.private) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -50,7 +57,7 @@ jobs:
 
   hacs:
     # HACS only validates public repositories.
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
@@ -58,6 +65,7 @@ jobs:
           category: integration
 
   browser:
+    if: ${{ !github.event.pull_request.draft && !(github.event_name == 'push' && github.event.repository.private) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

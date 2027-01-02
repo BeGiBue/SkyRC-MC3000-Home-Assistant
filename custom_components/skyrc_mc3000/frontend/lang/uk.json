@@ -24,6 +24,7 @@
   "Gestoppt, bevor der Schacht anlief": "Зупинено до запуску слота",
   "Gestoppt": "Зупинено",
   "Schacht ist nicht angelaufen": "Слот не запустився",
+  "Akku ist schon leer, Entladen nicht nötig": "Акумулятор уже розряджений, розряджати не потрібно",
   "Lader hat das Programm nicht übernommen": "Зарядний пристрій не застосував програму",
   "Lader lädt, statt zu entladen": "Зарядний пристрій заряджає замість розряджати",
   "Lader entlädt, statt zu laden": "Зарядний пристрій розряджає замість заряджати",

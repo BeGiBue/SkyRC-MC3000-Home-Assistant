@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0b7
+
+- Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)
+- Eigene Meldung, wenn ein Akku zum Entladen schon leer ist
+- Fertiger Schacht zeigt Akkunummer und Programm, bis der Akku entnommen wird
+- Endzeit mit Wochentag wird im Schacht nicht mehr abgeschnitten
+- Akkudetails: Innenwiderstand im Diagramm mit Komma statt Punkt
+- **Mehrere Ladegeräte sind eine Betafunktion.** Bitte [meldet uns](https://github.com/BeGiBue/SkyRC-MC3000-Home-Assistant/issues), wie es läuft
+
 ## 2.0.0b6
 
 - Vor dem Update ein Backup anlegen, falls noch 1.9 oder älter läuft (Einstellungen → System → Backups)
